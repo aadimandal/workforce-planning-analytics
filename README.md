@@ -36,11 +36,21 @@ Our approach follows five steps:
 
 ## Results and Recommendations
 
-Our analysis focuses on forecasting performance, staffing requirements, and the trade-off between labor costs and demand coverage.
+**Contributor: Aaditya Mandal | Purdue MS BAIM**
 
-We are also examining how these recommendations can be delivered through a simple application that managers can use.
+My focus in this project has been on turning our forecasting and optimization results into staffing recommendations that managers can actually use. Predicting customer demand is valuable, but the bigger challenge is deciding how to translate those predictions into schedules that balance staffing costs, service coverage, and operational needs.
 
-Approved findings and supporting visuals will be added as the project progresses.
+I worked on evaluating different staffing scenarios, including changes in demand, trainer capacity, and scheduling policies. One comparison I found particularly useful was between cost-efficient scheduling and peak-ready scheduling. A cost-efficient approach adjusts staffing as demand increases, while a peak-ready approach brings employees in earlier so they are available before busy periods begin. Comparing these options helped us understand that the lowest-cost schedule is not necessarily the most practical choice for a business.
+
+We also used historical demand to evaluate how different staffing recommendations would perform and where coverage could fall short. This reinforced the importance of testing a model beyond its initial optimization results.
+
+My recommendation is to give managers a simple way to compare these trade-offs themselves. Rather than presenting one supposedly optimal schedule, our final application should allow users to adjust assumptions, compare estimated costs and coverage, and generate schedules they can review and export.
+
+For me, the most valuable part of this work has been connecting analytical results to real operational decisions, while recognizing the assumptions and limitations behind every recommendation.
+
+![Synthetic example of staffing cost versus demand coverage](reports/figures/synthetic_cost_coverage.svg)
+
+*Illustrative comparison using synthetic values; not actual client results.*
 
 ## How to Reproduce
 
