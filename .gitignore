@@ -28,6 +28,7 @@ __pycache__/
 
 
 # Synthetic sample data (no real records) is the exception
+!data/README.md
 !data/sample/
 !data/sample/*.csv
 
