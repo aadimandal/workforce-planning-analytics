@@ -25,3 +25,12 @@ __pycache__/
 *.pyc
 .ipynb_checkpoints/
 .DS_Store
+
+
+# Synthetic sample data (no real records) is the exception
+!data/sample/
+!data/sample/*.csv
+
+# Pipeline outputs (manifests record input filenames and hashes)
+baseline_outputs*/
+out_*/
