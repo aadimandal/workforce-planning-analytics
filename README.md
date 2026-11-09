@@ -54,9 +54,67 @@ For me, the most valuable part of this work has been connecting analytical resul
 
 ## How to Reproduce
 
-This section will provide the Python requirements, setup instructions, and steps for running the analysis with synthetic data.
+`data/sample/` holds a small synthetic dataset, generated with a fixed seed, that has the same column structure as the real exports but contains no real records. It exists so that anyone can run the pipeline end to end. The numbers it produces are meaningless by design — what it demonstrates is that the workflow runs and that the QA checks fire.
 
-The reproducible example is still being prepared.
+### Requirements
+
+- Python 3.11, 3.12 or 3.13 (all three verified)
+- The packages listed in `requirements.txt`
+
+### Setup
+
+```bash
+git clone https://github.com/aadimandal/workforce-planning-analytics.git
+cd workforce-planning-analytics
+
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+### Run the synthetic example
+
+```bash
+python src/baseline_pipeline.py \
+    --data-dir data/sample \
+    --location-name "Site A" \
+    --window-start 2026-08-03 \
+    --window-end 2026-08-16
+```
+
+### Expected result
+
+The run prints one line per QA check and ends with:
+
+```
+QA summary: {'INFO': 15, 'PASS': 15, 'WARN': 1}
+```
+
+The single `WARN` is expected on this dataset: 23% of sample shifts carry no hourly rate, so labor cost falls back to the flat rate set by `--flat-rate` (default $16/h). A run that reports a `FAIL`, or a different PASS/WARN count, means something has changed and the output should not be trusted until the difference is explained.
+
+Outputs are written to `baseline_outputs/`, which is excluded from Git:
+
+| File | Contents |
+|---|---|
+| `baseline_results_long.csv` | every metric in the shared long format |
+| `baseline_workbook.xlsx` | the same results across seven sheets, plus the run manifest |
+| `qa_log.csv` | each QA check with its pass / warn / fail status |
+| `daily_labor.csv` | paid hours, shifts, trainers and cost per day |
+| `coverage_slots.csv` | trainers present per 30-minute slot |
+| `monthly_financial.csv` | trailing twelve months of revenue, payroll and ratios |
+| `demand_status_daily.csv` | registrations per day by attendance status |
+| `daily_paid_hours.png` | chart of paid trainer hours per day |
+| `config_used.json` | run manifest: package versions, input file hashes, full config |
+
+Two further outputs, `coverage_daily.csv` and `coverage_by_time_of_day.png`, appear only when a staffing-requirement workbook is supplied with `--requirement-workbook`. The synthetic sample does not include one, so the coverage-versus-requirement comparison is skipped in the example run above.
+
+### Identifying a run
+
+Every run writes `config_used.json` with the exact command, the resolved package versions, and a SHA-256 hash of each input file. Quoting that file alongside a result is enough for someone else to tell whether they are looking at the same run on the same inputs.
+
+### Running on real data
+
+Point `--data-dir` at a folder of exports matching the column layout documented in `data/README.md`. Real partner data is never committed to this repository; keep it in the `data/` folder, which Git ignores. Run `python src/baseline_pipeline.py --help` for the full list of flags.
 
 ## Repository Structure
 
@@ -68,7 +126,15 @@ The reproducible example is still being prepared.
 
 ## Next Steps
 
-Our next priorities are to strengthen real-world validation, connect forecasting and optimization into one workflow, and develop a practical interface for reviewing staffing recommendations.
+**Connect the two halves of the workflow.** The baseline pipeline measures what a site actually staffed; the forecasting and optimization work produces what it should staff. These currently run as separate steps. Joining them means passing the optimizer's required-staff output into the pipeline as a requirement workbook, so that recorded coverage and modeled requirement are compared within a single run rather than reconciled by hand.
+
+**Widen validation beyond one window.** The present baseline covers a single two-week comparison window at one location. Running it across several windows and sites would show whether the coverage gaps it reports are structural or particular to that fortnight.
+
+**Cover the requirement-workbook path.** The synthetic sample contains no requirement workbook, so the coverage-versus-requirement comparison — a substantial part of the pipeline — is never exercised by the reproducible example. Adding a synthetic workbook would bring that path under the same check as the rest.
+
+**Publish a reviewable interface.** The recommendation above is that managers should be able to compare staffing trade-offs themselves rather than receive a single "optimal" schedule. The intended form is a project site presenting the scenario comparison alongside the QA record behind each number. This repository remains private until written approval for public release, so the site can be prepared but not published.
+
+**Keep the QA record attached to every result.** Each run already writes a manifest of input hashes and package versions. Carrying that through to whatever interface we publish is what lets a reader tell a reproduced number from an asserted one.
 
 ## Team
 
