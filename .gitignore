@@ -35,3 +35,4 @@ __pycache__/
 # Pipeline outputs (manifests record input filenames and hashes)
 baseline_outputs*/
 out_*/
+prep_output*/
