@@ -45,6 +45,10 @@ workflow](docs/data_prep_workflow.md). The included example uses synthetic data:
 python src/prepare_standardized_demand.py --input data/sample/session_detail_source.csv --config configs/sample_business.json --out prep_output
 ```
 
+The initial forecasting benchmark is a same-weekday/time historical-median
+baseline evaluated with rolling backtests. See the [forecasting evaluation
+guide](docs/forecasting_evaluation.md).
+
 ## Results and Recommendations
 
 **Contributor: Aaditya Mandal | Purdue MS BAIM**
