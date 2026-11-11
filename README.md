@@ -32,8 +32,7 @@ Our approach follows five steps:
 4. Use optimization to develop staffing schedules within operating constraints.
 5. Compare schedule options based on coverage and estimated labor costs.
 
-*Methodology diagram: to be added.*
-
+![Workforce planning analytics methodology](reports/figures/methodology_workflow.svg)
 ## Reference Data-Preparation Workflow
 
 The repository now includes a vendor-neutral first step for turning a reviewed,
