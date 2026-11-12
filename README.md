@@ -34,6 +34,17 @@ Our approach follows five steps:
 
 *Methodology diagram: to be added.*
 
+## Reference Data-Preparation Workflow
+
+The repository now includes a vendor-neutral first step for turning a reviewed,
+joined detail export into canonical 30-minute demand and operating-calendar
+tables. See [the data contract](docs/data_contract.md) and [the preparation
+workflow](docs/data_prep_workflow.md). The included example uses synthetic data:
+
+```bash
+python src/prepare_standardized_demand.py --input data/sample/session_detail_source.csv --config configs/sample_business.json --out prep_output
+```
+
 ## Results and Recommendations
 
 **Contributor: Aaditya Mandal | Purdue MS BAIM**
