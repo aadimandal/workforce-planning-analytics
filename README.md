@@ -32,8 +32,7 @@ Our approach follows five steps:
 4. Use optimization to develop staffing schedules within operating constraints.
 5. Compare schedule options based on coverage and estimated labor costs.
 
-*Methodology diagram: to be added.*
-
+![Workforce planning analytics methodology](reports/figures/methodology_workflow.svg)
 ## Reference Data-Preparation Workflow
 
 The repository now includes a vendor-neutral first step for turning a reviewed,
@@ -44,6 +43,10 @@ workflow](docs/data_prep_workflow.md). The included example uses synthetic data:
 ```bash
 python src/prepare_standardized_demand.py --input data/sample/session_detail_source.csv --config configs/sample_business.json --out prep_output
 ```
+
+The initial forecasting benchmark is a same-weekday/time historical-median
+baseline evaluated with rolling backtests. See the [forecasting evaluation
+guide](docs/forecasting_evaluation.md).
 
 ## Results and Recommendations
 
