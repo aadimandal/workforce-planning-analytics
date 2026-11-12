@@ -1,0 +1,6 @@
+location_id,session_id,session_start,session_end,registration_id,attendance_status,event_type
+site_a,s1,2026-08-03 14:00:00,2026-08-03 15:00:00,r1,Checked In,Training
+site_a,s1,2026-08-03 14:00:00,2026-08-03 15:00:00,r2,Booked,Training
+site_a,s2,2026-08-03 14:30:00,2026-08-03 15:30:00,r3,Checked In,Training
+site_a,s3,2026-08-04 14:00:00,2026-08-04 14:30:00,r4,Cancelled,Training
+site_a,s4,2026-08-04 14:00:00,2026-08-04 15:00:00,r5,Checked In,Camp

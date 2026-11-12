@@ -21,3 +21,13 @@ python src/baseline_pipeline.py --data-dir data/sample --location-name "Site A" 
 
 Numbers produced from this sample are meaningless. They demonstrate that the
 pipeline runs and that its QA checks fire, nothing more.
+
+## Canonical planning-data example
+
+`session_detail_source.csv` is a synthetic joined session/registration extract.
+Run the generic preparation step to turn it into canonical `demand.csv` and
+`operating_calendar.csv` files:
+
+```bash
+python src/prepare_standardized_demand.py --input data/sample/session_detail_source.csv --config configs/sample_business.json --out prep_output
+```
