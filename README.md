@@ -33,6 +33,7 @@ Our approach follows five steps:
 5. Compare schedule options based on coverage and estimated labor costs.
 
 ![Workforce planning analytics methodology](reports/figures/methodology_workflow.svg)
+
 ## Reference Data-Preparation Workflow
 
 The repository now includes a vendor-neutral first step for turning a reviewed,
@@ -47,6 +48,18 @@ python src/prepare_standardized_demand.py --input data/sample/session_detail_sou
 The initial forecasting benchmark is a same-weekday/time historical-median
 baseline evaluated with rolling backtests. See the [forecasting evaluation
 guide](docs/forecasting_evaluation.md).
+
+A reproducible 16-week canonical demand example is included for forecasting
+demonstrations. For example:
+
+```bash
+python src/forecast_candidates.py --input data/sample/synthetic_demand_16_weeks.csv --config configs/sample_business.json --out candidate_forecast_output
+```
+
+Forecast demand is translated into configurable role requirements before a
+two-stage optimizer minimizes shortage and then labor cost. See the
+[scheduling methodology](docs/scheduling_methodology.md) and the full
+[planning methodology](docs/methodology.md).
 
 ## Results and Recommendations
 
@@ -68,9 +81,25 @@ For me, the most valuable part of this work has been connecting analytical resul
 
 ## How to Reproduce
 
-This section will provide the Python requirements, setup instructions, and steps for running the analysis with synthetic data.
+Install the project requirements, then run the local manager-facing demo:
 
-The reproducible example is still being prepared.
+```bash
+python -m pip install -r requirements.txt
+streamlit run app.py
+```
+
+Open the local URL shown by Streamlit. On **Home**, upload a sales or booking
+export, map its columns, configure operating and staffing rules, then evaluate
+forecast candidates and create a staffing plan. Use the included synthetic file
+for a repeatable first run:
+
+```text
+data/sample/synthetic_demand_16_weeks.csv
+```
+
+The app accepts this file through **Upload ready demand CSV**. Its forecast
+results, role-level plan, and Excel schedule are generated locally and are not
+committed to the repository.
 
 ## Repository Structure
 

@@ -27,3 +27,66 @@ python src/forecast_baseline.py \
 ```
 
 The module writes `backtest_predictions.csv` and `backtest_metrics.csv`. It does not create a future schedule forecast yet; the next module will use the selected benchmark/model and a supplied future operating calendar.
+
+## Candidate-model comparison
+
+`forecast_candidates.py` evaluates the same folds for every supplied model and
+writes one combined prediction file and scorecard. The current registry is:
+
+- `seasonal_median`: required, transparent benchmark.
+- `seasonal_ewma`: same weekday/time slot, with newer observations weighted more heavily.
+- `holt_winters`: weekly seasonal exponential smoothing per location and clock-time series; it falls back to the benchmark if a series is too sparse.
+- `hist_gradient_boosting`: a Poisson histogram-gradient-boosting model using calendar and 1/7/14-day lag features. Future lag values are generated recursively, never read from the holdout period.
+
+```bash
+python src/forecast_candidates.py \
+  --input prep_output/demand.csv \
+  --config configs/sample_business.json \
+  --out candidate_forecast_output \
+  --models seasonal_median seasonal_ewma holt_winters hist_gradient_boosting
+```
+
+For a portable first release, choose the lowest **WAPE** unless the business
+explicitly prioritizes per-bucket accuracy, in which case choose the lowest
+**MAE**. Keep all candidate scores; do not select a model from one convenient
+fold.
+
+## Create a future forecast
+
+After choosing a model, `score` mode trains it on all available history and
+builds the next operating-hours calendar from the JSON configuration. It writes
+`forecast.csv`, whose `location_id`, `bucket_start`, and `prediction` columns
+are the input contract for the staffing-planning step.
+
+```bash
+python src/forecast_candidates.py \
+  --mode score \
+  --input data/sample/synthetic_demand_16_weeks.csv \
+  --config configs/sample_business.json \
+  --out forecast_output \
+  --model seasonal_ewma \
+  --days 7
+```
+
+To select the model reproducibly instead of naming it manually, add
+`--select-best`, choose `--selection-metric mae` or `wape`, and list the
+allowed candidates. The run writes `model_selection.json` and the scorecard
+next to `forecast.csv`.
+
+```bash
+python src/forecast_candidates.py \
+  --mode score \
+  --input data/sample/synthetic_demand_16_weeks.csv \
+  --config configs/sample_business.json \
+  --out forecast_output \
+  --select-best \
+  --selection-metric wape \
+  --models seasonal_median seasonal_ewma hist_gradient_boosting \
+  --days 7
+```
+
+## Next candidates, after sufficient history
+
+- **Poisson/Tweedie regression:** a regularized, interpretable count model for calendar, promotion, holiday, or weather features.
+- **Quantile gradient boosting:** q80/q90/q95 forecasts for conservative staffing targets; evaluate with pinball loss and realised coverage, not MAE alone.
+- **Intermittent-demand method (Croston/TSB):** use only for locations or services with many zero-demand buckets.

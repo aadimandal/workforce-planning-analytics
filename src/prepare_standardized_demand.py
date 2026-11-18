@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from planning_calendar import is_closed_date, staffed_window
+
 
 REQUIRED_OUTPUT_COLUMNS = ["location_id", "bucket_start", "demand_units"]
 
@@ -55,17 +57,17 @@ def parse_operating_hours(config: dict) -> dict[int, tuple[int, int]]:
 
 
 def build_open_calendar(locations: list[str], start: pd.Timestamp, end: pd.Timestamp,
-                        operating_hours: dict[int, tuple[int, int]], bucket_minutes: int) -> pd.DataFrame:
+                        config: dict, bucket_minutes: int) -> pd.DataFrame:
     rows = []
     for date in pd.date_range(start.normalize(), end.normalize(), freq="D"):
-        hours = operating_hours.get(date.dayofweek)
-        if hours is None:
-            continue
-        open_minutes, close_minutes = hours
-        for offset in range(open_minutes, close_minutes, bucket_minutes):
-            bucket = date + pd.Timedelta(minutes=offset)
-            rows.extend({"location_id": location, "bucket_start": bucket, "is_open": 1} for location in locations)
-    return pd.DataFrame(rows)
+        for location in locations:
+            if is_closed_date(date, config, location):
+                continue
+            window_start, window_end = staffed_window(date, config, location)
+            for bucket in pd.date_range(window_start, window_end - pd.Timedelta(minutes=bucket_minutes), freq=f"{bucket_minutes}min"):
+                if start.normalize() <= bucket.normalize() <= end.normalize():
+                    rows.append({"location_id": location, "bucket_start": bucket, "is_open": 1})
+    return pd.DataFrame(rows).drop_duplicates(["location_id", "bucket_start"])
 
 
 def prepare(input_path: Path, config_path: Path, out_dir: Path) -> dict[str, pd.DataFrame]:
@@ -104,24 +106,20 @@ def prepare(input_path: Path, config_path: Path, out_dir: Path) -> dict[str, pd.
     if filtered.empty:
         raise ValueError("No rows remain after status and event-type filters.")
 
-    setup = pd.Timedelta(minutes=int(config.get("setup_buffer_minutes", 0)))
-    cleanup = pd.Timedelta(minutes=int(config.get("cleanup_buffer_minutes", 0)))
     sessions = (filtered.groupby(["location_id", "session_id", "start", "end"], as_index=False)
                 .agg(demand_units=("registration_id", "nunique")))
-    sessions["coverage_start"] = sessions["start"] - setup
-    sessions["coverage_end"] = sessions["end"] + cleanup
 
     loads = []
     frequency = f"{bucket_minutes}min"
     for row in sessions.itertuples(index=False):
-        first = row.coverage_start.floor(frequency)
-        final = (row.coverage_end - pd.Timedelta(nanoseconds=1)).floor(frequency)
+        first = row.start.floor(frequency)
+        final = (row.end - pd.Timedelta(nanoseconds=1)).floor(frequency)
         for bucket in pd.date_range(first, final, freq=frequency):
             loads.append({"location_id": row.location_id, "bucket_start": bucket, "demand_units": row.demand_units})
     observed = pd.DataFrame(loads).groupby(["location_id", "bucket_start"], as_index=False)["demand_units"].sum()
 
     calendar = build_open_calendar(sorted(filtered["location_id"].unique()), observed["bucket_start"].min(),
-                                   observed["bucket_start"].max(), operating_hours, bucket_minutes)
+                                   observed["bucket_start"].max(), config, bucket_minutes)
     outside = observed.merge(calendar[["location_id", "bucket_start"]], on=["location_id", "bucket_start"], how="left", indicator=True)
     outside_count = int((outside["_merge"] == "left_only").sum())
     if outside_count:
