@@ -31,3 +31,13 @@ Run the generic preparation step to turn it into canonical `demand.csv` and
 ```bash
 python src/prepare_standardized_demand.py --input data/sample/session_detail_source.csv --config configs/sample_business.json --out prep_output
 ```
+
+## Longer forecasting example
+
+`synthetic_demand_16_weeks.csv` is a canonical, two-location demand file with
+16 weeks of 30-minute open-hour observations. It is entirely generated from a
+fixed seed and is suitable for demonstration backtests. Recreate it with:
+
+```bash
+python src/generate_synthetic_demand.py --out data/sample/synthetic_demand_16_weeks.csv
+```

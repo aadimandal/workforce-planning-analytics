@@ -23,7 +23,7 @@ class PrepareStandardizedDemandTest(unittest.TestCase):
 
             demand = result["demand"]
             first_day = demand[demand["bucket_start"].astype(str).str.startswith("2026-08-03")]
-            self.assertEqual(len(first_day), 12)
+            self.assertEqual(len(first_day), 16)
             self.assertEqual(first_day.loc[first_day["bucket_start"].astype(str) == "2026-08-03 14:00:00", "demand_units"].iloc[0], 2)
             self.assertEqual(first_day.loc[first_day["bucket_start"].astype(str) == "2026-08-03 14:30:00", "demand_units"].iloc[0], 3)
             self.assertEqual(first_day.loc[first_day["bucket_start"].astype(str) == "2026-08-03 15:00:00", "demand_units"].iloc[0], 1)
@@ -36,7 +36,7 @@ class PrepareStandardizedDemandTest(unittest.TestCase):
             source = root / "source.csv"
             source.write_text(
                 "location_id,session_id,session_start,session_end,registration_id,attendance_status,event_type\n"
-                "site_a,s1,2026-08-03 09:00:00,2026-08-03 09:30:00,r1,Checked In,Training\n",
+                "site_a,s1,2026-08-03 08:00:00,2026-08-03 08:30:00,r1,Checked In,Training\n",
                 encoding="utf-8",
             )
             config = json.loads((ROOT / "configs" / "sample_business.json").read_text(encoding="utf-8"))
@@ -44,6 +44,22 @@ class PrepareStandardizedDemandTest(unittest.TestCase):
             config_path.write_text(json.dumps(config), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "outside the configured operating calendar"):
                 prepare(source, config_path, root / "out")
+
+    def test_paid_shift_buffers_do_not_create_demand_before_opening(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "source.csv"
+            source.write_text(
+                "location_id,session_id,session_start,session_end,registration_id,attendance_status,event_type\n"
+                "site_a,s1,2026-08-03 09:00:00,2026-08-03 09:30:00,r1,Checked In,Training\n",
+                encoding="utf-8",
+            )
+            config = json.loads((ROOT / "configs" / "sample_business.json").read_text(encoding="utf-8"))
+            config["shift_constraints"]["pre_shift_buffer_minutes"] = 30
+            config_path = root / "config.json"
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            result = prepare(source, config_path, root / "out")
+            self.assertNotIn(pd.Timestamp("2026-08-03 08:30:00"), set(result["demand"]["bucket_start"]))
 
 
 if __name__ == "__main__":
