@@ -18,7 +18,11 @@ REQUIRED_COLUMNS = {"location_id", "bucket_start", "demand_units"}
 
 
 def read_demand(path: Path, bucket_minutes: int) -> pd.DataFrame:
-    demand = pd.read_csv(path)
+    return validate_demand(pd.read_csv(path), bucket_minutes)
+
+
+def validate_demand(demand: pd.DataFrame, bucket_minutes: int) -> pd.DataFrame:
+    """Validate a canonical demand frame from either a file or an app upload."""
     missing = sorted(REQUIRED_COLUMNS - set(demand.columns))
     if missing:
         raise ValueError(f"Demand input missing: {', '.join(missing)}")

@@ -24,7 +24,7 @@ One row per `location_id` and planning bucket.
 | `bucket_start` | local timestamp | Matches `demand.csv`. |
 | `is_open` | integer | `1` when the business is scheduled to operate; `0` otherwise. |
 
-Timezone and daylight-saving interpretation are specified in the business configuration. The current reference implementation stores local wall-clock timestamps and requires the reviewer to confirm operating hours.
+Use the business's local wall-clock time in every input timestamp. The current reference implementation does not convert UTC or timestamps from another time zone; reviewers should confirm that operating hours use the same local time.
 
 ## Optional `workers.csv`
 
@@ -44,7 +44,7 @@ The source adapter must document the source field used for each canonical field 
 - included and excluded activity/event types;
 - location mapping;
 - the meaning of one demand unit;
-- configured setup/cleanup buffers;
+- configured paid pre-shift and post-shift buffers, which add labor time but do not increase demand coverage;
 - known missing data, duplicate records, and partial periods.
 
 The adapter must fail or flag invalid timestamps, duplicate canonical keys, negative demand, and demand outside the confirmed operating calendar. It must not silently discard those records.

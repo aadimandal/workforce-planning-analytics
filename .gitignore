@@ -17,6 +17,7 @@ outputs/
 *.key
 credentials.json
 secrets/
+configs/saved/
 
 # Python
 .venv/
@@ -37,3 +38,5 @@ baseline_outputs*/
 out_*/
 prep_output*/
 forecast_output*/
+staffing_plan_output*/
+*_output*/
