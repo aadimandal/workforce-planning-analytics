@@ -111,7 +111,7 @@ committed to the repository.
 
 ## Next Steps
 
-Our next priorities are to strengthen real-world validation, connect forecasting and optimization into one workflow, and develop a practical interface for reviewing staffing recommendations.
+The current demo connects data preparation, candidate forecast comparison, and role-level staffing optimization in one local workflow. Next priorities are real-world validation, employee-availability inputs, and scenario comparison using approved business data.
 
 ## Team
 
@@ -119,6 +119,6 @@ Team member contributions and responsibilities will be documented as the project
 
 ## Project Information
 
-This repository is a portfolio showcase, separate from the final application developed for the project partner.
+This repository includes the local demonstration application and its reproducible synthetic examples. It is a portfolio showcase, not a production deployment for the project partner.
 
 It will remain private until written approval is received for public release.
