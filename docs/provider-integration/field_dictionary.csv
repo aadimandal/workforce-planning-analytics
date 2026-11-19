@@ -1,0 +1,14 @@
+field,type,required,nullability,definition
+location_id,string,True,Non-null,"Stable facility key, not a display name or paying account."
+block_start_dt,RFC3339 timestamp with local offset,True,Non-null,Inclusive start of one 30-minute local operating interval.
+core_registrations_load,int32 >=0,True,Non-null,"Nonnegative buffered short-session registration workload under the exact versioned load definition, not trainer headcount."
+active_members,int32 >=0 or blank in incomplete month,True,Warmup/zero denominator or unfinished month only,Completed facility-month active-count snapshot matching the approved historical definition; not prelagged and not a manual current count.
+membership_change_1m,finite decimal fractional growth or justified warmup/zero-denominator blank,True,Warmup/zero denominator or unfinished month only,Fractional change: active_members[m]/active_members[m-1 exact calendar months]-1. Units 0.20 mean 20%; zero denominator is undefined.
+membership_change_3m,finite decimal fractional growth or justified warmup/zero-denominator blank,True,Warmup/zero denominator or unfinished month only,Fractional change: active_members[m]/active_members[m-3 exact calendar months]-1. Units 0.20 mean 20%; zero denominator is undefined.
+membership_change_6m,finite decimal fractional growth or justified warmup/zero-denominator blank,True,Warmup/zero denominator or unfinished month only,Fractional change: active_members[m]/active_members[m-6 exact calendar months]-1. Units 0.20 mean 20%; zero denominator is undefined.
+location_timezone,IANA string,True,Non-null,IANA facility calendar zone; every local timestamp offset must match.
+export_cutoff,RFC3339 instant,True,Non-null,Constant extraction instant; completed target intervals end no later than this cutoff.
+coverage_start,ISO local date,True,Non-null,Inclusive local date starting the declared complete operating window.
+coverage_end_exclusive,ISO local date,True,Non-null,Exclusive local date ending the declared complete window.
+schema_version,sogility.operating-history/1.0,True,Non-null,Constant approved CSV contract version.
+load_definition,legacy_buffered_core_registrations_v1,True,Non-null,Constant compatibility target namespace; changed service/cancellation/group/buffer definitions require a new baseline.

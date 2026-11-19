@@ -1,0 +1,71 @@
+{
+  "location_id": "westfield",
+  "historical_start": "2019-03-30",
+  "historical_end": "2026-11-15",
+  "refreshed_on": "2026-11-16",
+  "scope": "Westfield historical reports; not the active plan or other facilities. Selected/exported population; official service and capacity semantics unconfirmed.",
+  "capacity": {
+    "sessions": 89619,
+    "full_pct": 12.09,
+    "methodology_full_pct": 3.48,
+    "weekday_peak_pct": 4.75,
+    "weekday_other_pct": 2.21,
+    "definition": "Full means booked at or above source-reported session capacity. Unique-key/numeric-valid historical exported sessions; cancellation inclusion and complete offered/unbooked universe unverified.",
+    "interpretation": "Full sessions do not establish denied bookings, lost revenue, trainer shortage or maximum memberships."
+  },
+  "acquisition": {
+    "trial_records": 1686,
+    "reported_converted": 535,
+    "record_pct": 31.73,
+    "definition": "Final trial-report records, including repeated/ambiguous trial instances; not distinct-client probability or a causal acquisition effect.",
+    "prediction_available": false
+  },
+  "finance": {
+    "matching_shift_records": 15420,
+    "membership_payroll_verified": false,
+    "actual_savings_available": false,
+    "definition": "Unique complete source shift keys with agreeing reported hours/pay, before stricter duty/time validation. Reports overlap; do not add compensation streams."
+  },
+  "membership_quality": {
+    "months_differ": 74,
+    "months_overlap": 90,
+    "august_original": 268,
+    "august_revised": 547,
+    "definition": "Historical count vintages conflict. Neither count is an approved current membership assumption; no consistent forecast improvement justified migration."
+  },
+  "predictive_churn": false,
+  "churn_limit": "Historical subscription eligibility, complete qualifying outcomes, censoring and point-in-time features remain unresolved. No individual risk or churn rate is established.",
+  "credit_snapshot": {
+    "pass_records": 15581,
+    "period_usage_verified": false,
+    "definition": "Accumulated finite/unlimited credit-pass snapshot; not monthly membership utilization or revenue loss."
+  },
+  "staff": {
+    "linked_assignments": 204189,
+    "assignment_entries": 207306,
+    "definition": "Participant-selected staff identifier linkage, not verified instruction or worked time."
+  },
+  "sources": {
+    "capacity": "outputs/v19_targeted_intelligence/20261117T000007Z/capacity_quality.json",
+    "service_capacity": "outputs/v19_targeted_intelligence/20261117T000007Z/capacity_by_service_and_period.csv",
+    "acquisition": "outputs/v19_targeted_intelligence/20261117T000007Z/acquisition_analysis.json",
+    "finance": "outputs/v19_targeted_intelligence/20261117T000007Z/financial_reconciliation.json",
+    "membership": "outputs/v19_1_membership_reconciliation/20261117T004046Z/reconciliation_summary.json",
+    "staff_credit": "outputs/final_release_v17/20261116T224412Z/evidence_index.json",
+    "engagement": "outputs/v18_research_and_product_readiness/20261116T230824Z/membership/engagement_summary.json"
+  },
+  "packaging": "Aggregate facts only; source paths are provenance strings, never runtime file dependencies. No names, contact fields, raw IDs, individual pay amounts or risk scores.",
+  "engagement": {
+    "population": "Scoped registrations with session start before legacy snapshot; checked-in status is observed source status, not an independently audited visit",
+    "history_start": "2019-03-30 13:00:00",
+    "observation_end_exclusive": "2026-09-05",
+    "source_refresh": "Legacy bookings Sep05; membership Nov12; client/athlete Nov16, 2026",
+    "registration_rows": 168106,
+    "checked_in_registration_rows": 130872,
+    "no_show_registration_rows": 2956,
+    "booked_registration_rows": 34278,
+    "active_subscriptions": null,
+    "churn_rate": null,
+    "definition": "Source check-in statuses on historical registration records, not distinct visits, eligible memberships or current active-plan attendance."
+  }
+}

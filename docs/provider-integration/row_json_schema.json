@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "location_id",
+    "block_start_dt",
+    "core_registrations_load",
+    "active_members",
+    "membership_change_1m",
+    "membership_change_3m",
+    "membership_change_6m",
+    "location_timezone",
+    "export_cutoff",
+    "coverage_start",
+    "coverage_end_exclusive",
+    "schema_version",
+    "load_definition"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "location_id": {
+      "type": "string"
+    },
+    "block_start_dt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "core_registrations_load": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "active_members": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "membership_change_1m": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": -1
+    },
+    "membership_change_3m": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": -1
+    },
+    "membership_change_6m": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": -1
+    },
+    "location_timezone": {
+      "type": "string"
+    },
+    "export_cutoff": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "coverage_start": {
+      "type": "string",
+      "format": "date"
+    },
+    "coverage_end_exclusive": {
+      "type": "string",
+      "format": "date"
+    },
+    "schema_version": {
+      "const": "sogility.operating-history/1.0"
+    },
+    "load_definition": {
+      "const": "legacy_buffered_core_registrations_v1"
+    },
+    "dataset_kind": {
+      "enum": [
+        "historical_actual",
+        "synthetic"
+      ]
+    },
+    "historical_calendar_json": {
+      "type": "string",
+      "description": "Constant JSON date-to-closed/open/close rules, restricted to historical coverage; blank uses confirmed reference hours. Does not change future planning hours."
+    }
+  },
+  "description": "Typed representation of one CSV row. Empty numeric CSV cells map to null; cross-row grid, month, timezone and formula validation is performed by the application."
+}

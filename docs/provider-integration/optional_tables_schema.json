@@ -1,0 +1,223 @@
+{
+  "schema_version": "sogility.commercial-package/1.0",
+  "tables": {
+    "identifier_crosswalk": {
+      "grain": "One source-system entity to stable-key mapping",
+      "key": [
+        "location_id",
+        "source_system",
+        "entity_kind",
+        "source_key"
+      ],
+      "fields": [
+        "stable_key",
+        "effective_at",
+        "recorded_at"
+      ],
+      "entity_kinds": [
+        "location",
+        "paying_account",
+        "subscription",
+        "episode",
+        "athlete",
+        "staff"
+      ]
+    },
+    "membership_snapshot": {
+      "grain": "One archived location/month active-count snapshot",
+      "key": [
+        "location_id",
+        "month_end"
+      ],
+      "fields": [
+        "active_members",
+        "recorded_at",
+        "definition_version"
+      ]
+    },
+    "membership_episode": {
+      "grain": "One subscription episode",
+      "key": [
+        "location_id",
+        "subscription_id",
+        "episode_id"
+      ],
+      "fields": [
+        "paying_account_key",
+        "start_at",
+        "end_at",
+        "plan_key",
+        "recorded_at"
+      ],
+      "nullable": [
+        "end_at"
+      ]
+    },
+    "membership_status_event": {
+      "grain": "One effective membership status change",
+      "key": [
+        "location_id",
+        "event_id"
+      ],
+      "fields": [
+        "subscription_id",
+        "episode_id",
+        "effective_at",
+        "recorded_at",
+        "status",
+        "reason",
+        "transfer_group_id"
+      ],
+      "statuses": [
+        "active",
+        "frozen",
+        "cancel_scheduled",
+        "terminated",
+        "reactivated",
+        "transferred_out",
+        "transferred_in"
+      ]
+    },
+    "booking_event": {
+      "grain": "One booking status event",
+      "key": [
+        "location_id",
+        "booking_event_id"
+      ],
+      "fields": [
+        "booking_id",
+        "subscription_id",
+        "athlete_key",
+        "session_start",
+        "session_end",
+        "created_at",
+        "effective_at",
+        "recorded_at",
+        "status",
+        "service_class"
+      ],
+      "statuses": [
+        "confirmed",
+        "cancelled",
+        "attended",
+        "no_show"
+      ],
+      "service_classes": [
+        "membership_trainer_led",
+        "self_guided",
+        "private",
+        "camp",
+        "other",
+        "legacy_core_proxy"
+      ]
+    },
+    "attendance": {
+      "grain": "One attendance outcome per booking",
+      "key": [
+        "location_id",
+        "booking_id"
+      ],
+      "fields": [
+        "attended_at",
+        "status",
+        "recorded_at"
+      ],
+      "statuses": [
+        "attended",
+        "no_show",
+        "unknown"
+      ]
+    },
+    "credit_ledger": {
+      "grain": "One signed credit movement",
+      "key": [
+        "location_id",
+        "credit_event_id"
+      ],
+      "fields": [
+        "subscription_id",
+        "effective_at",
+        "recorded_at",
+        "quantity",
+        "event_type"
+      ],
+      "statuses": [
+        "issued",
+        "redeemed",
+        "expired",
+        "reversed"
+      ]
+    },
+    "availability_or_denial_event": {
+      "grain": "One recorded capacity/access request",
+      "key": [
+        "location_id",
+        "request_id"
+      ],
+      "fields": [
+        "requested_at",
+        "service_at",
+        "recorded_at",
+        "status",
+        "requested_athletes"
+      ],
+      "statuses": [
+        "fulfilled",
+        "denied_capacity",
+        "denied_other",
+        "unknown"
+      ]
+    },
+    "payment_fact": {
+      "grain": "One posted/reversed payment line",
+      "key": [
+        "location_id",
+        "payment_line_id"
+      ],
+      "fields": [
+        "subscription_id",
+        "posted_at",
+        "recorded_at",
+        "net_amount",
+        "currency",
+        "status",
+        "reversal_of_id"
+      ],
+      "statuses": [
+        "posted",
+        "failed",
+        "reversed",
+        "refunded"
+      ]
+    },
+    "paid_shift_fact": {
+      "grain": "One paid duty interval or explicitly referenced adjustment",
+      "key": [
+        "location_id",
+        "payroll_line_id"
+      ],
+      "fields": [
+        "staff_key",
+        "start_at",
+        "end_at",
+        "recorded_at",
+        "duty_role",
+        "paid_hours",
+        "gross_pay",
+        "status",
+        "reversal_of_id"
+      ],
+      "statuses": [
+        "posted",
+        "reversed",
+        "corrected"
+      ],
+      "amount_definition": "gross_pay is signed; negative adjustments require reversed/corrected status and reference. Paid hours are nonnegative interval hours; do not sum reversal lines as additional work."
+    }
+  },
+  "identifiers": "Stable pseudonymous keys; paying account, subscription episode and athlete are separate entities. Never derive identifiers from names/email. Retain secret crosswalk only at the source.",
+  "transfer": "Use transfer group IDs and statuses to distinguish facility transfers from company churn. Freezes are not terminations.",
+  "corrections": "Append explicit correction/reversal events with effective and recorded timestamps; preserve vintages. Cumulative staffing history corrections need a new reviewed baseline.",
+  "availability": "Missing optional tables disable only their analytics. Malformed optional tables are quarantined with warnings; unsafe ZIP containers are rejected.",
+  "authoritative_sources": "Membership/bookings/attendance/credits may come from the booking provider. Payroll and contribution data may require a separate HR/payroll/accounting owner; no assertion that Omnify stores them."
+}
