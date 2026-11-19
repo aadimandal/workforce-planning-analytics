@@ -26,6 +26,20 @@ from staffing_optimizer import ShiftConstraints, optimize
 from tabular_input import read_uploaded_table
 
 
+SAMPLE_DEMAND = ROOT / "data" / "sample" / "synthetic_demand_16_weeks.csv"
+
+
+class IncludedSample:
+    """Stands in for an uploaded file so visitors can try the app in one click."""
+
+    def __init__(self, path: Path):
+        self.name = path.name
+        self._content = path.read_bytes()
+
+    def getvalue(self) -> bytes:
+        return self._content
+
+
 st.set_page_config(page_title="Workforce Planning", layout="wide")
 st.markdown("""
 <style>
@@ -368,6 +382,10 @@ if page == "Home":
     sales_export = None
     if input_mode == "Upload ready demand CSV":
         uploaded = st.file_uploader("Canonical demand file", type=["csv", "xlsx"], help="Upload a CSV or .xlsx file with location_id, bucket_start, and demand_units. The first Excel worksheet is used.")
+        if uploaded is None and SAMPLE_DEMAND.exists() and st.toggle(
+                "Use the included synthetic sample (16 weeks, two sites)", key="use_sample_demand",
+                help="Generated data with no real records. Turn this off to upload your own file."):
+            uploaded = IncludedSample(SAMPLE_DEMAND)
     else:
         sales_export = st.file_uploader("Sales or booking export", type=["csv", "xlsx"], help="Upload a CSV or .xlsx export. The first Excel worksheet is used.")
     st.caption("Use local business time in all uploaded timestamps. The app does not convert UTC or timestamps from another time zone.")

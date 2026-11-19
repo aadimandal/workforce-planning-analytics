@@ -1,4 +1,4 @@
-Customer ID,Business,Staff ID,Staff Type,Role,Date,Shift Start Time,Shift End Time,Shift Duration,Hourly Rate,Amount Earned
+site_id,site_name,staff_id,staff_type,role,date,shift_start,shift_end,duration_hours,hourly_rate,amount_earned
 101,Site A,906,Staff,,"July 01, 2026",5:00 PM,7:00 PM,2.0,12.0,24.0
 101,Site A,913,Staff,,"July 01, 2026",2:00 PM,6:00 PM,4.0,15.0,60.0
 101,Site A,901,Staff,,"July 01, 2026",2:00 PM,7:00 PM,5.0,18.0,90.0

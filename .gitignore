@@ -40,3 +40,4 @@ prep_output*/
 forecast_output*/
 staffing_plan_output*/
 *_output*/
+.pytest_cache/
