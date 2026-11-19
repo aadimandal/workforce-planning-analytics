@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   tests:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,8 +38,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-14   # Apple Silicon (arm64)
-          - runner: macos-13   # Intel (x86_64)
+          - runner: macos-latest     # Apple Silicon (arm64)
+          - runner: macos-15-intel   # Intel (x86_64)
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
