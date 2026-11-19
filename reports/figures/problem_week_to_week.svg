@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-labelledby="t d">
+<title id="t">The same half-hour can look very different from week to week</title>
+<desc id="d">Dot plot of athletes booked at 2:00, 4:00, 5:30 and 7:30 PM across 12 example weeks. Each time slot spreads widely from week to week; at 5:30 PM bookings range from about 20 to 35. A grey line marks each slot's average and a teal line its 90th percentile. Staffing to the average leaves the facility short in about half the weeks; staffing to the 90th percentile covers 10 of the 12 weeks at extra cost.</desc>
+<rect x="0.5" y="0.5" width="799" height="499" rx="14" fill="#ffffff" stroke="#d1d5db"/>
+<text x="32.0" y="46.0" font-family="Helvetica, Arial, sans-serif" font-size="23" fill="#111827" font-weight="bold" text-anchor="start">The same half-hour can look very different from week to week</text>
+<text x="32.0" y="72.0" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#4b5563" font-weight="normal" text-anchor="start">Athletes booked at four times of day across 12 example weeks</text>
+<line x1="70" x2="560" y1="398.0" y2="398.0" stroke="#e5e7eb"/>
+<text x="60.0" y="403.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="end">0</text>
+<line x1="70" x2="560" y1="326.0" y2="326.0" stroke="#e5e7eb"/>
+<text x="60.0" y="331.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="end">10</text>
+<line x1="70" x2="560" y1="254.0" y2="254.0" stroke="#e5e7eb"/>
+<text x="60.0" y="259.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="end">20</text>
+<line x1="70" x2="560" y1="182.0" y2="182.0" stroke="#e5e7eb"/>
+<text x="60.0" y="187.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="end">30</text>
+<line x1="70" x2="560" y1="110.0" y2="110.0" stroke="#e5e7eb"/>
+<text x="60.0" y="115.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="end">40</text>
+<circle cx="101.2" cy="354.8" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="149.2" cy="340.4" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="119.2" cy="326.0" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="159.2" cy="347.6" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="107.2" cy="333.2" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="137.2" cy="362.0" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="127.2" cy="340.4" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="155.2" cy="311.6" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="111.2" cy="347.6" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="143.2" cy="333.2" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="99.2" cy="354.8" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="163.2" cy="340.4" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<line x1="85.2" x2="177.2" y1="341.0" y2="341.0" stroke="#4b5563" stroke-width="3"/>
+<line x1="85.2" x2="177.2" y1="326.7" y2="326.7" stroke="#0f766e" stroke-width="3.5"/>
+<text x="131.2" y="420.0" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#111827" font-weight="normal" text-anchor="middle">2:00 PM</text>
+<circle cx="223.8" cy="297.2" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="271.8" cy="268.4" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="241.8" cy="318.8" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="281.8" cy="282.8" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="229.8" cy="239.6" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="259.8" cy="290.0" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="249.8" cy="304.4" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="277.8" cy="275.6" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="233.8" cy="261.2" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="265.8" cy="311.6" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="221.8" cy="246.8" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="285.8" cy="290.0" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<line x1="207.8" x2="299.8" y1="282.2" y2="282.2" stroke="#4b5563" stroke-width="3"/>
+<line x1="207.8" x2="299.8" y1="248.2" y2="248.2" stroke="#0f766e" stroke-width="3.5"/>
+<text x="253.8" y="420.0" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#111827" font-weight="normal" text-anchor="middle">4:00 PM</text>
+<circle cx="346.2" cy="225.2" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="394.2" cy="174.8" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="364.2" cy="203.6" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="404.2" cy="254.0" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="352.2" cy="153.2" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="382.2" cy="210.8" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="372.2" cy="232.4" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="400.2" cy="182.0" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="356.2" cy="196.4" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="388.2" cy="239.6" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="344.2" cy="146.0" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="408.2" cy="203.6" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<line x1="330.2" x2="422.2" y1="201.8" y2="201.8" stroke="#4b5563" stroke-width="3"/>
+<line x1="330.2" x2="422.2" y1="155.4" y2="155.4" stroke="#0f766e" stroke-width="3.5"/>
+<text x="376.2" y="420.0" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#111827" font-weight="normal" text-anchor="middle">5:30 PM</text>
+<circle cx="468.8" cy="326.0" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="516.8" cy="297.2" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="486.8" cy="340.4" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="526.8" cy="311.6" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="474.8" cy="275.6" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="504.8" cy="318.8" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="494.8" cy="304.4" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="522.8" cy="333.2" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="478.8" cy="290.0" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="510.8" cy="311.6" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="466.8" cy="326.0" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<circle cx="530.8" cy="318.8" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<line x1="452.8" x2="544.8" y1="312.8" y2="312.8" stroke="#4b5563" stroke-width="3"/>
+<line x1="452.8" x2="544.8" y1="290.7" y2="290.7" stroke="#0f766e" stroke-width="3.5"/>
+<text x="498.8" y="420.0" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#111827" font-weight="normal" text-anchor="middle">7:30 PM</text>
+<text x="315.0" y="444.0" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#4b5563" font-weight="normal" text-anchor="middle">Same time slot, 12 example weeks</text>
+<text x="24" y="254" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#4b5563" text-anchor="middle" transform="rotate(-90 24 254)">Athletes booked</text>
+<circle cx="602" cy="130" r="6" fill="#2563eb" fill-opacity="0.55"/>
+<text x="622.0" y="135.0" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#111827" font-weight="normal" text-anchor="start">One week</text>
+<line x1="590" x2="616" y1="178" y2="178" stroke="#4b5563" stroke-width="3"/>
+<text x="622.0" y="183.0" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#111827" font-weight="bold" text-anchor="start">Average</text>
+<text x="622.0" y="204.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">too few staff in</text>
+<text x="622.0" y="222.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#dc2626" font-weight="normal" text-anchor="start">about half the weeks</text>
+<line x1="590" x2="616" y1="268" y2="268" stroke="#0f766e" stroke-width="3.5"/>
+<text x="622.0" y="273.0" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#0f766e" font-weight="bold" text-anchor="start">90th percentile</text>
+<text x="622.0" y="294.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">covers 10 of the 12</text>
+<text x="622.0" y="312.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">weeks, at extra cost</text>
+<text x="400.0" y="484.0" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#4b5563" font-weight="normal" text-anchor="middle">Synthetic illustration only — not client data, payroll or model results</text>
+</svg>

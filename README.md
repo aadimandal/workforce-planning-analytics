@@ -1,65 +1,92 @@
 # Workforce Planning Analytics
 
-Forecasting demand and improving staff scheduling through data analysis and optimization.
+**Forecasting demand and scheduling staff, one half-hour at a time.**
+
+## At a glance
+
+- **Problem.** A training facility has to schedule trainers days in advance, but bookings swing through the day and from week to week.
+- **Approach.** Turn booking history into half-hour demand, compare forecasting models on weeks they have not seen, convert the forecast into the staff each role needs, and let an optimizer choose the cheapest set of shifts that covers it.
+- **Product.** A local Streamlit app that takes a manager from a booking export to a reviewed, downloadable staffing schedule, plus command-line tools for each step.
+- **Try it.** Everything runs on the included synthetic data in about a minute (see [How to Reproduce](#how-to-reproduce)).
 
 ## Overview
 
-Staff scheduling is challenging when customer demand changes throughout the day. Having too few employees can affect service, while having too many increases labor costs.
+**Better forecasts let managers staff each half-hour to match demand.**
 
-Our project explores how historical demand, forecasting, and optimization can help managers make better staffing decisions. We aim to provide practical recommendations that balance expected demand, employee coverage, and operating costs.
+Businesses that run on bookings face the same puzzle every day: how many staff to schedule for each part of the day. Schedule too few and customers wait or get less attention. Schedule too many and labor cost rises with nothing to show for it. Most managers answer the question from experience.
+
+This project, built with a multi-site athletic training company, turns that judgment into a repeatable process. It forecasts how many athletes will book each 30-minute period, converts the forecast into the number of trainers needed, and searches for a schedule that covers that demand with as few paid hours as possible. Because no forecast is exact, a manager chooses how much protection to plan for and can see what each level costs.
+
+The result is a set of staffing options that can be compared side by side, each with its expected coverage and labor cost. The model is still being validated against real staffing constraints and financial outcomes, so the figures below are illustrations of the approach, not results.
+
+![Bar chart of trainers needed in each half-hour of one example afternoon, rising from 2 to a peak of 7 around 5 PM. A flat schedule of 5 trainers falls short in four peak periods and is over-staffed in quiet ones; a forecast-based schedule follows demand, covers every period, and uses fewer trainer-hours.](reports/figures/overview_fixed_vs_forecast.svg)
+
+*Figure 1. Illustration of the idea: a schedule built from a forecast follows demand, while a fixed staffing level is short at the peak and idle in quiet periods. Synthetic values, not model output.*
 
 ## The Problem
 
-Managers often need to create schedules before knowing how busy each day will be. A useful staffing plan should account for demand patterns, operating hours, employee availability, and labor requirements.
+**Staffing needs swing through the day and from week to week, so no fixed schedule fits.**
 
-Our goal is to make these decisions more consistent and easier to evaluate.
+A training facility does not see steady demand. Bookings are light when sessions open, build through the afternoon, peak after school, and taper off in the evening, and weekends follow a shape of their own. On top of that daily pattern sits week-to-week variation: the same time slot can be busy one week and half-empty the next (Figure 2).
 
-*Project introduction figure: to be added.*
+That combination is what makes scheduling hard. Staff are scheduled days in advance, but the demand they serve is only known on the day. Plan to the average and the facility can be short-handed in roughly half the weeks. Plan for the busiest week every time and labor cost climbs for hours nobody needed.
+
+Getting it wrong costs money in both directions. Too few trainers means larger groups and less individual attention for members who pay for exactly that. Too many means paid hours with no sessions to fill them. For a business opening new locations, the question grows with it: how many people will each new site need as its membership builds?
+
+This project answers that question with data rather than habit, and makes the trade-off between labor cost and coverage explicit.
+
+![Dot plot of athletes booked at 2:00, 4:00, 5:30 and 7:30 PM across 12 example weeks, with each slot spread widely from week to week. A grey line marks each slot's average and a teal line its 90th percentile; staffing to the average falls short in about half the weeks, while staffing to the 90th percentile covers 10 of the 12 weeks at extra cost.](reports/figures/problem_week_to_week.svg)
+
+*Figure 2. Illustration of week-to-week variation: planning to the average falls short about half the time. Synthetic values, not client data.*
 
 ## Data
 
-We work with historical demand patterns and operational information to understand when staffing is needed.
+**Four groups of operational records give a starting point for planning.**
 
-This repository will contain only synthetic examples and approved, non-identifying materials. Confidential partner data will not be included.
+In collaboration with a multi-site athletic training company, we were given access to records from its scheduling and membership system. Consistent with our non-disclosure agreement, the organization, its locations, its systems and its people are not identified, and no real data is stored in this repository.
+
+The records fall into four groups (Figure 3), which arrive at different time scales:
+
+- **Bookings and attendance:** which sessions were booked, attended or missed, by date and time.
+- **Staffing:** when staff were clocked in, for what kind of work, and at what pay rate.
+- **Memberships:** monthly membership levels by type, which drive bookings.
+- **Finance:** payroll and revenue by month.
+
+Bookings and staffing are aligned to a 30-minute planning grid, so demand, staff on shift and labor cost line up period by period. Memberships and finance stay monthly: membership levels are an input to the forecast, and payroll and revenue are used to check costs. Results are reported only in aggregate.
+
+Preparing the data taught two lessons. In a two-week sample from one site, about a third of recorded staff time was not spent training, so counting all staff time would have overstated trainer coverage. And using the facility's actual opening hours, rather than hours inferred from booking history, explained most of the periods that had looked unstaffed.
+
+So that anyone can run the code, [`data/sample/`](data/README.md) holds a small synthetic dataset with the same structure and no real records.
+
+![Diagram of the project's data. Bookings and attendance, and staffing with pay rates, are aligned to a 30-minute planning grid holding demand, staff on shift, and labor hours and cost. Memberships and finance are kept monthly, as a forecast input and for cost checks. Both feed forecasting, scheduling, and checking schedules against what actually happened. Real records are not stored on GitHub; a synthetic sample with the same structure is provided.](reports/figures/data_overview.svg)
+
+*Figure 3. Bookings and staffing are aligned to 30-minute periods; memberships and finance are kept monthly. Schematic only.*
 
 ## Methodology
 
-Our approach follows five steps:
+**Forecast demand, convert it to the staff each role needs, then optimize shifts.**
 
-1. Prepare and review historical demand data.
-2. Forecast demand across different days and time periods.
-3. Evaluate forecasting performance against a simple baseline.
-4. Use optimization to develop staffing schedules within operating constraints.
-5. Compare schedule options based on coverage and estimated labor costs.
+1. **Prepare.** Map a sales or booking export into 30-minute demand during opening hours, with zero-demand periods kept so "closed" and "quiet" are never confused.
+2. **Forecast.** Compare four models on the same held-out weeks (rolling-origin backtests): a same-weekday-and-time median benchmark, a recency-weighted average, Holt-Winters and gradient boosting.
+3. **Choose a protection level.** The selected model's central forecast is raised by its own past errors (Typical, Cautious or Conservative) so managers decide how much risk to staff for.
+4. **Staff needed.** Coverage rules turn demand into headcount per role: a fixed minimum (for example one manager), a ratio (for example one trainer per four athletes) or a threshold.
+5. **Optimize.** A two-stage mixed-integer program first minimizes uncovered demand, then minimizes paid hours, within shift-length limits and paid setup and cleanup time.
 
-![Workforce planning analytics methodology](reports/figures/methodology_workflow.svg)
+![Workflow in three stages: prepare and review data, forecast and evaluate candidate models, then optimize role-level shifts and review the decision with the manager.](reports/figures/methodology_workflow.svg)
 
-## Reference Data-Preparation Workflow
+*Figure 4. The planning workflow, from reviewed data to a manager decision.*
 
-The repository now includes a vendor-neutral first step for turning a reviewed,
-joined detail export into canonical 30-minute demand and operating-calendar
-tables. See [the data contract](docs/data_contract.md) and [the preparation
-workflow](docs/data_prep_workflow.md). The included example uses synthetic data:
+### Tools and methods
 
-```bash
-python src/prepare_standardized_demand.py --input data/sample/session_detail_source.csv --config configs/sample_business.json --out prep_output
-```
+| Stage | Method | Tools |
+|---|---|---|
+| Data preparation | Mapping, 30-minute bucketing, automated quality checks, run manifest | Python, pandas |
+| Forecasting | Seasonal median benchmark, seasonal EWMA, Holt-Winters, Poisson gradient boosting; rolling-origin backtests scored by MAE and WAPE | pandas, statsmodels, scikit-learn |
+| Staffing | Two-stage mixed-integer linear program | SciPy (HiGHS solver) |
+| Baseline check | Recorded hours and labor cost for the same weeks and rules | pandas, openpyxl |
+| App and outputs | Manager workflow and Excel schedule | Streamlit, openpyxl |
 
-The initial forecasting benchmark is a same-weekday/time historical-median
-baseline evaluated with rolling backtests. See the [forecasting evaluation
-guide](docs/forecasting_evaluation.md).
-
-A reproducible 16-week canonical demand example is included for forecasting
-demonstrations. For example:
-
-```bash
-python src/forecast_candidates.py --input data/sample/synthetic_demand_16_weeks.csv --config configs/sample_business.json --out candidate_forecast_output
-```
-
-Forecast demand is translated into configurable role requirements before a
-two-stage optimizer minimizes shortage and then labor cost. See the
-[scheduling methodology](docs/scheduling_methodology.md) and the full
-[planning methodology](docs/methodology.md).
+Full details: [planning methodology](docs/methodology.md), [forecasting evaluation](docs/forecasting_evaluation.md), [scheduling methodology](docs/scheduling_methodology.md) and the [data contract](docs/data_contract.md).
 
 ## Results and Recommendations
 
@@ -81,44 +108,101 @@ For me, the most valuable part of this work has been connecting analytical resul
 
 ## How to Reproduce
 
-Install the project requirements, then run the local manager-facing demo:
+Everything below uses the synthetic files in `data/sample/`. No real data is needed or included. Python 3.11 or 3.12 is recommended.
+
+### 1. Set up (about 2 minutes)
 
 ```bash
+git clone <repository-url>
+cd workforce-planning-analytics
+python -m venv .venv
+# Windows: .venv\Scripts\activate     macOS/Linux: source .venv/bin/activate
 python -m pip install -r requirements.txt
+```
+
+### 2. Run the app
+
+```bash
 streamlit run app.py
 ```
 
-Open the local URL shown by Streamlit. On **Home**, upload a sales or booking
-export, map its columns, configure operating and staffing rules, then evaluate
-forecast candidates and create a staffing plan. Use the included synthetic file
-for a repeatable first run:
+On **Home**, choose **Upload ready demand CSV** and switch on **Use the included synthetic sample**. Then click **Evaluate and select model**, followed by **Create forecast and staffing plan**, and open **Staffing plan** to review and download the schedule. The full run takes under a minute.
 
-```text
-data/sample/synthetic_demand_16_weeks.csv
+### 3. Or run each step from the command line
+
+```bash
+# Turn a joined booking extract into 30-minute demand (under a second)
+python src/prepare_standardized_demand.py --input data/sample/session_detail_source.csv --config configs/sample_business.json --out prep_output
+
+# Backtest all four models, pick the best by WAPE and forecast the next 7 days (about 10 seconds)
+python src/forecast_candidates.py --input data/sample/synthetic_demand_16_weeks.csv --config configs/sample_business.json --out forecast_output --mode score --select-best --selection-metric wape --days 7
+
+# Turn the forecast into role-level shifts and an Excel schedule (a few seconds)
+python src/plan_staffing.py --forecast forecast_output/forecast.csv --config configs/sample_business.json --out staffing_plan_output
+
+# Measure recorded staffing and labor cost for a two-week window (about a second)
+python src/baseline_pipeline.py --data-dir data/sample --location-name "Site A" --window-start 2026-08-03 --window-end 2026-08-16
 ```
 
-The app accepts this file through **Upload ready demand CSV**. Its forecast
-results, role-level plan, and Excel schedule are generated locally and are not
-committed to the repository.
+On the synthetic sample, the recency-weighted average (seasonal EWMA) wins with a WAPE of about 11%, against 13% for the same-weekday-and-time median benchmark, and the seven-day plan covers all forecast demand. These numbers only show the pipeline works; they say nothing about real accuracy.
+
+Outputs are written to the folders named in each command, which Git ignores. To regenerate the sample demand or the figures:
+
+```bash
+python src/generate_synthetic_demand.py --out data/sample/synthetic_demand_16_weeks.csv
+python src/make_intro_figures.py
+```
+
+### 4. Run the tests
+
+```bash
+python -m pip install pytest
+python -m pytest
+```
+
+GitHub Actions runs the same tests, plus the four sample commands above, on every push and pull request (`.github/workflows/tests.yml`).
 
 ## Repository Structure
 
-- `src/` — Python code
-- `notebooks/` — Analysis and experiments
-- `reports/figures/` — Project visuals
-- `docs/` — Additional documentation
-- `data/` — Local data folder, excluded from Git
+```
+workforce-planning-analytics/
+├── .github/workflows/      Automated tests on every push
+├── app.py                  Streamlit app: import, configure, forecast, plan, export
+├── requirements.txt        Python packages
+├── configs/
+│   └── sample_business.json  Opening hours, roles, coverage rules and shift limits for the sample
+├── data/
+│   ├── README.md           What each sample file contains
+│   └── sample/             Synthetic data only (all other data is ignored by Git)
+├── docs/                   Methodology, data contract, forecasting and scheduling notes
+├── reports/figures/        Figures used on this page
+├── src/                    Data preparation, forecasting, staffing optimizer, baseline, figures
+└── tests/                  Automated tests for each module
+```
 
-## Next Steps
+## Limitations and Next Steps
 
-The current demo connects data preparation, candidate forecast comparison, and role-level staffing optimization in one local workflow. Next priorities are real-world validation, employee-availability inputs, and scenario comparison using approved business data.
+- **Validation.** The models have been tested on synthetic data here and on the partner's data privately; real accuracy and cost results will be added only after approval.
+- **Staffing rule.** A fixed athletes-per-trainer ratio may not match how sessions are run; some sessions need one trainer each regardless of size.
+- **People.** The plan gives headcount by role, not named employees. Managers still check availability, breaks, qualifications and labor rules.
+- **Cost.** Labor cost uses one hourly rate per role and leaves out taxes, benefits and overtime.
+- **Next.** Employee availability as an input, scenario comparison on approved business data, and a hosted demo.
 
 ## Team
 
-Team member contributions and responsibilities will be documented as the project develops.
+Purdue University, MS Business Analytics and Information Management, Fall 2026 industry practicum.
+
+| Member | Focus |
+|---|---|
+| Nivedita Patil | Business problem, data overview, operational and financial baseline |
+| Cole Bailey | Forecasting methods and model evaluation |
+| Omkar Kulkarni | Code organization, setup and reproducibility |
+| Aaditya Mandal | Results, recommendations and business interpretation |
+
+We thank our industry partner for data access and the operating knowledge that shaped this work.
 
 ## Project Information
 
-This repository includes the local demonstration application and its reproducible synthetic examples. It is a portfolio showcase, not a production deployment for the project partner.
+This repository is a portfolio showcase built on synthetic examples. It is separate from the application delivered to the project partner and contains none of the partner's data.
 
-It will remain private until written approval is received for public release.
+It stays private until written approval is received for public release.
