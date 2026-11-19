@@ -1,42 +1,22 @@
-# Confidential data and generated outputs
-data/*
-!data/.gitkeep
-outputs/
-*.csv
-*.xlsx
-*.xls
-*.parquet
-*.db
-*.sqlite
-*.zip
-
-# Credentials and local configuration
-.env
-.env.*
-*.pem
-*.key
-credentials.json
-secrets/
-configs/saved/
-
 # Python
-.venv/
-venv/
 __pycache__/
-*.pyc
-.ipynb_checkpoints/
+*.py[cod]
+.venv/
+.venv-*/
+venv/
+
+# Desktop build output
+build/
+dist/
+
+# Data written by the running app (plans, uploads, research outputs).
+# Real facility data must never be committed.
+/data/
+/outputs/
+
+# OS / editors
 .DS_Store
-
-
-# Synthetic sample data (no real records) is the exception
-!data/README.md
-!data/sample/
-!data/sample/*.csv
-
-# Pipeline outputs (manifests record input filenames and hashes)
-baseline_outputs*/
-out_*/
-prep_output*/
-forecast_output*/
-staffing_plan_output*/
-*_output*/
+Thumbs.db
+.idea/
+.vscode/
+*.swp

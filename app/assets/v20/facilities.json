@@ -1,0 +1,105 @@
+[
+  {
+    "id": "westfield",
+    "label": "Sogility \u00b7 Westfield, IN",
+    "timezone": "America/Indiana/Indianapolis",
+    "settings": {
+      "capacity": 8,
+      "hourly_rate": 16.0,
+      "athletes_per_trainer": 4,
+      "min_trainers": 2,
+      "min_shift_hours": 2.0,
+      "weekday_open": 14,
+      "weekday_close": 20,
+      "weekend_open": 10,
+      "weekend_close": 16,
+      "closed_dates": []
+    },
+    "validation_status": "historical_reference",
+    "approved": true,
+    "synthetic": false,
+    "timezone_note": "Existing provider/reference timezone retained; verified customer metadata lists America/New_York, with equivalent current civil-time behavior."
+  },
+  {
+    "id": "st_louis",
+    "label": "Sogility \u00b7 St. Louis",
+    "timezone": "America/Chicago",
+    "settings": null,
+    "validation_status": "unvalidated",
+    "approved": false,
+    "synthetic": false,
+    "configuration_status": "Verified facility metadata; local operating rules and forecast acceptance pending"
+  },
+  {
+    "id": "fishers",
+    "label": "Sogility \u00b7 Fishers, IN",
+    "timezone": "America/New_York",
+    "settings": null,
+    "validation_status": "unvalidated",
+    "approved": false,
+    "synthetic": false,
+    "configuration_status": "Verified facility metadata; local operating rules and forecast acceptance pending"
+  },
+  {
+    "id": "medina",
+    "label": "Sogility \u00b7 Medina, Ohio",
+    "timezone": "America/New_York",
+    "settings": null,
+    "validation_status": "unvalidated",
+    "approved": false,
+    "synthetic": false,
+    "configuration_status": "Verified facility metadata; local operating rules and forecast acceptance pending"
+  },
+  {
+    "id": "livonia",
+    "label": "Sogility \u00b7 Livonia, MI",
+    "timezone": "America/New_York",
+    "settings": null,
+    "validation_status": "unvalidated",
+    "approved": false,
+    "synthetic": false,
+    "configuration_status": "Verified facility metadata; local operating rules and forecast acceptance pending"
+  },
+  {
+    "id": "toledo",
+    "label": "Sogility \u00b7 Toledo",
+    "timezone": "America/New_York",
+    "settings": null,
+    "validation_status": "unvalidated",
+    "approved": false,
+    "synthetic": false,
+    "configuration_status": "Verified facility metadata; local operating rules and forecast acceptance pending"
+  },
+  {
+    "id": "nyc",
+    "label": "Sogility \u00b7 NYC",
+    "timezone": "America/New_York",
+    "settings": null,
+    "validation_status": "unvalidated",
+    "approved": false,
+    "synthetic": false,
+    "configuration_status": "Verified facility metadata; local operating rules and forecast acceptance pending"
+  },
+  {
+    "id": "demo_lakeside",
+    "label": "Synthetic test facility \u00b7 Lakeside",
+    "timezone": "America/Chicago",
+    "settings": {
+      "capacity": 5,
+      "hourly_rate": 22.0,
+      "athletes_per_trainer": 3,
+      "min_trainers": 1,
+      "min_shift_hours": 1.0,
+      "weekday_open": 10,
+      "weekday_close": 18,
+      "weekend_open": 9,
+      "weekend_close": 15,
+      "closed_dates": []
+    },
+    "validation_status": "synthetic_test",
+    "approved": false,
+    "synthetic": true,
+    "configuration_status": "Artificial test only; not a real Sogility location",
+    "peak_policy": "Explicit research test of the preserved weekday 16\u201319 reference start rule; not approval for any real other facility"
+  }
+]

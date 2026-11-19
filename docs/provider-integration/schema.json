@@ -1,0 +1,51 @@
+{
+  "version": "sogility.operating-history/1.0",
+  "filename": "sogility_operating_history.csv",
+  "grain": "One location and open 30-minute interval, including explicit zero load",
+  "primary_key": [
+    "location_id",
+    "block_start_dt"
+  ],
+  "required_columns": [
+    "location_id",
+    "block_start_dt",
+    "core_registrations_load",
+    "active_members",
+    "membership_change_1m",
+    "membership_change_3m",
+    "membership_change_6m",
+    "location_timezone",
+    "export_cutoff",
+    "coverage_start",
+    "coverage_end_exclusive",
+    "schema_version",
+    "load_definition"
+  ],
+  "types": {
+    "location_id": "string",
+    "block_start_dt": "RFC3339 timestamp with local offset",
+    "core_registrations_load": "int32 >=0",
+    "active_members": "int32 >=0 or blank in incomplete month",
+    "membership_change_1m": "finite decimal fractional growth or justified warmup/zero-denominator blank",
+    "membership_change_3m": "finite decimal fractional growth or justified warmup/zero-denominator blank",
+    "membership_change_6m": "finite decimal fractional growth or justified warmup/zero-denominator blank",
+    "location_timezone": "IANA string",
+    "export_cutoff": "RFC3339 instant",
+    "coverage_start": "ISO local date",
+    "coverage_end_exclusive": "ISO local date",
+    "schema_version": "sogility.operating-history/1.0",
+    "load_definition": "legacy_buffered_core_registrations_v1"
+  },
+  "optional_fields": {
+    "dataset_kind": "historical_actual or synthetic",
+    "historical_calendar_json": "Constant JSON date-to-closed/open/close rules, restricted to historical coverage; blank uses confirmed reference hours. Does not change future planning hours."
+  },
+  "membership_changes": "active_members[m] / active_members[m-offset] - 1; exact calendar months, no forward filling; 300/250-1=0.20",
+  "history": "At least 1000 complete operating rows and six earlier completed monthly counts for growth; recommend 18\u201324 months of history plus six-month membership warmup.",
+  "load": "Compatibility target: count Registration ID rows per session, restrict session duration to <=60min, extend session15min before/after, sum concurrent registration counts on15min subslots, take maximum within each30min block. The legacy source does not use Session Athlete Count or globally distinct athletes. This is a provisional buffered registration workload proxy, not verified membership-trainer duties.",
+  "statuses": "Legacy target counts registration rows without an authoritative cancellation-status exclusion; attendance labels Booked/Checked In/No Show do not reconstruct cancellation vintages. Preserve this target for parity. A new approved trainer-led/athlete/cancellation definition needs backfill, a new target namespace and separate model validation; never mix it silently with v1.",
+  "calendar": "Declared full completed-day window and approved facility hours/closures; never infer zero from missing records. Ambiguous local DST intervals rejected because the legacy engine uses naive local time.",
+  "continuity": "Preserve legacy and new-system history; crosswalk stable facility, subscription, account and athlete keys separately. Reconcile overlapping cutover counts; never add duplicate migrated records.",
+  "revisions": "Weekly cumulative full-history export; prior observed loads and already-known completed-month membership facts are immutable. Newly completed monthly snapshots may fill previously unknown state under the knowledge-scope audit. Legacy full-prefix audits remain strict. Corrections require a separately reviewed baseline; never overwrite historical schedules.",
+  "provider_acceptance": "A true provider sample acceptance test is pending; no API connection is claimed."
+}

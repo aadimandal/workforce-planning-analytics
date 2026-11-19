@@ -1,0 +1,18 @@
+-- LOGICAL PSEUDOCODE ONLY: these are conceptual views, NOT Omnify table names.
+-- Resolve stable facility/entity crosswalks and approved calendar first.
+-- 1. Read one source registration row per agreed athlete-registration unit.
+-- 2. Join sessions by validated session key; exclude invalid durations.
+-- 3. For legacy parity, classify duration <=60min as provisional core.
+-- 4. Extend each session [start-15min,end+15min); enumerate 15min subslots.
+-- 5. SUM legacy registration counts across concurrent core sessions per subslot.
+-- 6. MAX the two subslot sums per location/30min block.
+-- 7. LEFT JOIN the COMPLETE approved open calendar. Fill zero ONLY when source
+--    completeness independently certifies no eligible records; missing extract
+--    partitions remain errors. Never infer closure from a missing row.
+-- 8. Join exact facility/month active snapshots and their 1/3/6month predecessors.
+--    change_n = count_m / NULLIF(count_m_minus_n,0) - 1.0
+-- 9. Blank unfinished-month states. Do not prelag; the engine applies its lag.
+--10. Attach constant schema version, load definition, timezone, coverage and cutoff.
+--11. Verify all membership formulas, counts, keys, open grid, vintages and migration
+--    overlap; export CSV. A changed service/cancellation definition requires
+--    a NEW target definition and reviewed historical backfill/model validation.
