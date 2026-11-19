@@ -2,9 +2,9 @@
 
 Real partner data is **never** committed to this repository.
 
-`sample/` holds a small synthetic dataset, generated with a fixed random seed,
-that has the same column structure as the real exports but contains no real
-records. It exists so a visitor can run the pipeline end to end:
+`sample/` holds a small synthetic dataset, generated with a fixed random seed.
+It uses generic column names and contains no real records. It exists so a
+visitor can run the pipeline end to end:
 
 ```bash
 python src/baseline_pipeline.py --data-dir data/sample --location-name "Site A" \
@@ -13,11 +13,11 @@ python src/baseline_pipeline.py --data-dir data/sample --location-name "Site A" 
 
 | File | Grain | Key columns |
 |---|---|---|
-| `shifts_tasked_sample.csv` | one row per shift | site, staff id, task, date, start/end, duration, hourly rate, amount earned |
-| `shifts_sample.csv` | one row per shift, no task column | as above, minus `Task` |
-| `payroll_monthly_sample.csv` | one row per staff member per month | hourly, session and total amounts earned |
-| `revenue_sample.csv` | one row per transaction | date, amount (negative = refund), product type |
-| `attendance_sample.csv` | one row per registration | session date, attendance status, athlete id, staff id |
+| `shifts_tasked_sample.csv` | one row per shift | `site_id`, `staff_id`, `task`, `date`, `start_time`, `end_time`, `duration_hours`, `hourly_rate`, `amount_earned` |
+| `shifts_sample.csv` | one row per shift, no task column | as above, with `shift_start` and `shift_end` and no `task` |
+| `payroll_monthly_sample.csv` | one row per staff member per month | `month`, `hourly_pay`, `session_pay`, `total_pay` |
+| `revenue_sample.csv` | one row per transaction | `date`, `amount` (negative = refund), `product_type` |
+| `attendance_sample.csv` | one row per registration | `session_date`, `attendance_status`, `athlete_id`, `staff_id` |
 
 Numbers produced from this sample are meaningless. They demonstrate that the
 pipeline runs and that its QA checks fire, nothing more.

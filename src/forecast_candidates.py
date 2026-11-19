@@ -78,7 +78,7 @@ def holt_winters_forecast(training: pd.DataFrame, future_calendar: pd.DataFrame)
         # Daily seasonality needs at least two complete seven-day cycles.
         if len(series) >= 14 and series.index.to_series().diff().dropna().eq(pd.Timedelta(days=1)).all():
             try:
-                fitted = ExponentialSmoothing(series, trend=None, seasonal="add", seasonal_periods=7).fit(optimized=True)
+                fitted = ExponentialSmoothing(series.asfreq("D"), trend=None, seasonal="add", seasonal_periods=7).fit(optimized=True)
                 horizon = int((future[future["location_id"].eq(key[0])]["date"].max() - series.index.max()).days)
                 if horizon > 0:
                     index = pd.date_range(series.index.max() + pd.Timedelta(days=1), periods=horizon, freq="D")

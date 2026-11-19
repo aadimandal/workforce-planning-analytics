@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-labelledby="t d">
+<title id="t">Records arrive at different time scales and are aligned first</title>
+<desc id="d">Diagram of the project's data, which arrives at different time scales. Bookings and attendance (one row per booking) and staffing (one row per clocked shift, with pay rate) are aligned to a 30-minute planning grid holding demand, staff on shift, and labor hours and cost for every operating period. Memberships (monthly levels by type) and finance (monthly payroll and revenue) stay monthly: membership levels are an input to the forecast and payroll and revenue are used to check costs. Both feed forecasting, scheduling, and checking schedules against what actually happened. Real records are not stored on GitHub; a synthetic sample with the same structure is provided.</desc>
+<rect x="0.5" y="0.5" width="799" height="499" rx="14" fill="#ffffff" stroke="#d1d5db"/>
+<text x="32.0" y="46.0" font-family="Helvetica, Arial, sans-serif" font-size="23" fill="#111827" font-weight="bold" text-anchor="start">Records arrive at different time scales and are aligned first</text>
+<text x="32.0" y="72.0" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#4b5563" font-weight="normal" text-anchor="start">What the analysis uses, described in general terms</text>
+<rect x="326" y="100" width="254" height="126" rx="10" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+<text x="342.0" y="126.0" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#0f766e" font-weight="bold" text-anchor="start">30-minute planning grid</text>
+<text x="342.0" y="147.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">every operating period:</text>
+<text x="342.0" y="166.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">• demand (bookings)</text>
+<text x="342.0" y="185.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">• staff on shift</text>
+<text x="342.0" y="204.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">• labor hours and cost</text>
+<rect x="326" y="262" width="254" height="126" rx="10" fill="#faf5ff" stroke="#7c3aed" stroke-width="2"/>
+<text x="342.0" y="288.0" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#7c3aed" font-weight="bold" text-anchor="start">Kept monthly</text>
+<text x="342.0" y="309.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">• membership levels, an</text>
+<text x="356.0" y="328.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">input to the forecast</text>
+<text x="342.0" y="347.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">• payroll and revenue,</text>
+<text x="356.0" y="366.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">used to check costs</text>
+<rect x="32" y="100" width="236" height="58" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="48.0" y="126.0" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#111827" font-weight="bold" text-anchor="start">Bookings &amp; attendance</text>
+<text x="48.0" y="147.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">per session booking</text>
+<path d="M268,129.0 C302,129.0 292,163.0 318,163.0" fill="none" stroke="#4b5563" stroke-width="1.8"/>
+<path d="M318,158.0 L326,163.0 L318,168.0 Z" fill="#4b5563"/>
+<rect x="32" y="168" width="236" height="58" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="48.0" y="194.0" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#111827" font-weight="bold" text-anchor="start">Staffing</text>
+<text x="48.0" y="215.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">per clocked shift, with pay rate</text>
+<path d="M268,197.0 C302,197.0 292,163.0 318,163.0" fill="none" stroke="#4b5563" stroke-width="1.8"/>
+<path d="M318,158.0 L326,163.0 L318,168.0 Z" fill="#4b5563"/>
+<rect x="32" y="262" width="236" height="58" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="48.0" y="288.0" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#111827" font-weight="bold" text-anchor="start">Memberships</text>
+<text x="48.0" y="309.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">monthly levels by type</text>
+<path d="M268,291.0 C302,291.0 292,325.0 318,325.0" fill="none" stroke="#4b5563" stroke-width="1.8"/>
+<path d="M318,320.0 L326,325.0 L318,330.0 Z" fill="#4b5563"/>
+<rect x="32" y="330" width="236" height="58" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+<text x="48.0" y="356.0" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#111827" font-weight="bold" text-anchor="start">Finance</text>
+<text x="48.0" y="377.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">monthly payroll and revenue</text>
+<path d="M268,359.0 C302,359.0 292,325.0 318,325.0" fill="none" stroke="#4b5563" stroke-width="1.8"/>
+<path d="M318,320.0 L326,325.0 L318,330.0 Z" fill="#4b5563"/>
+<rect x="624" y="170" width="146" height="150" rx="10" fill="#f9fafb" stroke="#111827" stroke-width="2"/>
+<text x="640.0" y="196.0" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#111827" font-weight="bold" text-anchor="start">Used for</text>
+<text x="640.0" y="217.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">forecasting,</text>
+<text x="640.0" y="236.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">scheduling, and</text>
+<text x="640.0" y="255.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">checking against</text>
+<text x="640.0" y="274.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">what actually</text>
+<text x="640.0" y="293.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="start">happened</text>
+<path d="M580,163.0 C614,163.0 590,220.0 616,220.0" fill="none" stroke="#4b5563" stroke-width="1.8"/>
+<path d="M616,215.0 L624,220.0 L616,225.0 Z" fill="#4b5563"/>
+<path d="M580,325.0 C614,325.0 590,270.0 616,270.0" fill="none" stroke="#4b5563" stroke-width="1.8"/>
+<path d="M616,265.0 L624,270.0 L616,275.0 Z" fill="#4b5563"/>
+<rect x="32" y="414" width="736" height="34" rx="8" fill="#f9fafb" stroke="#e5e7eb"/>
+<text x="400.0" y="436.0" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#4b5563" font-weight="normal" text-anchor="middle">Real records stay off GitHub. data/sample/ holds a synthetic stand-in with the same structure.</text>
+<text x="400.0" y="484.0" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#4b5563" font-weight="normal" text-anchor="middle">Schematic only — record types are described in general terms</text>
+</svg>
