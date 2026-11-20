@@ -298,6 +298,8 @@ class ApiWorkflowTest(unittest.TestCase):
         edited['role_definitions']['staff']['hourly_cost'] = 34
         edited['closed_dates'] = ['2026-02-03']
         edited['special_operating_hours'] = {'2026-02-02': '14:00-15:00'}
+        edited['fixed_coverage_windows'] = [{'name': 'Opening', 'start': '14:00', 'end': '15:00',
+                                              'minimum_headcount': 1, 'eligible_roles': ['worker'], 'weekdays': [0]}]
         exported = json.loads(json.dumps(edited))
         inspected = client.post('/api/config/inspect', json={'config': exported})
         self.assertEqual(inspected.status_code, 200, inspected.text)

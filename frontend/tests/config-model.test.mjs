@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {editRole, editRule, preparationSettings} from '../src/config-model.ts';
+import {addRole, editRole, editRule, preparationSettings, removeRole} from '../src/config-model.ts';
 
 test('legacy edits preserve precedence and unknown settings', () => {
   const source = {roles:[{role_id:'trainer', hourly_cost:16, maximum_headcount:4}],
@@ -60,4 +60,18 @@ test('renaming a role updates location rules and fixed windows without losing ex
   assert.equal(updated.location_overrides.site_a.coverage_rules[0].note,'keep');
   assert.equal(source.location_overrides.site_a.coverage_rules[0].role_id,'trainer');
   assert.throws(()=>editRole(source,0,'role_id','manager'), /unique/);
+});
+
+test('roles can be added and removed while legacy definitions remain authoritative', () => {
+  const source={roles:[{role_id:'trainer',hourly_cost:20,maximum_headcount:null}],
+    coverage_rules:[{role_id:'trainer',type:'static',minimum_headcount:1}],
+    role_definitions:{staff:{name:'trainer',hourly_cost:20,rule_type:'static',minimum_headcount:1,extra:'keep'}}};
+  const added=addRole(source);
+  assert.equal(added.roles[1].role_id,'New role 1');
+  assert.equal(added.role_definitions.new_role_1.name,'New role 1');
+  const removed=removeRole(added,1);
+  assert.deepEqual(removed,source);
+  assert.throws(()=>removeRole(source,0),/At least one/);
+  const referenced={...added,fixed_coverage_windows:[{eligible_roles:['New role 1']}]};
+  assert.throws(()=>removeRole(referenced,1),/fixed windows/);
 });

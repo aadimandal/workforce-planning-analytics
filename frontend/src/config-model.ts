@@ -52,3 +52,35 @@ export function editRule<T extends RoleConfig>(config:T, index:number, field:key
   }
   return {...config, coverage_rules, ...(role_definitions ? {role_definitions} : {})};
 }
+
+export function addRole<T extends RoleConfig>(config:T):T {
+  let suffix = 1;
+  while (config.roles.some(role=>role.role_id === `New role ${suffix}`)) suffix++;
+  const name = `New role ${suffix}`;
+  const role = {role_id:name, hourly_cost:0, maximum_headcount:null};
+  const rule = {role_id:name, type:'static', minimum_headcount:0};
+  let definitions = config.role_definitions;
+  if (definitions) {
+    let key = `new_role_${suffix}`;
+    while (Object.hasOwn(definitions,key)) key += '_';
+    definitions = {...definitions,[key]:{name,hourly_cost:0,maximum_headcount:null,rule_type:'static',minimum_headcount:0}};
+  }
+  return {...config,roles:[...config.roles,role],coverage_rules:[...config.coverage_rules,rule],
+    ...(definitions ? {role_definitions:definitions} : {})};
+}
+
+export function removeRole<T extends RoleConfig>(config:T,index:number):T {
+  const name = config.roles[index].role_id;
+  if (config.roles.length === 1) throw new Error('At least one role is required.');
+  if (config.fixed_coverage_windows?.some(window=>window.eligible_roles.includes(name)) ||
+      Object.values(config.location_overrides ?? {}).some(override=>override.coverage_rules?.some(rule=>rule.role_id===name)))
+    throw new Error('Remove this role from fixed windows and location rules before deleting it.');
+  let definitions = config.role_definitions;
+  if (definitions) {
+    if (Object.values(definitions).filter(definition=>definitionName(definition)===name).length!==1)
+      throw new Error('Legacy role names must be unique before editing.');
+    definitions = Object.fromEntries(Object.entries(definitions).filter(([,definition])=>definitionName(definition)!==name));
+  }
+  return {...config,roles:config.roles.filter((_,i)=>i!==index),coverage_rules:config.coverage_rules.filter(rule=>rule.role_id!==name),
+    ...(definitions ? {role_definitions:definitions} : {})};
+}
