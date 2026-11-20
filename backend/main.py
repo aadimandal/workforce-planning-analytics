@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from forecast_baseline import validate_demand
 from forecast_candidates import MODELS
 from demand_builder import build_demand, combine_date_and_time, detect_datetime_format, parse_datetime, FORMAT_OPTIONS
-from planning_engine.workflow import run_planning_workflow, compare_planning_protection, solver_config
+from planning_engine.workflow import run_planning_workflow, compare_planning_protection, solver_config, write_plan_workbook
 from coverage_rules import load_role_config, compile_requirements, compile_fixed_coverage
 from staffing_optimizer import ShiftConstraints
 from tabular_input import read_uploaded_table
@@ -533,7 +533,8 @@ def start_comparison(identifier: str):
         if original["status"] != "completed" or "selection" not in original:
             raise HTTPException(409, "Complete a planning run first.")
         comparison_id = uuid4().hex
-        jobs[comparison_id] = {"id": comparison_id, "status": "queued", "stage": "Queued", "error": None}
+        jobs[comparison_id] = {"id": comparison_id, "status": "queued", "stage": "Queued", "error": None,
+                               "parent_job_id": identifier}
     def run():
         def progress(_percent, label):
             with lock:
@@ -559,3 +560,34 @@ def comparison_results(identifier: str):
         if job["status"] != "completed" or "summary" not in job:
             raise HTTPException(409, "Comparison results are not ready.")
         return {"summary": job["summary"]}
+
+
+def comparison_scenario(identifier: str, label: str):
+    with lock:
+        job = jobs.get(identifier)
+        if job is None:
+            raise HTTPException(404, "Comparison not found.")
+        if job["status"] != "completed" or "scenarios" not in job:
+            raise HTTPException(409, "Comparison results are not ready.")
+        scenario = job["scenarios"].get(label)
+        if scenario is None:
+            raise HTTPException(404, "Planning protection scenario not found.")
+        return job["parent_job_id"], scenario
+
+
+@app.get("/api/jobs/{identifier}/scenarios/{label}")
+def scenario_results(identifier: str, label: str):
+    parent_id, scenario = comparison_scenario(identifier, label)
+    plan = scenario["plan"]
+    return {"comparison_id": identifier, "parent_job_id": parent_id, "label": label,
+            "forecast": records(scenario["forecast"]), "status": plan["status"],
+            "weighted_shortage": plan["weighted_shortage"], "estimated_labor_cost": plan["estimated_labor_cost"],
+            "coverage": records(plan["coverage"]), "shifts": records(plan["shifts"])}
+
+
+@app.get("/api/jobs/{identifier}/scenarios/{label}/workbook")
+def scenario_workbook(identifier: str, label: str):
+    _, scenario = comparison_scenario(identifier, label)
+    content = write_plan_workbook(scenario["forecast"], scenario["plan"])
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="staffing_schedule_{label.lower()}.xlsx"'})

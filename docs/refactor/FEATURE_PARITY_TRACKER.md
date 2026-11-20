@@ -35,14 +35,14 @@ Baseline test status below describes the audited path, not React/API parity. All
 | OPT-05 | Stage-two labor-cost minimization | internal/`optimize` | fixes optimal shortage tolerance then minimizes paid-hours Ã— role cost | Not verified |
 | OPT-06 | Infeasible candidate reporting | internal/`optimize` | returns `NO_FEASIBLE_SHIFTS`, full shortages, empty shifts | Baseline tests only; migration parity not verified |
 | WF-01 | Full plan orchestration | UI/internal/`run_planning_workflow` | backtest -> select -> forecast -> confidence -> plan -> workbook | Baseline tests only; migration parity not verified |
-| WF-02 | Protection scenario comparison | UI/internal/`compare_planning_protection` | solves Typical/Cautious/Conservative separately | Baseline tests only; migration parity not verified |
+| WF-02 | Protection scenario comparison | UI/internal/`compare_planning_protection` | solves Typical/Cautious/Conservative separately | Partial: direct/API forecasts, objectives and workbook cell values compared for all three synthetic scenarios; React interaction unverified |
 | CFG-01 | Save/load/download local JSON configuration | UI/`app.py` | save excludes business upload/path; local `configs/saved` | Incomplete: React current-schema JSON import/export added; browser and execution round-trip untested |
-| CFG-02 | `role_definitions` compatibility translation | internal/`solver_config` | UI schema -> `roles` + `coverage_rules` | Incomplete: API inspection tested; legacy application/editing deliberately unavailable in React |
+| CFG-02 | `role_definitions` compatibility translation | internal/`solver_config` | UI schema -> `roles` + `coverage_rules` | Partial: React editing and API execution tests exist; browser round trip remains unverified |
 | OUT-01 | Excel role-slot staffing workbook | UI/CLI/`schedule_workbook.write_schedule_workbook` | weekly tabs, daily/location grids, anonymous role labels | Not verified |
 | OUT-02 | Plan output files | CLI/`plan_staffing.build_plan` | requirements, shifts, coverage, fixed coverage CSVs; xlsx; summary JSON | Baseline tests only; migration parity not verified |
 | UI-01 | Home configuration and import | UI/`app.py` Home | three input modes, mapping, config controls | Not verified |
 | UI-02 | Forecast review | UI/`app.py` Forecast review | scorecard, forecasts, diagnostics/model explanations | Not verified |
-| UI-03 | Staffing-plan review | UI/`app.py` Staffing plan | scenario compare/select, daily grid, Excel download | Not verified |
+| UI-03 | Staffing-plan review | UI/`app.py` Staffing plan | scenario compare/select, daily grid, Excel download | Partial: role coverage grid, scenario selection and scenario-specific workbook routes exist; browser interaction remains unverified |
 | UI-04 | Methodology/tutorial pages | UI/`app.py` | explanatory manager-facing content | Not verified |
 | LEG-01 | Baseline analytics pipeline | CLI/`baseline_pipeline.main` | source discovery, historical coverage/financial analysis; separate path | Not verified |
 

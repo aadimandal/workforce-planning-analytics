@@ -45,3 +45,7 @@ Verification: 43 Python tests passed and the React type check/production build p
 ## Later configuration progress
 
 The earlier configuration checkpoint above describes historical limitations. The current editor can apply legacy definitions and edit roles, rules, shared calendars, fixed coverage and location-specific hours and rules. Legacy edits preserve definition precedence, and partial forecast and shift settings use the original defaults. API inspection validates each location's hours and coverage rules. A synthetic API round-trip test exercises a legacy role, closure, special hours, fixed window and location rule against the direct Python workflow. The latest complete Python run passed 50 tests; eight frontend model tests and the production build passed. Full import/edit/export/reimport browser verification, complete validation, mapping recovery and the remaining refactor work are still open.
+
+## Schedule and scenario progress
+
+The results page includes a filterable role coverage grid. Mapping conflicts offer reload or saving current edits as a new profile. Scenario comparison now returns each scenario's forecast, coverage and shifts, and can generate its workbook with the existing Python writer. A direct/API test compares synthetic scenario forecasts, objective values and workbook cell values for Typical, Cautious and Conservative. The full Python suite passed 50 tests, nine frontend model tests passed and the production build passed. Browser control timed out, so no browser verification is claimed; the remaining acceptance work is open.

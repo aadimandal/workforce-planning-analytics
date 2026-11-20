@@ -7,10 +7,11 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 
 from backend.main import app, build_demand as original_build_demand, run_planning_workflow as original_workflow
 from test_planning_engine_workflow import config, sample_demand
-from planning_engine.workflow import run_planning_workflow
+from planning_engine.workflow import run_planning_workflow, compare_planning_protection, write_plan_workbook
 
 
 class ApiWorkflowTest(unittest.TestCase):
@@ -60,6 +61,27 @@ class ApiWorkflowTest(unittest.TestCase):
         self.assertEqual(status['status'], 'completed', status)
         summary = client.get(f'/api/jobs/{comparison_id}/comparison').json()['summary']
         self.assertEqual([row['Planning protection'] for row in summary], ['Typical', 'Cautious', 'Conservative'])
+        selection, _ = run_planning_workflow(sample_demand(), config(), settings, lambda *_: None)
+        _, expected = compare_planning_protection(sample_demand(), config(), selection, lambda *_: None)
+        for label in ('Typical', 'Cautious', 'Conservative'):
+            response = client.get(f'/api/jobs/{comparison_id}/scenarios/{label}')
+            self.assertEqual(response.status_code, 200, response.text)
+            scenario = response.json()
+            direct = expected[label]
+            self.assertEqual((scenario['comparison_id'], scenario['parent_job_id'], scenario['label']), (comparison_id, identifier, label))
+            self.assertAlmostEqual(scenario['weighted_shortage'], direct['plan']['weighted_shortage'])
+            self.assertAlmostEqual(scenario['estimated_labor_cost'], direct['plan']['estimated_labor_cost'])
+            self.assertEqual(len(scenario['coverage']), len(direct['plan']['coverage']))
+            for actual, predicted in zip(scenario['forecast'], direct['forecast']['prediction']):
+                self.assertAlmostEqual(actual['prediction'], predicted)
+            response = client.get(f'/api/jobs/{comparison_id}/scenarios/{label}/workbook')
+            self.assertEqual(response.status_code, 200)
+            actual_book = load_workbook(io.BytesIO(response.content), data_only=True)
+            direct_book = load_workbook(io.BytesIO(write_plan_workbook(direct['forecast'], direct['plan'])), data_only=True)
+            self.assertEqual(actual_book.sheetnames, direct_book.sheetnames)
+            for name in actual_book.sheetnames:
+                self.assertEqual(list(actual_book[name].values), list(direct_book[name].values))
+        self.assertEqual(client.get(f'/api/jobs/{comparison_id}/scenarios/unknown').status_code, 404)
 
     def test_raw_mapping_and_invalid_input(self):
         client = TestClient(app)
