@@ -12,6 +12,17 @@ export function preparationSettings(config:Record<string, unknown>):string {
   return JSON.stringify(Object.fromEntries(keys.map(key => [key, config[key]])));
 }
 
+export function forecastSettings(settings:Record<string, unknown> = {}) {
+  return {metric:'wape',folds:2,training_days:112,evaluation_horizon_days:7,forecast_days:7,
+    confidence_label:'Typical',models:['seasonal_median','seasonal_ewma','holt_winters','hist_gradient_boosting','quantile_hist_gradient_boosting'], ...settings};
+}
+
+export function shiftValue(settings:Record<string,number>, key:string, bucket:number):number {
+  const defaults:Record<string,number> = {minimum_hours:2,maximum_hours:8,start_increment_minutes:bucket,
+    pre_shift_buffer_minutes:0,post_shift_buffer_minutes:0};
+  return settings[key] ?? defaults[key];
+}
+
 /** Keep the engine's legacy role_definitions precedence while preserving unknown fields. */
 export function editRole<T extends RoleConfig>(config:T, index:number, field:keyof Role, value:unknown):T {
   const original = config.roles[index];

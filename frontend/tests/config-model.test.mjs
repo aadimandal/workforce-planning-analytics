@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {addRole, addRule, editRole, editRule, preparationSettings, removeRole, removeRule} from '../src/config-model.ts';
+import {addRole, addRule, editRole, editRule, forecastSettings, preparationSettings, removeRole, removeRule, shiftValue} from '../src/config-model.ts';
 
 test('legacy edits preserve precedence and unknown settings', () => {
   const source = {roles:[{role_id:'trainer', hourly_cost:16, maximum_headcount:4}],
@@ -84,4 +84,16 @@ test('multiple shared coverage rules can be added and removed', () => {
   assert.deepEqual(removeRule(added,1),source);
   assert.throws(()=>removeRule(source,0),/At least one/);
   assert.throws(()=>addRule({...source,role_definitions:{}}),/one rule per role/);
+});
+
+test('partial forecast and shift settings show existing workflow defaults and retain extras', () => {
+  const forecast=forecastSettings({forecast_days:3,custom:'keep'});
+  assert.equal(forecast.forecast_days,3);
+  assert.equal(forecast.training_days,112);
+  assert.ok(forecast.models.includes('holt_winters'));
+  assert.equal(forecast.custom,'keep');
+  assert.equal(shiftValue({},'minimum_hours',30),2);
+  assert.equal(shiftValue({},'maximum_hours',30),8);
+  assert.equal(shiftValue({},'start_increment_minutes',15),15);
+  assert.equal(shiftValue({minimum_hours:4},'minimum_hours',30),4);
 });
