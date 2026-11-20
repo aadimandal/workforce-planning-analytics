@@ -82,6 +82,27 @@ def preparation_fingerprint(config: dict, source: str) -> str:
     return hashlib.sha256(json.dumps(values, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def rejected_rows(raw: pd.DataFrame, request: MappingRequest) -> list[dict]:
+    """Describe the same invalid-row mask used by build_demand; never change it."""
+    timestamps = raw[request.timestamp_column] if not request.time_column else combine_date_and_time(raw[request.timestamp_column], raw[request.time_column])
+    invalid_time = parse_datetime(timestamps, request.datetime_format, request.day_first).isna()
+    invalid_location = raw[request.location_column].fillna("").astype(str).str.strip().eq("") if request.location_column else pd.Series(False, index=raw.index)
+    quantity = pd.to_numeric(raw[request.quantity_column], errors="coerce") if request.quantity_column else None
+    invalid_quantity = quantity.isna() | quantity.lt(0) if quantity is not None else pd.Series(False, index=raw.index)
+    invalid = invalid_time | invalid_location | invalid_quantity
+    result = []
+    for position in invalid.to_numpy().nonzero()[0]:
+        reasons = []
+        if invalid_time.iloc[position]:
+            reasons.append({"column": request.timestamp_column, "value": str(timestamps.iloc[position]), "reason": "Invalid date or time"})
+        if invalid_location.iloc[position]:
+            reasons.append({"column": request.location_column, "value": str(raw[request.location_column].iloc[position]), "reason": "Missing location"})
+        if invalid_quantity.iloc[position]:
+            reasons.append({"column": request.quantity_column, "value": str(raw[request.quantity_column].iloc[position]), "reason": "Quantity must be a nonnegative number"})
+        result.append({"record_number": int(position) + 1, "reasons": reasons})
+    return result
+
+
 class WorkspaceAction(BaseModel):
     dataset_id: str | None = None
     config: dict
@@ -182,8 +203,12 @@ def map_dataset(request: MappingRequest):
         result = build_demand(raw, request.timestamp_column, int(request.config["bucket_minutes"]), request.config,
                               request.location_column, request.quantity_column, request.default_location,
                               request.datetime_format, request.day_first, request.time_column)
+        rejected = rejected_rows(raw, request)
+        if len(rejected) != result["invalid_rows"]:
+            raise RuntimeError("Import diagnostics do not match the engine's rejected row count.")
         if not result["issues"].empty:
-            return {"id": None, "issues": records(result["issues"].head(100)), "invalid_rows": result["invalid_rows"]}
+            return {"id": None, "issues": records(result["issues"].head(100)), "invalid_rows": result["invalid_rows"],
+                    "total_rows": len(raw), "accepted_rows": len(raw) - len(rejected), "rejected_preview": rejected[:100]}
         demand = validate_demand(result["demand"], int(request.config["bucket_minutes"]))
     except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(422, str(exc)) from exc
@@ -194,7 +219,8 @@ def map_dataset(request: MappingRequest):
         datasets[identifier] = demand
         dataset_meta[identifier] = {"source": "raw", "workspace_id": request.workspace_id, "candidate_revision": request.candidate_revision, "fingerprint": preparation_fingerprint(request.config, "raw")}
     return {"id": identifier, "rows": len(demand), "locations": sorted(demand.location_id.unique().tolist()),
-            "preview": records(demand.head(20)), "issues": [], "invalid_rows": result["invalid_rows"]}
+            "preview": records(demand.head(20)), "issues": [], "invalid_rows": result["invalid_rows"],
+            "total_rows": len(raw), "accepted_rows": len(raw) - len(rejected), "rejected_preview": rejected[:100]}
 
 
 @app.post("/api/datasets/date-preview")

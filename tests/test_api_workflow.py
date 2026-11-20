@@ -87,6 +87,20 @@ class ApiWorkflowTest(unittest.TestCase):
         mapping['date_order_confirmed'] = True
         self.assertEqual(client.post('/api/datasets/map', json=mapping).status_code, 200)
 
+    def test_rejection_summary_counts_records_with_multiple_errors_once(self):
+        client = TestClient(app)
+        workspace = client.post('/api/workspaces').json()['id']
+        raw = b'when,site,qty\n2026-01-05 14:00,a,3\ninvalid,,-2\n2026-01-05 14:30,a,not-a-number\n'
+        uploaded = client.post('/api/raw-datasets', params={'workspace_id': workspace}, files={'file': ('raw.csv', raw, 'text/csv')}).json()
+        response = client.post('/api/datasets/map', json={'raw_id': uploaded['id'], 'workspace_id': workspace,
+            'candidate_revision': uploaded['candidate_revision'], 'config': config(), 'timestamp_column': 'when',
+            'location_column': 'site', 'quantity_column': 'qty'})
+        self.assertEqual(response.status_code, 200, response.text)
+        report = response.json()
+        self.assertEqual((report['total_rows'], report['accepted_rows'], report['invalid_rows']), (3, 1, 2))
+        self.assertEqual(report['rejected_preview'][0]['record_number'], 2)
+        self.assertEqual(len(report['rejected_preview'][0]['reasons']), 3)
+
 
 if __name__ == '__main__':
     unittest.main()
