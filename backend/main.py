@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Lock
 from uuid import uuid4
+from zipfile import BadZipFile
 
 import pandas as pd
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -348,6 +349,8 @@ async def upload_raw(workspace_id: str, file: UploadFile = File(...)):
         raw = read_uploaded_table(file.filename, content, dtype=str)
         if raw.empty:
             raise ValueError("The file contains no rows.")
+    except BadZipFile as exc:
+        raise HTTPException(422, "Invalid Excel workbook. Open the file and export it again as XLSX or CSV.") from exc
     except (ValueError, KeyError) as exc:
         raise HTTPException(422, str(exc)) from exc
     identifier = uuid4().hex
@@ -469,6 +472,8 @@ async def upload(workspace_id: str, file: UploadFile = File(...), bucket_minutes
         raise HTTPException(413, "File exceeds the 25 MB limit.")
     try:
         demand = validate_demand(read_uploaded_table(file.filename, content, dtype={"location_id": "string"}), bucket_minutes)
+    except BadZipFile as exc:
+        raise HTTPException(422, "Invalid Excel workbook. Open the file and export it again as XLSX or CSV.") from exc
     except (ValueError, KeyError) as exc:
         raise HTTPException(422, str(exc)) from exc
     identifier = uuid4().hex

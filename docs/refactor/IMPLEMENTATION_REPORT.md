@@ -1,5 +1,15 @@
 # Refactor implementation report
 
+## Dataset loading and review
+
+The import screen now shows the selected filename, file size, elapsed time, and current operation in a reusable Luna-style status window. During transfer, the percentage uses browser-reported multipart request bytes. The file size is displayed separately because the request includes form data overhead. Once the transfer finishes, the window shows an indeterminate indicator until FastAPI responds. Users who prefer reduced motion see a stationary segment.
+
+Canonical uploads read and validate records in one request. Raw uploads return source columns and a preview, then a separate request checks the selected date and time columns. Building demand validates the mapping and prepares the candidate in one request. The interface groups those server operations and displays accepted and rejected counts from the completed response. A candidate still requires explicit activation. Failed replacements preserve the active dataset and block planning until the manager explicitly chooses how to proceed.
+
+The browser coverage includes a throttled upload to real FastAPI, held responses during date interpretation and preparation, duplicate submission attempts, warning counts, stale candidate invalidation, network loss, malformed files, and retry after an activation error. It also checks progress accessibility attributes, elapsed-time cleanup, reduced motion, and the status window at 390 pixels. Transport tests cover unknown transfer lengths and timeouts. The computational modules and dataset revision protocol are unchanged.
+
+Verification for this change passed all 59 Python tests, 14 frontend tests, 10 Chromium tests, the TypeScript check and the Vite production build.
+
 ## Final acceptance verification
 
 The Windows acceptance run passed 54 Python tests in 59.1 seconds, 9 frontend model tests, the TypeScript check and Vite production build, and all 5 real Chromium tests in 44.2 seconds. The [acceptance checklist](final-handoff/08_FINAL_ACCEPTANCE_CHECKLIST.md) records the fixtures and acceptance criteria. The [feature tracker](FEATURE_PARITY_TRACKER.md) gives the evidence for all 41 audited features.
