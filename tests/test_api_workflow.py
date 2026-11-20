@@ -16,14 +16,14 @@ class ApiWorkflowTest(unittest.TestCase):
         uploaded = client.post('/api/datasets', params={'workspace_id': workspace}, files={'file': ('demand.csv', io.BytesIO(data), 'text/csv')})
         self.assertEqual(uploaded.status_code, 200, uploaded.text)
         dataset_id = uploaded.json()['id']
-        revision = client.post(f'/api/workspaces/{workspace}/activate', json={'dataset_id': dataset_id}).json()['revision']
+        revision = client.post(f'/api/workspaces/{workspace}/activate', json={'dataset_id': dataset_id, 'config': config()}).json()['revision']
         settings = {'models': ['seasonal_median'], 'metric': 'wape', 'folds': 1, 'training_days': 14,
                     'evaluation_horizon_days': 7, 'forecast_days': 1, 'confidence_label': 'Typical'}
         request = {'dataset_id': dataset_id, 'workspace_id': workspace, 'revision': revision, 'config': config(), 'settings': settings}
         bad = client.post('/api/datasets', params={'workspace_id': workspace}, files={'file': ('bad.txt', b'x', 'text/plain')})
         self.assertEqual(bad.status_code, 400)
         self.assertEqual(client.post('/api/jobs', json=request).status_code, 409)
-        request['revision'] = client.post(f'/api/workspaces/{workspace}/activate', json={'dataset_id': dataset_id}).json()['revision']
+        request['revision'] = client.post(f'/api/workspaces/{workspace}/activate', json={'dataset_id': dataset_id, 'config': config()}).json()['revision']
         changed = {**request, 'config': {**config(), 'bucket_minutes': 60}}
         self.assertEqual(client.post('/api/jobs', json=changed).status_code, 409)
         created = client.post('/api/jobs', json=request)
@@ -59,11 +59,16 @@ class ApiWorkflowTest(unittest.TestCase):
         raw = b'when,site,quantity\n2026-01-05 14:00,site_a,3\n'
         uploaded = client.post('/api/raw-datasets', params={'workspace_id': workspace}, files={'file': ('raw.csv', raw, 'text/csv')})
         self.assertEqual(uploaded.status_code, 200, uploaded.text)
-        mapping = {'raw_id': uploaded.json()['id'], 'workspace_id': workspace, 'config': config(), 'timestamp_column': 'when',
+        mapping = {'raw_id': uploaded.json()['id'], 'workspace_id': workspace, 'candidate_revision': uploaded.json()['candidate_revision'], 'config': config(), 'timestamp_column': 'when',
                    'location_column': 'site', 'quantity_column': 'quantity'}
         mapped = client.post('/api/datasets/map', json=mapping)
         self.assertEqual(mapped.status_code, 200, mapped.text)
         self.assertEqual(mapped.json()['preview'][0]['demand_units'], 3)
+        old_candidate = mapped.json()['id']
+        next_revision = client.post(f'/api/workspaces/{workspace}/invalidate-candidate').json()['candidate_revision']
+        self.assertEqual(client.post(f'/api/workspaces/{workspace}/activate', json={'dataset_id': old_candidate, 'config': config()}).status_code, 409)
+        self.assertEqual(client.post('/api/datasets/map', json=mapping).status_code, 409)
+        mapping['candidate_revision'] = next_revision
         mapping['timestamp_column'] = 'missing'
         self.assertEqual(client.post('/api/datasets/map', json=mapping).status_code, 422)
         self.assertEqual(client.post('/api/datasets', params={'workspace_id': workspace}, files={'file': ('bad.txt', b'x', 'text/plain')}).status_code, 400)
@@ -73,7 +78,7 @@ class ApiWorkflowTest(unittest.TestCase):
         workspace = client.post('/api/workspaces').json()['id']
         upload = client.post('/api/raw-datasets', params={'workspace_id': workspace},
                              files={'file': ('raw.csv', b'when\n03/04/2026 14:00\n', 'text/csv')})
-        mapping = {'raw_id': upload.json()['id'], 'workspace_id': workspace, 'config': config(),
+        mapping = {'raw_id': upload.json()['id'], 'workspace_id': workspace, 'candidate_revision': upload.json()['candidate_revision'], 'config': config(),
                    'timestamp_column': 'when', 'day_first': True}
         preview = client.post('/api/datasets/date-preview', json=mapping).json()
         self.assertTrue(preview['ambiguous'])

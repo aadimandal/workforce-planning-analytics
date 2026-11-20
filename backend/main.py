@@ -63,6 +63,7 @@ class MappingRequest(BaseModel):
     datetime_format: str = "Auto-detect mixed formats"
     day_first: bool = False
     date_order_confirmed: bool = False
+    candidate_revision: int | None = None
 
 
 def records(frame: pd.DataFrame) -> list[dict]:
@@ -83,13 +84,14 @@ def preparation_fingerprint(config: dict, source: str) -> str:
 
 class WorkspaceAction(BaseModel):
     dataset_id: str | None = None
+    config: dict
 
 
 @app.post("/api/workspaces")
 def create_workspace():
     identifier = uuid4().hex
     with lock:
-        workspaces[identifier] = {"active": None, "revision": 0, "replacement_pending": False}
+        workspaces[identifier] = {"active": None, "revision": 0, "candidate_revision": 0, "replacement_pending": False}
     return {"id": identifier, "revision": 0}
 
 
@@ -101,7 +103,18 @@ def begin_replacement(identifier: str):
             raise HTTPException(404, "Workspace not found; reload the application.")
         workspace["replacement_pending"] = True
         workspace["revision"] += 1
+        workspace["candidate_revision"] += 1
         return dict(workspace)
+
+
+@app.post("/api/workspaces/{identifier}/invalidate-candidate")
+def invalidate_candidate(identifier: str):
+    with lock:
+        workspace = workspaces.get(identifier)
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found; reload the application.")
+        workspace["candidate_revision"] += 1
+        return {"candidate_revision": workspace["candidate_revision"]}
 
 
 @app.post("/api/workspaces/{identifier}/activate")
@@ -112,6 +125,11 @@ def activate_dataset(identifier: str, action: WorkspaceAction):
             raise HTTPException(404, "Workspace not found; reload the application.")
         if action.dataset_id not in datasets or dataset_meta[action.dataset_id]["workspace_id"] != identifier:
             raise HTTPException(404, "Validated dataset not found.")
+        if action.dataset_id != workspace["active"] and dataset_meta[action.dataset_id]["candidate_revision"] != workspace["candidate_revision"]:
+            raise HTTPException(409, "Candidate settings changed; validate the dataset again.")
+        metadata = dataset_meta[action.dataset_id]
+        if metadata["fingerprint"] != preparation_fingerprint(action.config, metadata["source"]):
+            raise HTTPException(409, "Dataset preparation settings changed; validate again.")
         workspace.update(active=action.dataset_id, replacement_pending=False, revision=workspace["revision"] + 1)
         return dict(workspace)
 
@@ -128,7 +146,7 @@ def default_config():
 
 @app.post("/api/raw-datasets")
 async def upload_raw(workspace_id: str, file: UploadFile = File(...)):
-    begin_replacement(workspace_id)
+    replacement = begin_replacement(workspace_id)
     if Path(file.filename or "").suffix.lower() not in {".csv", ".xlsx"}:
         raise HTTPException(400, "Choose a CSV or XLSX file.")
     content = await file.read(25 * 1024 * 1024 + 1)
@@ -144,13 +162,16 @@ async def upload_raw(workspace_id: str, file: UploadFile = File(...)):
     with lock:
         raw_datasets[identifier] = raw
         raw_owners[identifier] = workspace_id
-    return {"id": identifier, "columns": list(raw.columns), "rows": len(raw), "preview": records(raw.head(20))}
+    return {"id": identifier, "columns": list(raw.columns), "rows": len(raw), "preview": records(raw.head(20)), "candidate_revision": replacement["candidate_revision"]}
 
 
 @app.post("/api/datasets/map")
 def map_dataset(request: MappingRequest):
     with lock:
         raw = raw_datasets.get(request.raw_id)
+        workspace = workspaces.get(request.workspace_id)
+        if workspace is None or request.candidate_revision != workspace["candidate_revision"]:
+            raise HTTPException(409, "Candidate settings changed; validate the dataset again.")
     if raw is None or raw_owners.get(request.raw_id) != request.workspace_id:
         raise HTTPException(404, "Raw dataset not found; upload it again.")
     try:
@@ -168,8 +189,10 @@ def map_dataset(request: MappingRequest):
         raise HTTPException(422, str(exc)) from exc
     identifier = uuid4().hex
     with lock:
+        if workspaces[request.workspace_id]["candidate_revision"] != request.candidate_revision:
+            raise HTTPException(409, "Candidate settings changed during validation.")
         datasets[identifier] = demand
-        dataset_meta[identifier] = {"source": "raw", "workspace_id": request.workspace_id, "fingerprint": preparation_fingerprint(request.config, "raw")}
+        dataset_meta[identifier] = {"source": "raw", "workspace_id": request.workspace_id, "candidate_revision": request.candidate_revision, "fingerprint": preparation_fingerprint(request.config, "raw")}
     return {"id": identifier, "rows": len(demand), "locations": sorted(demand.location_id.unique().tolist()),
             "preview": records(demand.head(20)), "issues": [], "invalid_rows": result["invalid_rows"]}
 
@@ -193,7 +216,7 @@ def date_preview(request: MappingRequest):
 
 @app.post("/api/datasets")
 async def upload(workspace_id: str, file: UploadFile = File(...), bucket_minutes: int = 30):
-    begin_replacement(workspace_id)
+    replacement = begin_replacement(workspace_id)
     if Path(file.filename or "").suffix.lower() not in {".csv", ".xlsx"}:
         raise HTTPException(400, "Choose a CSV or XLSX file.")
     content = await file.read(25 * 1024 * 1024 + 1)
@@ -205,8 +228,10 @@ async def upload(workspace_id: str, file: UploadFile = File(...), bucket_minutes
         raise HTTPException(422, str(exc)) from exc
     identifier = uuid4().hex
     with lock:
+        if workspaces[workspace_id]["candidate_revision"] != replacement["candidate_revision"]:
+            raise HTTPException(409, "A newer import or settings change superseded this candidate.")
         datasets[identifier] = demand
-        dataset_meta[identifier] = {"source": "canonical", "workspace_id": workspace_id, "fingerprint": preparation_fingerprint({"bucket_minutes": bucket_minutes}, "canonical")}
+        dataset_meta[identifier] = {"source": "canonical", "workspace_id": workspace_id, "candidate_revision": replacement["candidate_revision"], "fingerprint": preparation_fingerprint({"bucket_minutes": bucket_minutes}, "canonical")}
     return {"id": identifier, "rows": len(demand), "locations": sorted(demand.location_id.unique().tolist()), "preview": records(demand.head(20))}
 
 
