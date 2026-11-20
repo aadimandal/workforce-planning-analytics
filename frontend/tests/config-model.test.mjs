@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {editRole, editRule} from '../src/config-model.ts';
+import {editRole, editRule, preparationSettings} from '../src/config-model.ts';
 
 test('legacy edits preserve precedence and unknown settings', () => {
   const source = {roles:[{role_id:'trainer', hourly_cost:16, maximum_headcount:4}],
@@ -33,4 +33,16 @@ test('legacy role names use the same whitespace normalization as the engine', ()
   const result = editRole(source, 0, 'hourly_cost', 22);
   assert.equal(result.role_definitions.a.hourly_cost, 22);
   assert.equal(result.role_definitions.a.name, ' trainer ');
+});
+
+test('every calendar change invalidates prepared raw data', () => {
+  const base = {bucket_minutes:30, operating_hours:{0:'09:00-17:00'}};
+  const original = preparationSettings(base);
+  for (const change of [{closed_weekdays:[0]}, {closed_dates:['2026-01-01']},
+    {closed_date_ranges:[{start:'2026-01-01',end:'2026-01-02'}]},
+    {special_operating_hours:{'2026-01-01':'10:00-12:00'}},
+    {location_overrides:{site_a:{closed_weekdays:[1]}}}]) {
+    assert.notEqual(preparationSettings({...base, ...change}), original);
+  }
+  assert.equal(preparationSettings({...base, unrelated_setting:123}), original);
 });

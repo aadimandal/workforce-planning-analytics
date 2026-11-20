@@ -4,6 +4,12 @@ export type RoleConfig = {roles:Role[]; coverage_rules:Rule[]; role_definitions?
 
 const definitionName = (definition:Record<string, unknown>) => String(definition.name ?? '').trim();
 
+export function preparationSettings(config:Record<string, unknown>):string {
+  const keys = ['bucket_minutes', 'operating_hours', 'closed_weekdays', 'closed_dates',
+    'closed_date_ranges', 'special_operating_hours', 'location_overrides'];
+  return JSON.stringify(Object.fromEntries(keys.map(key => [key, config[key]])));
+}
+
 /** Keep the engine's legacy role_definitions precedence while preserving unknown fields. */
 export function editRole<T extends RoleConfig>(config:T, index:number, field:keyof Role, value:unknown):T {
   const original = config.roles[index];

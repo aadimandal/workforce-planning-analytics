@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import './style.css';
-import {editRole, editRule} from './config-model';
+import {editRole, editRule, preparationSettings} from './config-model';
 
 type Row = Record<string, string | number | null>;
 type Role = {role_id:string; hourly_cost:number; maximum_headcount:number|null};
@@ -29,8 +29,8 @@ function App(){
  useEffect(()=>{api<Config>('/api/config/default').then(setCfg).catch(e=>setError(e.message))},[]);
  useEffect(()=>{api<{id:string}>('/api/workspaces',{method:'POST'}).then(w=>setWorkspace(w.id)).catch(e=>setError(e.message))},[]);
  useEffect(()=>{setDateConfirmed(false);if(raw&&cfg&&mapping.timestamp_column){api<{ambiguous:boolean;formats:string[];preview:Row[]}>('/api/datasets/date-preview',json({raw_id:raw.id,workspace_id:workspace,config:cfg,timestamp_column:mapping.timestamp_column,time_column:mapping.time_column||null,datetime_format:dateFormat,day_first:dayFirst})).then(setDatePreview).catch(e=>setError(String(e)))}},[raw,mapping.timestamp_column,mapping.time_column,dateFormat,dayFirst,workspace]);
- const prepSettings=JSON.stringify(cfg&&{bucket_minutes:cfg.bucket_minutes,operating_hours:cfg.operating_hours});
- useEffect(()=>{if(raw&&workspace){setCandidate(null);setReportRevision(null);setImportCounts('');candidateRevision.current=candidateRevision.current.catch(()=>0).then(()=>api<{candidate_revision:number}>('/api/workspaces/'+workspace+'/invalidate-candidate',{method:'POST'})).then(value=>value.candidate_revision)}},[raw,mapping.timestamp_column,mapping.time_column,mapping.location_column,mapping.quantity_column,dateFormat,dayFirst,prepSettings,workspace]);
+ const prepSettings=cfg?preparationSettings(cfg):'';
+ useEffect(()=>{if(raw&&workspace){setCandidate(null);setReportRevision(null);setImportCounts('');candidateRevision.current=candidateRevision.current.catch(()=>0).then(()=>api<{candidate_revision:number}>('/api/workspaces/'+workspace+'/invalidate-candidate',{method:'POST'})).then(value=>value.candidate_revision)}},[raw,mapping.timestamp_column,mapping.time_column,mapping.location_column,mapping.quantity_column,mapping.default_location,dateFormat,dayFirst,dateConfirmed,prepSettings,workspace]);
  useEffect(()=>{if(raw&&reportRevision!==null){const params=new URLSearchParams({workspace_id:workspace,candidate_revision:String(reportRevision),page:String(reportPage),search:reportSearch,reason:reportReason});api<{items:Row[];total:number}>('/api/raw-datasets/'+raw.id+'/rejections?'+params).then(r=>{setRejections(r.items);setReportTotal(r.total)}).catch(e=>setError(String(e)))}},[raw,workspace,reportRevision,reportPage,reportSearch,reportReason]);
  async function upload(file:File,mode:'canonical'|'raw'){setError('');setPending(true);setCandidate(null);setCandidateName(file.name);setResult(null);try{const f=new FormData();f.append('file',file);if(mode==='canonical'){const d=await api<Dataset>('/api/datasets?workspace_id='+workspace+'&bucket_minutes='+cfg?.bucket_minutes,{method:'POST',body:f});setCandidate(d);setRaw(null)}else{const d=await api<{id:string;columns:string[];preview:Row[]}>('/api/raw-datasets?workspace_id='+workspace,{method:'POST',body:f});setRaw(d);setMapping({...mapping,timestamp_column:d.columns[0]??''})}}catch(e){setError('Replacement not ready. Previous dataset is retained but must be explicitly selected before planning. '+String(e))}}
  async function activate(d:Dataset,name:string){try{await candidateRevision.current;const w=await api<{revision:number}>('/api/workspaces/'+workspace+'/activate',json({dataset_id:d.id,config:cfg}));setRevision(w.revision);setDataset(d);setActiveName(name);setCandidate(null);setRaw(null);setPending(false);setError('');setResult(null)}catch(e){setError(String(e))}}
