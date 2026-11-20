@@ -1,4 +1,5 @@
 import io
+import json
 import time
 import threading
 import unittest
@@ -283,6 +284,55 @@ class ApiWorkflowTest(unittest.TestCase):
         self.assertEqual(response.json()['effective_roles'][0]['role_id'], 'worker')
         invalid = {**source, 'bucket_minutes': 7}
         self.assertEqual(client.post('/api/config/inspect', json={'config': invalid}).status_code, 422)
+
+    def test_legacy_calendar_configuration_roundtrip_reaches_workflow(self):
+        client = TestClient(app)
+        source = config()
+        source['role_definitions'] = {
+            'staff': {'name': 'worker', 'hourly_cost': 20, 'maximum_headcount': 4,
+                      'rule_type': 'ratio', 'demand_units_per_worker': 5, 'future_role_option': 'retain'}}
+        source['advanced_example'] = {'retained': [1, 2]}
+        first = client.post('/api/config/inspect', json={'config': source})
+        self.assertEqual(first.status_code, 200, first.text)
+        edited = first.json()['config']
+        edited['role_definitions']['staff']['hourly_cost'] = 34
+        edited['closed_dates'] = ['2026-02-03']
+        edited['special_operating_hours'] = {'2026-02-02': '14:00-15:00'}
+        exported = json.loads(json.dumps(edited))
+        inspected = client.post('/api/config/inspect', json={'config': exported})
+        self.assertEqual(inspected.status_code, 200, inspected.text)
+        self.assertEqual(inspected.json()['config']['advanced_example'], {'retained': [1, 2]})
+        self.assertEqual(inspected.json()['config']['role_definitions']['staff']['future_role_option'], 'retain')
+        self.assertEqual(inspected.json()['effective_roles'][0]['hourly_cost'], 34)
+
+        demand = sample_demand()
+        settings = {'models': ['seasonal_median'], 'metric': 'wape', 'folds': 1, 'training_days': 14,
+                    'evaluation_horizon_days': 7, 'forecast_days': 2, 'confidence_label': 'Typical'}
+        selection, expected = run_planning_workflow(demand, exported, settings, lambda *_: None)
+        workspace = client.post('/api/workspaces').json()['id']
+        upload = client.post('/api/datasets', params={'workspace_id': workspace},
+                             files={'file': ('demand.csv', demand.to_csv(index=False).encode(), 'text/csv')})
+        self.assertEqual(upload.status_code, 200, upload.text)
+        dataset_id = upload.json()['id']
+        activation = client.post(f'/api/workspaces/{workspace}/activate', json={'dataset_id': dataset_id, 'config': exported})
+        self.assertEqual(activation.status_code, 200, activation.text)
+        created = client.post('/api/jobs', json={'dataset_id': dataset_id, 'workspace_id': workspace,
+            'revision': activation.json()['revision'], 'config': exported, 'settings': settings})
+        self.assertEqual(created.status_code, 202, created.text)
+        job_id = created.json()['id']
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            status = client.get(f'/api/jobs/{job_id}').json()
+            if status['status'] in ('completed', 'failed'):
+                break
+            time.sleep(.05)
+        self.assertEqual(status['status'], 'completed', status)
+        result = client.get(f'/api/jobs/{job_id}/results').json()
+        self.assertEqual(result['config'], exported)
+        self.assertEqual(result['model'], selection['model_name'])
+        self.assertAlmostEqual(result['estimated_labor_cost'], expected['plan']['estimated_labor_cost'])
+        self.assertEqual(len(result['forecast']), 2)
+        self.assertTrue(all(row['bucket_start'].startswith('2026-02-02') for row in result['forecast']))
 
 
 if __name__ == '__main__':

@@ -1,6 +1,8 @@
 export type Role = {role_id:string; hourly_cost:number; maximum_headcount:number|null; [key:string]:unknown};
 export type Rule = {role_id:string; type:string; minimum_headcount?:number; demand_units_per_worker?:number; threshold?:number; [key:string]:unknown};
-export type RoleConfig = {roles:Role[]; coverage_rules:Rule[]; role_definitions?:Record<string, Record<string, unknown>>};
+export type RoleConfig = {roles:Role[]; coverage_rules:Rule[]; role_definitions?:Record<string, Record<string, unknown>>;
+  fixed_coverage_windows?:Array<{eligible_roles:string[]; [key:string]:unknown}>;
+  location_overrides?:Record<string, {coverage_rules?:Rule[]; [key:string]:unknown}>};
 
 const definitionName = (definition:Record<string, unknown>) => String(definition.name ?? '').trim();
 
@@ -13,6 +15,8 @@ export function preparationSettings(config:Record<string, unknown>):string {
 /** Keep the engine's legacy role_definitions precedence while preserving unknown fields. */
 export function editRole<T extends RoleConfig>(config:T, index:number, field:keyof Role, value:unknown):T {
   const original = config.roles[index];
+  if (field === 'role_id' && config.roles.some((role, i) => i !== index && role.role_id === String(value)))
+    throw new Error('Role names must be unique.');
   const roles = config.roles.map((role, i) => i === index ? {...role, [field]:value} : role);
   const coverage_rules = field === 'role_id'
     ? config.coverage_rules.map(rule => rule.role_id === original.role_id ? {...rule, role_id:String(value)} : rule)
@@ -24,7 +28,14 @@ export function editRole<T extends RoleConfig>(config:T, index:number, field:key
     role_definitions = Object.fromEntries(Object.entries(role_definitions).map(([key, definition]) =>
       [key, definitionName(definition) === original.role_id ? {...definition, [field === 'role_id' ? 'name' : field]:value} : definition]));
   }
-  return {...config, roles, coverage_rules, ...(role_definitions ? {role_definitions} : {})};
+  const fixed_coverage_windows = field === 'role_id' && config.fixed_coverage_windows?.map(window =>
+    ({...window, eligible_roles:window.eligible_roles.map(role => role === original.role_id ? String(value) : role)}));
+  const location_overrides = field === 'role_id' && config.location_overrides && Object.fromEntries(
+    Object.entries(config.location_overrides).map(([location, override]) => [location,
+      override.coverage_rules ? {...override, coverage_rules:override.coverage_rules.map(rule =>
+        rule.role_id === original.role_id ? {...rule, role_id:String(value)} : rule)} : override]));
+  return {...config, roles, coverage_rules, ...(role_definitions ? {role_definitions} : {}),
+    ...(fixed_coverage_windows ? {fixed_coverage_windows} : {}), ...(location_overrides ? {location_overrides} : {})};
 }
 
 export function editRule<T extends RoleConfig>(config:T, index:number, field:keyof Rule, value:unknown):T {

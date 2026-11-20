@@ -46,3 +46,18 @@ test('every calendar change invalidates prepared raw data', () => {
   }
   assert.equal(preparationSettings({...base, unrelated_setting:123}), original);
 });
+
+test('renaming a role updates location rules and fixed windows without losing extra fields', () => {
+  const source = {roles:[{role_id:'trainer',hourly_cost:20,maximum_headcount:null},
+      {role_id:'manager',hourly_cost:30,maximum_headcount:1}],
+    coverage_rules:[{role_id:'trainer',type:'static',minimum_headcount:1}],
+    fixed_coverage_windows:[{name:'Opening',eligible_roles:['trainer','manager'],extra:true}],
+    location_overrides:{site_a:{extra:'keep',coverage_rules:[{role_id:'trainer',type:'static',minimum_headcount:2,note:'keep'}]}}};
+  const updated = editRole(source,0,'role_id','coach');
+  assert.deepEqual(updated.fixed_coverage_windows[0].eligible_roles,['coach','manager']);
+  assert.equal(updated.fixed_coverage_windows[0].extra,true);
+  assert.equal(updated.location_overrides.site_a.coverage_rules[0].role_id,'coach');
+  assert.equal(updated.location_overrides.site_a.coverage_rules[0].note,'keep');
+  assert.equal(source.location_overrides.site_a.coverage_rules[0].role_id,'trainer');
+  assert.throws(()=>editRole(source,0,'role_id','manager'), /unique/);
+});
