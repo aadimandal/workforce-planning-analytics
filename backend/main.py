@@ -252,13 +252,25 @@ def inspect_config(payload: ConfigImport):
     try:
         effective = solver_config(source)
         bucket = int(effective["bucket_minutes"])
-        hours = effective["operating_hours"]
-        if not isinstance(hours, dict) or any(str(day) not in hours for day in range(7)):
-            raise ValueError("Operating hours must include all seven weekdays.")
-        for day in range(7):
-            start, end = hours[str(day)].split("-")
-            if not pd.Timedelta(0) <= pd.Timedelta(start + ":00") < pd.Timedelta(end + ":00") <= pd.Timedelta(days=1):
-                raise ValueError(f"Invalid operating hours for weekday {day}.")
+        def check_hours(hours):
+            if not isinstance(hours, dict) or any(str(day) not in hours for day in range(7)):
+                raise ValueError("Operating hours must include all seven weekdays.")
+            for day in range(7):
+                start, end = hours[str(day)].split("-")
+                if not pd.Timedelta(0) <= pd.Timedelta(start + ":00") < pd.Timedelta(end + ":00") <= pd.Timedelta(days=1):
+                    raise ValueError(f"Invalid operating hours for weekday {day}.")
+
+        check_hours(effective["operating_hours"])
+        overrides = effective.get("location_overrides", {})
+        if not isinstance(overrides, dict):
+            raise ValueError("Location overrides must be an object.")
+        for location, override in overrides.items():
+            if not isinstance(override, dict):
+                raise ValueError(f"Location '{location}' settings must be an object.")
+            if "operating_hours" in override:
+                check_hours(override["operating_hours"])
+            if "coverage_rules" in override and (not isinstance(override["coverage_rules"], list) or not override["coverage_rules"]):
+                raise ValueError(f"Location '{location}' needs at least one coverage rule.")
         shift = effective.get("shift_constraints", {})
         ShiftConstraints(bucket_minutes=bucket, minimum_hours=float(shift.get("minimum_hours", 2)),
                          maximum_hours=float(shift.get("maximum_hours", 8)),
@@ -269,7 +281,8 @@ def inspect_config(payload: ConfigImport):
             path = Path(temp) / "config.json"
             path.write_text(json.dumps(effective), encoding="utf-8")
             roles, rules = load_role_config(path)
-        forecast = pd.DataFrame([{"location_id": "validation", "bucket_start": pd.Timestamp("2026-01-05"), "prediction": 0.0}])
+        forecast = pd.DataFrame([{"location_id": location, "bucket_start": pd.Timestamp("2026-01-05"), "prediction": 0.0}
+                                 for location in {"validation", *map(str, overrides)}])
         compile_requirements(forecast, roles, rules, effective.get("location_overrides"))
         compile_fixed_coverage(forecast, effective.get("fixed_coverage_windows", []), roles)
     except (ValueError, TypeError, KeyError, AttributeError) as exc:

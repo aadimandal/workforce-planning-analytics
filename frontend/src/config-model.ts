@@ -84,3 +84,15 @@ export function removeRole<T extends RoleConfig>(config:T,index:number):T {
   return {...config,roles:config.roles.filter((_,i)=>i!==index),coverage_rules:config.coverage_rules.filter(rule=>rule.role_id!==name),
     ...(definitions ? {role_definitions:definitions} : {})};
 }
+
+export function addRule<T extends RoleConfig>(config:T):T {
+  if (config.role_definitions) throw new Error('Legacy configurations have one rule per role.');
+  if (!config.roles.length) throw new Error('Add a role before adding a rule.');
+  return {...config, coverage_rules:[...config.coverage_rules,{role_id:config.roles[0].role_id,type:'static',minimum_headcount:0}]};
+}
+
+export function removeRule<T extends RoleConfig>(config:T,index:number):T {
+  if (config.role_definitions) throw new Error('Legacy configurations have one rule per role.');
+  if (config.coverage_rules.length<=1) throw new Error('At least one coverage rule is required.');
+  return {...config, coverage_rules:config.coverage_rules.filter((_,i)=>i!==index)};
+}

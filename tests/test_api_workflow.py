@@ -284,6 +284,11 @@ class ApiWorkflowTest(unittest.TestCase):
         self.assertEqual(response.json()['effective_roles'][0]['role_id'], 'worker')
         invalid = {**source, 'bucket_minutes': 7}
         self.assertEqual(client.post('/api/config/inspect', json={'config': invalid}).status_code, 422)
+        for override in ({'coverage_rules': [{'role_id': 'missing', 'type': 'static', 'minimum_headcount': 1}]},
+                         {'coverage_rules': [{'role_id': 'worker', 'type': 'ratio', 'demand_units_per_worker': 0}]},
+                         {'coverage_rules': []}, {'operating_hours': {'0': '14:00-15:00'}}):
+            bad = {**source, 'location_overrides': {'site_a': override}}
+            self.assertEqual(client.post('/api/config/inspect', json={'config': bad}).status_code, 422)
 
     def test_legacy_calendar_configuration_roundtrip_reaches_workflow(self):
         client = TestClient(app)
@@ -300,6 +305,8 @@ class ApiWorkflowTest(unittest.TestCase):
         edited['special_operating_hours'] = {'2026-02-02': '14:00-15:00'}
         edited['fixed_coverage_windows'] = [{'name': 'Opening', 'start': '14:00', 'end': '15:00',
                                               'minimum_headcount': 1, 'eligible_roles': ['worker'], 'weekdays': [0]}]
+        edited['location_overrides'] = {'site_a': {'coverage_rules': [{'role_id': 'worker', 'type': 'static',
+                                                                       'minimum_headcount': 2}], 'extra': 'retain'}}
         exported = json.loads(json.dumps(edited))
         inspected = client.post('/api/config/inspect', json={'config': exported})
         self.assertEqual(inspected.status_code, 200, inspected.text)
