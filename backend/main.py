@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import logging
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +19,7 @@ from pydantic import BaseModel
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from forecast_baseline import validate_demand
-from demand_builder import build_demand
+from demand_builder import build_demand, combine_date_and_time, detect_datetime_format, parse_datetime, FORMAT_OPTIONS
 from planning_engine.workflow import run_planning_workflow, compare_planning_protection
 from tabular_input import read_uploaded_table
 
@@ -29,11 +30,16 @@ lock = Lock()
 jobs: dict[str, dict] = {}
 datasets: dict[str, pd.DataFrame] = {}
 raw_datasets: dict[str, pd.DataFrame] = {}
+raw_owners: dict[str, str] = {}
+dataset_meta: dict[str, dict] = {}
+workspaces: dict[str, dict] = {}
 logger = logging.getLogger(__name__)
 
 
 class PlanRequest(BaseModel):
     dataset_id: str
+    workspace_id: str
+    revision: int
     config: dict
     settings: dict
 
@@ -47,6 +53,7 @@ class JobStatus(BaseModel):
 
 class MappingRequest(BaseModel):
     raw_id: str
+    workspace_id: str
     config: dict
     timestamp_column: str
     time_column: str | None = None
@@ -55,10 +62,58 @@ class MappingRequest(BaseModel):
     default_location: str = "main_location"
     datetime_format: str = "Auto-detect mixed formats"
     day_first: bool = False
+    date_order_confirmed: bool = False
 
 
 def records(frame: pd.DataFrame) -> list[dict]:
     return json.loads(frame.to_json(orient="records", date_format="iso"))
+
+
+def preparation_fingerprint(config: dict, source: str) -> str:
+    keys = ["bucket_minutes"]
+    if source == "raw":
+        keys += ["operating_hours", "closed_weekdays", "closed_dates", "closed_date_ranges", "special_operating_hours", "location_overrides"]
+    values = {key: config.get(key) for key in keys}
+    # Coverage-rule overrides do not affect demand preparation.
+    if source == "raw" and isinstance(values.get("location_overrides"), dict):
+        values["location_overrides"] = {location: {k: v for k, v in override.items() if k != "coverage_rules"}
+                                        for location, override in values["location_overrides"].items()}
+    return hashlib.sha256(json.dumps(values, sort_keys=True, default=str).encode()).hexdigest()
+
+
+class WorkspaceAction(BaseModel):
+    dataset_id: str | None = None
+
+
+@app.post("/api/workspaces")
+def create_workspace():
+    identifier = uuid4().hex
+    with lock:
+        workspaces[identifier] = {"active": None, "revision": 0, "replacement_pending": False}
+    return {"id": identifier, "revision": 0}
+
+
+@app.post("/api/workspaces/{identifier}/replacement")
+def begin_replacement(identifier: str):
+    with lock:
+        workspace = workspaces.get(identifier)
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found; reload the application.")
+        workspace["replacement_pending"] = True
+        workspace["revision"] += 1
+        return dict(workspace)
+
+
+@app.post("/api/workspaces/{identifier}/activate")
+def activate_dataset(identifier: str, action: WorkspaceAction):
+    with lock:
+        workspace = workspaces.get(identifier)
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found; reload the application.")
+        if action.dataset_id not in datasets or dataset_meta[action.dataset_id]["workspace_id"] != identifier:
+            raise HTTPException(404, "Validated dataset not found.")
+        workspace.update(active=action.dataset_id, replacement_pending=False, revision=workspace["revision"] + 1)
+        return dict(workspace)
 
 
 @app.get("/api/health")
@@ -72,7 +127,8 @@ def default_config():
 
 
 @app.post("/api/raw-datasets")
-async def upload_raw(file: UploadFile = File(...)):
+async def upload_raw(workspace_id: str, file: UploadFile = File(...)):
+    begin_replacement(workspace_id)
     if Path(file.filename or "").suffix.lower() not in {".csv", ".xlsx"}:
         raise HTTPException(400, "Choose a CSV or XLSX file.")
     content = await file.read(25 * 1024 * 1024 + 1)
@@ -87,6 +143,7 @@ async def upload_raw(file: UploadFile = File(...)):
     identifier = uuid4().hex
     with lock:
         raw_datasets[identifier] = raw
+        raw_owners[identifier] = workspace_id
     return {"id": identifier, "columns": list(raw.columns), "rows": len(raw), "preview": records(raw.head(20))}
 
 
@@ -94,9 +151,13 @@ async def upload_raw(file: UploadFile = File(...)):
 def map_dataset(request: MappingRequest):
     with lock:
         raw = raw_datasets.get(request.raw_id)
-    if raw is None:
+    if raw is None or raw_owners.get(request.raw_id) != request.workspace_id:
         raise HTTPException(404, "Raw dataset not found; upload it again.")
     try:
+        values = raw[request.timestamp_column] if not request.time_column else combine_date_and_time(raw[request.timestamp_column], raw[request.time_column])
+        _, ambiguous = detect_datetime_format(values)
+        if ambiguous and not request.date_order_confirmed:
+            raise ValueError("Ambiguous slash dates: confirm the date order before preparing demand.")
         result = build_demand(raw, request.timestamp_column, int(request.config["bucket_minutes"]), request.config,
                               request.location_column, request.quantity_column, request.default_location,
                               request.datetime_format, request.day_first, request.time_column)
@@ -108,12 +169,31 @@ def map_dataset(request: MappingRequest):
     identifier = uuid4().hex
     with lock:
         datasets[identifier] = demand
+        dataset_meta[identifier] = {"source": "raw", "workspace_id": request.workspace_id, "fingerprint": preparation_fingerprint(request.config, "raw")}
     return {"id": identifier, "rows": len(demand), "locations": sorted(demand.location_id.unique().tolist()),
             "preview": records(demand.head(20)), "issues": [], "invalid_rows": result["invalid_rows"]}
 
 
+@app.post("/api/datasets/date-preview")
+def date_preview(request: MappingRequest):
+    with lock:
+        raw = raw_datasets.get(request.raw_id)
+    if raw is None or raw_owners.get(request.raw_id) != request.workspace_id:
+        raise HTTPException(404, "Raw dataset not found; upload it again.")
+    try:
+        values = raw[request.timestamp_column] if not request.time_column else combine_date_and_time(raw[request.timestamp_column], raw[request.time_column])
+        detected, ambiguous = detect_datetime_format(values)
+        parsed = parse_datetime(values.head(5), request.datetime_format, request.day_first)
+        return {"detected_format": detected, "ambiguous": ambiguous, "formats": list(FORMAT_OPTIONS),
+                "preview": [{"source": str(source), "parsed": None if pd.isna(value) else str(value)}
+                            for source, value in zip(values.head(5), parsed)]}
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @app.post("/api/datasets")
-async def upload(file: UploadFile = File(...), bucket_minutes: int = 30):
+async def upload(workspace_id: str, file: UploadFile = File(...), bucket_minutes: int = 30):
+    begin_replacement(workspace_id)
     if Path(file.filename or "").suffix.lower() not in {".csv", ".xlsx"}:
         raise HTTPException(400, "Choose a CSV or XLSX file.")
     content = await file.read(25 * 1024 * 1024 + 1)
@@ -126,6 +206,7 @@ async def upload(file: UploadFile = File(...), bucket_minutes: int = 30):
     identifier = uuid4().hex
     with lock:
         datasets[identifier] = demand
+        dataset_meta[identifier] = {"source": "canonical", "workspace_id": workspace_id, "fingerprint": preparation_fingerprint({"bucket_minutes": bucket_minutes}, "canonical")}
     return {"id": identifier, "rows": len(demand), "locations": sorted(demand.location_id.unique().tolist()), "preview": records(demand.head(20))}
 
 
@@ -150,6 +231,12 @@ def start_job(request: PlanRequest):
         demand = datasets.get(request.dataset_id)
         if demand is None:
             raise HTTPException(404, "Dataset not found; upload it again.")
+        workspace = workspaces.get(request.workspace_id)
+        if workspace is None or workspace["active"] != request.dataset_id or workspace["revision"] != request.revision or workspace["replacement_pending"]:
+            raise HTTPException(409, "Confirm the active dataset before planning.")
+        metadata = dataset_meta[request.dataset_id]
+        if metadata["fingerprint"] != preparation_fingerprint(request.config, metadata["source"]):
+            raise HTTPException(409, "Dataset preparation settings changed; rebuild or revalidate the dataset.")
         identifier = uuid4().hex
         jobs[identifier] = {"id": identifier, "status": "queued", "stage": "Queued", "error": None}
     executor.submit(run_job, identifier, demand.copy(), request)

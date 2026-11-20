@@ -11,12 +11,22 @@ from test_planning_engine_workflow import config, sample_demand
 class ApiWorkflowTest(unittest.TestCase):
     def test_upload_plan_and_workbook(self):
         client = TestClient(app)
+        workspace = client.post('/api/workspaces').json()['id']
         data = sample_demand().to_csv(index=False).encode()
-        uploaded = client.post('/api/datasets', files={'file': ('demand.csv', io.BytesIO(data), 'text/csv')})
+        uploaded = client.post('/api/datasets', params={'workspace_id': workspace}, files={'file': ('demand.csv', io.BytesIO(data), 'text/csv')})
         self.assertEqual(uploaded.status_code, 200, uploaded.text)
+        dataset_id = uploaded.json()['id']
+        revision = client.post(f'/api/workspaces/{workspace}/activate', json={'dataset_id': dataset_id}).json()['revision']
         settings = {'models': ['seasonal_median'], 'metric': 'wape', 'folds': 1, 'training_days': 14,
                     'evaluation_horizon_days': 7, 'forecast_days': 1, 'confidence_label': 'Typical'}
-        created = client.post('/api/jobs', json={'dataset_id': uploaded.json()['id'], 'config': config(), 'settings': settings})
+        request = {'dataset_id': dataset_id, 'workspace_id': workspace, 'revision': revision, 'config': config(), 'settings': settings}
+        bad = client.post('/api/datasets', params={'workspace_id': workspace}, files={'file': ('bad.txt', b'x', 'text/plain')})
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(client.post('/api/jobs', json=request).status_code, 409)
+        request['revision'] = client.post(f'/api/workspaces/{workspace}/activate', json={'dataset_id': dataset_id}).json()['revision']
+        changed = {**request, 'config': {**config(), 'bucket_minutes': 60}}
+        self.assertEqual(client.post('/api/jobs', json=changed).status_code, 409)
+        created = client.post('/api/jobs', json=request)
         self.assertEqual(created.status_code, 202, created.text)
         identifier = created.json()['id']
         deadline = time.monotonic() + 30
@@ -45,17 +55,32 @@ class ApiWorkflowTest(unittest.TestCase):
 
     def test_raw_mapping_and_invalid_input(self):
         client = TestClient(app)
+        workspace = client.post('/api/workspaces').json()['id']
         raw = b'when,site,quantity\n2026-01-05 14:00,site_a,3\n'
-        uploaded = client.post('/api/raw-datasets', files={'file': ('raw.csv', raw, 'text/csv')})
+        uploaded = client.post('/api/raw-datasets', params={'workspace_id': workspace}, files={'file': ('raw.csv', raw, 'text/csv')})
         self.assertEqual(uploaded.status_code, 200, uploaded.text)
-        mapping = {'raw_id': uploaded.json()['id'], 'config': config(), 'timestamp_column': 'when',
+        mapping = {'raw_id': uploaded.json()['id'], 'workspace_id': workspace, 'config': config(), 'timestamp_column': 'when',
                    'location_column': 'site', 'quantity_column': 'quantity'}
         mapped = client.post('/api/datasets/map', json=mapping)
         self.assertEqual(mapped.status_code, 200, mapped.text)
         self.assertEqual(mapped.json()['preview'][0]['demand_units'], 3)
         mapping['timestamp_column'] = 'missing'
         self.assertEqual(client.post('/api/datasets/map', json=mapping).status_code, 422)
-        self.assertEqual(client.post('/api/datasets', files={'file': ('bad.txt', b'x', 'text/plain')}).status_code, 400)
+        self.assertEqual(client.post('/api/datasets', params={'workspace_id': workspace}, files={'file': ('bad.txt', b'x', 'text/plain')}).status_code, 400)
+
+    def test_ambiguous_dates_require_confirmation(self):
+        client = TestClient(app)
+        workspace = client.post('/api/workspaces').json()['id']
+        upload = client.post('/api/raw-datasets', params={'workspace_id': workspace},
+                             files={'file': ('raw.csv', b'when\n03/04/2026 14:00\n', 'text/csv')})
+        mapping = {'raw_id': upload.json()['id'], 'workspace_id': workspace, 'config': config(),
+                   'timestamp_column': 'when', 'day_first': True}
+        preview = client.post('/api/datasets/date-preview', json=mapping).json()
+        self.assertTrue(preview['ambiguous'])
+        self.assertTrue(preview['preview'][0]['parsed'].startswith('2026-04-03'))
+        self.assertEqual(client.post('/api/datasets/map', json=mapping).status_code, 422)
+        mapping['date_order_confirmed'] = True
+        self.assertEqual(client.post('/api/datasets/map', json=mapping).status_code, 200)
 
 
 if __name__ == '__main__':
