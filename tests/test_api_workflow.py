@@ -142,6 +142,12 @@ class ApiWorkflowTest(unittest.TestCase):
         changed = {**profile, 'name': 'Updated'}
         self.assertEqual(client.put(f'/api/mappings/{identifier}', json={'revision': 1, 'profile': changed}).json()['revision'], 2)
         self.assertEqual(client.put(f'/api/mappings/{identifier}', json={'revision': 1, 'profile': profile}).status_code, 409)
+        # Recover stale edits as a new profile without overwriting the newer revision.
+        recovered = client.post('/api/mappings', json=profile)
+        self.assertEqual(recovered.status_code, 201, recovered.text)
+        self.assertNotEqual(recovered.json()['id'], identifier)
+        self.assertEqual(recovered.json()['profile'], profile)
+        self.assertEqual(client.get(f'/api/mappings/{identifier}').json()['profile'], changed)
         workspace = client.post('/api/workspaces').json()['id']
         raw = client.post('/api/raw-datasets', params={'workspace_id': workspace}, files={'file': ('raw.csv', b'when\n2026-01-05 14:00\n', 'text/csv')}).json()
         checked = client.post(f'/api/mappings/{identifier}/check', params={'workspace_id': workspace, 'raw_id': raw['id']}).json()
