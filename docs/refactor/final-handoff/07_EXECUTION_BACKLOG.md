@@ -34,3 +34,5 @@ Location settings now expose per-location hours, recurring closures, and coverag
 Partial imported forecast settings now inherit the original UI defaults while retaining unknown settings; absent shift values display the workflow defaults. Eight frontend model tests and the production build pass after this fix.
 
 Mapping conflicts now offer a choice between reloading the saved profile and saving the current edits as a separate profile. The API test verifies that the latter preserves the newer original revision. The 12 API workflow tests and production build pass. A computer-use attempt to inspect the browser timed out, so the conflict UI and broader browser workflows remain unverified.
+
+The results page now groups optimizer coverage records into a role-level schedule with location, date and role filters; each cell shows scheduled and required staff and any shortage. A frontend model test checks grouping, filters and unchanged numerical values. Nine frontend model tests and the production build pass. Browser interaction and scenario-specific views remain open.
