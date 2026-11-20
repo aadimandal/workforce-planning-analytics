@@ -38,6 +38,9 @@ class ApiWorkflowTest(unittest.TestCase):
         self.assertEqual(status['status'], 'completed', status)
         result = client.get(f'/api/jobs/{identifier}/results').json()
         self.assertEqual(result['model'], 'seasonal_median')
+        self.assertEqual(result['dataset_id'], dataset_id)
+        self.assertEqual(result['dataset_revision'], request['revision'])
+        self.assertEqual(result['config'], request['config'])
         self.assertTrue(result['coverage'])
         self.assertTrue(client.get(f'/api/jobs/{identifier}/workbook').content.startswith(b'PK'))
         comparison = client.post(f'/api/jobs/{identifier}/comparison')
@@ -139,6 +142,16 @@ class ApiWorkflowTest(unittest.TestCase):
         checked = client.post(f'/api/mappings/{identifier}/check', params={'workspace_id': workspace, 'raw_id': raw['id']}).json()
         self.assertFalse(checked['compatible'])
         self.assertEqual(checked['missing_columns'], ['qty'])
+
+    def test_newer_upload_supersedes_old_raw_source(self):
+        client = TestClient(app)
+        workspace = client.post('/api/workspaces').json()['id']
+        first = client.post('/api/raw-datasets', params={'workspace_id': workspace}, files={'file': ('old.csv', b'when\n2026-01-05 14:00\n', 'text/csv')}).json()
+        second = client.post('/api/raw-datasets', params={'workspace_id': workspace}, files={'file': ('new.csv', b'when\n2026-01-05 14:30\n', 'text/csv')}).json()
+        request = {'raw_id': first['id'], 'workspace_id': workspace, 'candidate_revision': second['candidate_revision'],
+                   'config': config(), 'timestamp_column': 'when'}
+        self.assertEqual(client.post('/api/datasets/map', json=request).status_code, 409)
+        self.assertEqual(client.post('/api/datasets/date-preview', json=request).status_code, 404)
 
     def test_configuration_inspection_preserves_legacy_and_unknown_fields(self):
         client = TestClient(app)

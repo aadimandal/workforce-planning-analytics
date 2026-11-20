@@ -36,6 +36,7 @@ jobs: dict[str, dict] = {}
 datasets: dict[str, pd.DataFrame] = {}
 raw_datasets: dict[str, pd.DataFrame] = {}
 raw_owners: dict[str, str] = {}
+raw_generations: dict[str, int] = {}
 rejection_reports: dict[tuple[str, int], list[dict]] = {}
 dataset_meta: dict[str, dict] = {}
 workspaces: dict[str, dict] = {}
@@ -185,7 +186,7 @@ def check_mapping(identifier: str, raw_id: str, workspace_id: str):
 def create_workspace():
     identifier = uuid4().hex
     with lock:
-        workspaces[identifier] = {"active": None, "revision": 0, "candidate_revision": 0, "replacement_pending": False}
+        workspaces[identifier] = {"active": None, "revision": 0, "candidate_revision": 0, "source_generation": 0, "replacement_pending": False}
     return {"id": identifier, "revision": 0}
 
 
@@ -198,6 +199,7 @@ def begin_replacement(identifier: str):
         workspace["replacement_pending"] = True
         workspace["revision"] += 1
         workspace["candidate_revision"] += 1
+        workspace["source_generation"] += 1
         return dict(workspace)
 
 
@@ -291,8 +293,11 @@ async def upload_raw(workspace_id: str, file: UploadFile = File(...)):
         raise HTTPException(422, str(exc)) from exc
     identifier = uuid4().hex
     with lock:
+        if workspaces[workspace_id]["source_generation"] != replacement["source_generation"]:
+            raise HTTPException(409, "A newer import superseded this file.")
         raw_datasets[identifier] = raw
         raw_owners[identifier] = workspace_id
+        raw_generations[identifier] = replacement["source_generation"]
     return {"id": identifier, "columns": list(raw.columns), "rows": len(raw), "preview": records(raw.head(20)), "candidate_revision": replacement["candidate_revision"]}
 
 
@@ -301,7 +306,7 @@ def map_dataset(request: MappingRequest):
     with lock:
         raw = raw_datasets.get(request.raw_id)
         workspace = workspaces.get(request.workspace_id)
-        if workspace is None or request.candidate_revision != workspace["candidate_revision"]:
+        if workspace is None or request.candidate_revision != workspace["candidate_revision"] or raw_generations.get(request.raw_id) != workspace["source_generation"]:
             raise HTTPException(409, "Candidate settings changed; validate the dataset again.")
     if raw is None or raw_owners.get(request.raw_id) != request.workspace_id:
         raise HTTPException(404, "Raw dataset not found; upload it again.")
@@ -381,7 +386,8 @@ def download_rejections(raw_id: str, workspace_id: str, candidate_revision: int)
 def date_preview(request: MappingRequest):
     with lock:
         raw = raw_datasets.get(request.raw_id)
-    if raw is None or raw_owners.get(request.raw_id) != request.workspace_id:
+        workspace = workspaces.get(request.workspace_id)
+    if raw is None or raw_owners.get(request.raw_id) != request.workspace_id or workspace is None or raw_generations.get(request.raw_id) != workspace["source_generation"]:
         raise HTTPException(404, "Raw dataset not found; upload it again.")
     try:
         values = raw[request.timestamp_column] if not request.time_column else combine_date_and_time(raw[request.timestamp_column], raw[request.time_column])
@@ -443,7 +449,9 @@ def start_job(request: PlanRequest):
         if metadata["fingerprint"] != preparation_fingerprint(request.config, metadata["source"]):
             raise HTTPException(409, "Dataset preparation settings changed; rebuild or revalidate the dataset.")
         identifier = uuid4().hex
-        jobs[identifier] = {"id": identifier, "status": "queued", "stage": "Queued", "error": None}
+        jobs[identifier] = {"id": identifier, "status": "queued", "stage": "Queued", "error": None,
+                            "dataset_id": request.dataset_id, "workspace_id": request.workspace_id,
+                            "dataset_revision": request.revision}
     executor.submit(run_job, identifier, demand.copy(), request)
     return jobs[identifier]
 
@@ -468,6 +476,7 @@ def job_results(identifier: str):
         selection, result = job["selection"], job["result"]
     plan = result["plan"]
     return {"model": selection["model_name"], "scorecard": records(selection["scorecard"]), "forecast": records(result["forecast"]),
+            "dataset_id": job["dataset_id"], "dataset_revision": job["dataset_revision"], "config": job["config"],
             "status": plan["status"], "weighted_shortage": plan["weighted_shortage"], "estimated_labor_cost": plan["estimated_labor_cost"],
             "coverage": records(plan["coverage"]), "shifts": records(plan["shifts"])}
 
