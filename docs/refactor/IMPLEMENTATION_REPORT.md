@@ -31,3 +31,9 @@ Mapping profiles have in-memory API storage, revision-checked updates, exact-col
 The React role editor now exposes role caps and static/ratio/threshold rule fields, updates shared rule names when a role is renamed, and exposes shift start spacing. This is not complete configuration parity: calendar exceptions, location overrides, fixed windows, adding/removing roles and rules, advanced forecasting options, and configuration import/export remain outstanding. Unknown advanced settings and `role_definitions` have not been verified through React round trips. Break and overtime constraints do not exist in the audited optimizer.
 
 The full Python suite passed 42 tests and the TypeScript check / production build passed after this checkpoint. No browser tests or end-to-end parity tests were run. The milestone is incomplete.
+
+## Configuration import checkpoint
+
+`POST /api/config/inspect` validates a subset of calendar, shift and coverage settings against existing engine helpers and returns the original configuration with an effective-role preview. React provides JSON selection, explicit application for current-schema configurations, and JSON export. Unknown top-level fields are retained through the current-schema form. Legacy `role_definitions` are inspected and displayed as a warning but cannot yet be applied in React, to avoid edits being silently overridden by legacy precedence. This is not full validation: for example, all location override and backtest combinations are not exhaustively checked. Configuration round-trip execution and browser tests remain outstanding, as do several calendar, fixed-window and advanced controls.
+
+Verification: 43 Python tests passed and the React type check/production build passed. No browser tests were run. The configuration-management milestone remains incomplete.

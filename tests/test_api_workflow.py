@@ -140,6 +140,20 @@ class ApiWorkflowTest(unittest.TestCase):
         self.assertFalse(checked['compatible'])
         self.assertEqual(checked['missing_columns'], ['qty'])
 
+    def test_configuration_inspection_preserves_legacy_and_unknown_fields(self):
+        client = TestClient(app)
+        source = config()
+        source['advanced_example'] = {'retained': True}
+        source['role_definitions'] = {'first': {'name': 'worker', 'hourly_cost': 20,
+            'maximum_headcount': 4, 'rule_type': 'ratio', 'demand_units_per_worker': 5}}
+        response = client.post('/api/config/inspect', json={'config': source})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()['config'], source)
+        self.assertTrue(response.json()['legacy_role_definitions'])
+        self.assertEqual(response.json()['effective_roles'][0]['role_id'], 'worker')
+        invalid = {**source, 'bucket_minutes': 7}
+        self.assertEqual(client.post('/api/config/inspect', json={'config': invalid}).status_code, 422)
+
 
 if __name__ == '__main__':
     unittest.main()

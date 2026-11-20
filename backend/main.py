@@ -6,6 +6,7 @@ import hashlib
 import csv
 import io
 import logging
+import tempfile
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -22,7 +23,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from forecast_baseline import validate_demand
 from demand_builder import build_demand, combine_date_and_time, detect_datetime_format, parse_datetime, FORMAT_OPTIONS
-from planning_engine.workflow import run_planning_workflow, compare_planning_protection
+from planning_engine.workflow import run_planning_workflow, compare_planning_protection, solver_config
+from coverage_rules import load_role_config, compile_requirements, compile_fixed_coverage
+from staffing_optimizer import ShiftConstraints
 from tabular_input import read_uploaded_table
 
 app = FastAPI(title="Workforce Planning API")
@@ -233,6 +236,43 @@ def health():
 @app.get("/api/config/default")
 def default_config():
     return json.loads((ROOT / "configs" / "coffee_shop_demo.json").read_text(encoding="utf-8"))
+
+
+class ConfigImport(BaseModel):
+    config: dict
+
+
+@app.post("/api/config/inspect")
+def inspect_config(payload: ConfigImport):
+    """Validate engine-facing settings without replacing or normalizing the source document."""
+    source = payload.config
+    try:
+        effective = solver_config(source)
+        bucket = int(effective["bucket_minutes"])
+        hours = effective["operating_hours"]
+        if not isinstance(hours, dict) or any(str(day) not in hours for day in range(7)):
+            raise ValueError("Operating hours must include all seven weekdays.")
+        for day in range(7):
+            start, end = hours[str(day)].split("-")
+            if not pd.Timedelta(0) <= pd.Timedelta(start + ":00") < pd.Timedelta(end + ":00") <= pd.Timedelta(days=1):
+                raise ValueError(f"Invalid operating hours for weekday {day}.")
+        shift = effective.get("shift_constraints", {})
+        ShiftConstraints(bucket_minutes=bucket, minimum_hours=float(shift.get("minimum_hours", 2)),
+                         maximum_hours=float(shift.get("maximum_hours", 8)),
+                         start_increment_minutes=int(shift.get("start_increment_minutes", bucket)),
+                         pre_shift_buffer_minutes=int(shift.get("pre_shift_buffer_minutes", 0)),
+                         post_shift_buffer_minutes=int(shift.get("post_shift_buffer_minutes", 0))).validate()
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "config.json"
+            path.write_text(json.dumps(effective), encoding="utf-8")
+            roles, rules = load_role_config(path)
+        forecast = pd.DataFrame([{"location_id": "validation", "bucket_start": pd.Timestamp("2026-01-05"), "prediction": 0.0}])
+        compile_requirements(forecast, roles, rules, effective.get("location_overrides"))
+        compile_fixed_coverage(forecast, effective.get("fixed_coverage_windows", []), roles)
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise HTTPException(422, f"Invalid configuration: {exc}") from exc
+    return {"config": source, "effective_roles": effective["roles"], "effective_rules": effective["coverage_rules"],
+            "legacy_role_definitions": isinstance(source.get("role_definitions"), dict)}
 
 
 @app.post("/api/raw-datasets")

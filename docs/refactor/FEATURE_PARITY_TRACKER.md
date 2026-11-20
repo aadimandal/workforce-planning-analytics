@@ -36,8 +36,8 @@ Baseline test status below describes the audited path, not React/API parity. All
 | OPT-06 | Infeasible candidate reporting | internal/`optimize` | returns `NO_FEASIBLE_SHIFTS`, full shortages, empty shifts | Baseline tests only; migration parity not verified |
 | WF-01 | Full plan orchestration | UI/internal/`run_planning_workflow` | backtest -> select -> forecast -> confidence -> plan -> workbook | Baseline tests only; migration parity not verified |
 | WF-02 | Protection scenario comparison | UI/internal/`compare_planning_protection` | solves Typical/Cautious/Conservative separately | Baseline tests only; migration parity not verified |
-| CFG-01 | Save/load/download local JSON configuration | UI/`app.py` | save excludes business upload/path; local `configs/saved` | Incomplete: React configuration import/export missing; mapping-only JSON has API revision tests |
-| CFG-02 | `role_definitions` compatibility translation | internal/`solver_config` | UI schema -> `roles` + `coverage_rules` | Not verified |
+| CFG-01 | Save/load/download local JSON configuration | UI/`app.py` | save excludes business upload/path; local `configs/saved` | Incomplete: React current-schema JSON import/export added; browser and execution round-trip untested |
+| CFG-02 | `role_definitions` compatibility translation | internal/`solver_config` | UI schema -> `roles` + `coverage_rules` | Incomplete: API inspection tested; legacy application/editing deliberately unavailable in React |
 | OUT-01 | Excel role-slot staffing workbook | UI/CLI/`schedule_workbook.write_schedule_workbook` | weekly tabs, daily/location grids, anonymous role labels | Not verified |
 | OUT-02 | Plan output files | CLI/`plan_staffing.build_plan` | requirements, shifts, coverage, fixed coverage CSVs; xlsx; summary JSON | Baseline tests only; migration parity not verified |
 | UI-01 | Home configuration and import | UI/`app.py` Home | three input modes, mapping, config controls | Not verified |
