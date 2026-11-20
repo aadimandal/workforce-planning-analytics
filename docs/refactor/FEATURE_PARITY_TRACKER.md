@@ -12,8 +12,8 @@ Baseline test status below describes the audited path, not React/API parity. All
 | DATA-06 | Outside-hours blocking during raw preparation | UI/`build_demand` | returns issues instead of a usable demand table when observed demand is outside calendar | Baseline tests only; migration parity not verified |
 | DATA-07 | Joined-detail standardized demand preparation | CLI/`prepare_standardized_demand.prepare` | CSV detail + mapping config -> canonical demand, open calendar, QA artifacts | Baseline tests only; migration parity not verified |
 | DATA-08 | Synthetic two-site demand generation | CLI/`generate_synthetic_demand.generate_demand` | start date/weeks/seed -> canonical 30-minute demand | Baseline tests only; migration parity not verified |
-| CAL-01 | Shared/override operating hours | UI/`planning_calendar.staffed_window` | weekday `HH:MM-HH:MM`, optional location override | Not verified |
-| CAL-02 | Weekday/date/range closures and special hours | UI/`is_closed_date` | special hours override closures | Not verified |
+| CAL-01 | Shared/override operating hours | UI/`planning_calendar.staffed_window` | weekday `HH:MM-HH:MM`, optional location override | Partial: React forms and API inspection exist; browser interaction and complete parity unverified |
+| CAL-02 | Weekday/date/range closures and special hours | UI/`is_closed_date` | special hours override closures | Partial: React shared calendar controls and API/direct workflow test; browser interaction unverified |
 | CAL-03 | Future open-bucket calendar | UI/CLI/`forecast_candidates.build_future_calendar` | observed locations + future days/start date -> open buckets | Baseline tests only; migration parity not verified |
 | FCST-01 | Seasonal weekday/time median baseline | UI/CLI/`seasonal_median_forecast` | same location/weekday/clock; location then global fallback | Baseline tests only; migration parity not verified |
 | FCST-02 | Seasonal EWMA candidate | UI/CLI/`seasonal_ewma_forecast` | recency-weighted same slot history | Baseline tests only; migration parity not verified |
@@ -26,8 +26,8 @@ Baseline test status below describes the audited path, not React/API parity. All
 | COV-01 | Static role requirement | UI/`compile_requirements` | fixed nonnegative headcount per role/bucket | Incomplete: React field added; no browser/parity test |
 | COV-02 | Ratio role requirement | UI/`compile_requirements` | ceiling(prediction / units-per-worker) | Incomplete: React field added; no browser/parity test |
 | COV-03 | Threshold role requirement | UI/`compile_requirements` | minimum when demand >= threshold | Incomplete: React field added; no browser/parity test |
-| COV-04 | Per-location rule replacement | UI/`compile_requirements` | override replaces shared rule list, not merges it | Baseline tests only; migration parity not verified |
-| COV-05 | Fixed coverage window | UI/`compile_fixed_coverage` | weekday/time window + eligible roles; one role can satisfy it | Baseline tests only; migration parity not verified |
+| COV-04 | Per-location rule replacement | UI/`compile_requirements` | override replaces shared rule list, not merges it | Partial: React editor, API validation and direct/API workflow fixture; browser interaction unverified |
+| COV-05 | Fixed coverage window | UI/`compile_fixed_coverage` | weekday/time window + eligible roles; one role can satisfy it | Partial: React editor and direct/API workflow fixture; browser interaction unverified |
 | OPT-01 | Candidate role shifts | internal/`candidate_shifts` | contiguous same-day eligible bucket segments, start increment, duration bounds | Not verified |
 | OPT-02 | Paid shift buffers | UI/internal/`ShiftConstraints` | pre/post buffers increase paid hours, not demand coverage | Not verified |
 | OPT-03 | Role/location headcount cap | internal/`optimize` | coverage constrained by configured maximum headcount | Not verified |
