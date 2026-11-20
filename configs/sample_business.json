@@ -1,23 +1,16 @@
 {
   "timezone": "America/New_York",
   "bucket_minutes": 30,
-  "include_attendance_statuses": [
-    "Booked",
-    "Checked In"
-  ],
-  "exclude_event_types": [
-    "Camp",
-    "Clinic",
-    "Rental"
-  ],
+  "include_attendance_statuses": ["Booked", "Checked In"],
+  "exclude_event_types": ["Camp", "Clinic", "Rental"],
   "operating_hours": {
-    "0": "14:00-20:00",
-    "1": "14:00-20:00",
-    "2": "14:00-20:00",
-    "3": "14:00-20:00",
-    "4": "14:00-20:00",
-    "5": "10:00-16:00",
-    "6": "10:00-16:00"
+    "0": "09:00-17:00",
+    "1": "09:00-17:00",
+    "2": "09:00-17:00",
+    "3": "09:00-17:00",
+    "4": "09:00-17:00",
+    "5": "09:00-17:00",
+    "6": "09:00-17:00"
   },
   "source_columns": {
     "location_id": "location_id",
@@ -29,28 +22,12 @@
     "event_type": "event_type"
   },
   "roles": [
-    {
-      "role_id": "manager",
-      "hourly_cost": 25.0,
-      "shortage_weight": 3.0
-    },
-    {
-      "role_id": "trainer",
-      "hourly_cost": 16.0,
-      "shortage_weight": 1.0
-    }
+    {"role_id": "manager", "hourly_cost": 25.0, "shortage_weight": 3.0},
+    {"role_id": "trainer", "hourly_cost": 16.0, "shortage_weight": 1.0}
   ],
   "coverage_rules": [
-    {
-      "role_id": "manager",
-      "type": "static",
-      "minimum_headcount": 1
-    },
-    {
-      "role_id": "trainer",
-      "type": "ratio",
-      "demand_units_per_worker": 4
-    }
+    {"role_id": "manager", "type": "static", "minimum_headcount": 1},
+    {"role_id": "trainer", "type": "ratio", "demand_units_per_worker": 4}
   ],
   "shift_constraints": {
     "minimum_hours": 2.0,

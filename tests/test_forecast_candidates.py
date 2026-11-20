@@ -6,7 +6,9 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from forecast_candidates import build_future_calendar, rolling_backtest_models, score_forecast, seasonal_ewma_forecast, select_best_model  # noqa: E402
+from forecast_candidates import (QUANTILE_HGB_MODEL, build_future_calendar, quantile_hgb_forecast,
+                                 rolling_backtest_models, score_forecast, seasonal_ewma_forecast,
+                                 select_best_model)  # noqa: E402
 from planning_calendar import outside_operating_hours  # noqa: E402
 
 
@@ -55,6 +57,23 @@ class ForecastCandidatesTest(unittest.TestCase):
         })
         self.assertEqual(select_best_model(scorecard, "mae"), "hist_gradient_boosting")
         self.assertEqual(select_best_model(scorecard, "wape"), "hist_gradient_boosting")
+
+    def test_quantile_hgb_returns_ordered_direct_quantiles(self):
+        training = sample_demand(35)
+        future = pd.DataFrame({"location_id": ["site_a", "site_a"],
+                               "bucket_start": [pd.Timestamp("2026-02-09 14:00"), pd.Timestamp("2026-02-09 14:30")]})
+        forecast = quantile_hgb_forecast(training, future)
+        self.assertEqual(forecast.columns.tolist(), ["location_id", "bucket_start", "prediction", "prediction_q80", "prediction_q90"])
+        self.assertTrue((forecast["prediction"] <= forecast["prediction_q80"]).all())
+        self.assertTrue((forecast["prediction_q80"] <= forecast["prediction_q90"]).all())
+
+    def test_quantile_hgb_backtest_reports_pinball_and_calibration(self):
+        _, scorecard = rolling_backtest_models(sample_demand(), [QUANTILE_HGB_MODEL], horizon_days=7, folds=1, min_training_days=14)
+        row = scorecard.iloc[0]
+        self.assertEqual(row["model_name"], QUANTILE_HGB_MODEL)
+        self.assertTrue(pd.notna(row["pinball_q80"]))
+        self.assertTrue(pd.notna(row["observed_exceedance_q90"]))
+        self.assertTrue(pd.notna(row["calibration_gap_q50"]))
 
     def test_future_calendar_skips_closed_weekdays_and_dates(self):
         config = {"bucket_minutes": 30, "operating_hours": {str(day): "14:00-15:00" for day in range(7)},

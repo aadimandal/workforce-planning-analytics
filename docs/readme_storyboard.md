@@ -22,9 +22,8 @@ The sections will follow the seven CAP domains, from defining the problem throug
 | File or folder | Purpose | Owner |
 |---|---|---|
 | README.md | Main project overview | Team |
-| src/ | Python scripts | Omkar, Nivedita |
+| src/ | Python scripts | Omkar |
 | notebooks/ | Analysis and model examples | Cole |
-| sample/ | Sample datasets | Nivedita |
 | reports/figures/ | Charts and project visuals | Aaditya |
 | docs/ | Supporting documentation | Team |
 | data/ | Local data folder, excluded from Git | Team |
@@ -35,7 +34,7 @@ The sections will follow the seven CAP domains, from defining the problem throug
 - Aaditya: Results, recommendations, and business interpretation.
 - Cole: Forecasting methods and model evaluation.
 - Omkar: Code organization, setup, and reproducibility.
-- Nivedita: Business problem, data overview, and project introduction, financial Baseline.
+- Nivedita: Business problem, data overview, and project introduction.
 
 These are proposed assignments for the team to confirm.
 

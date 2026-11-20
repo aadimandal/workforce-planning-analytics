@@ -1,4 +1,4 @@
-site_id,site_name,date,amount,product_type
+Customer ID,Business,Date,Amount,Product Type
 101,Site A,"July 01, 2026",196.11,Membership
 101,Site A,"July 01, 2026",118.54,Retail
 101,Site A,"July 01, 2026",85.99,Membership

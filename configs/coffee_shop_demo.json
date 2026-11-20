@@ -1,0 +1,57 @@
+{
+  "bucket_minutes": 30,
+  "operating_hours": {
+    "0": "06:00-21:00",
+    "1": "06:00-21:00",
+    "2": "06:00-21:00",
+    "3": "06:00-21:00",
+    "4": "06:00-21:00",
+    "5": "06:00-21:00",
+    "6": "06:00-21:00"
+  },
+  "closed_weekdays": [],
+  "closed_dates": [],
+  "closed_date_ranges": [],
+  "special_operating_hours": {},
+  "roles": [
+    {"role_id": "shift lead", "hourly_cost": 22.0, "maximum_headcount": 1},
+    {"role_id": "barista", "hourly_cost": 18.0, "maximum_headcount": 6}
+  ],
+  "coverage_rules": [
+    {"role_id": "shift lead", "type": "static", "minimum_headcount": 1},
+    {"role_id": "barista", "type": "ratio", "demand_units_per_worker": 20}
+  ],
+  "fixed_coverage_windows": [],
+  "location_overrides": {},
+  "shift_constraints": {
+    "minimum_hours": 4.0,
+    "maximum_hours": 8.0,
+    "start_increment_minutes": 30,
+    "pre_shift_buffer_minutes": 15,
+    "post_shift_buffer_minutes": 15
+  },
+  "data_source": {
+    "kind": "bundled_demo",
+    "id": "coffee_shop_sales"
+  },
+  "input_mapping": {
+    "mode": "raw_export",
+    "timestamp_column": "transaction_date",
+    "time_column": "transaction_time",
+    "datetime_format": "Year-month-day with seconds",
+    "day_first": false,
+    "location_column": "store_location",
+    "default_location": "main_location",
+    "demand_measure": "sum_quantity",
+    "quantity_column": "transaction_qty"
+  },
+  "backtest_settings": {
+    "metric": "wape",
+    "folds": 1,
+    "training_days": 112,
+    "evaluation_horizon_days": 7,
+    "forecast_days": 3,
+    "confidence_label": "Typical",
+    "models": ["seasonal_median", "seasonal_ewma", "quantile_hist_gradient_boosting"]
+  }
+}

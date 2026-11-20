@@ -13,7 +13,7 @@ The current scorecard reports:
 - **MAE**: average absolute error in demand units per bucket.
 - **WAPE**: total absolute error divided by total observed demand.
 
-A future model is selected by comparing candidate models on the manager-selected primary metric over the same backtest windows. The first release reports MAE and WAPE; later releases can offer additional standard metrics. Quantile forecasts (q80/q90/q95) are a later addition and must additionally report pinball loss and observed exceedance rates.
+A future model is selected by comparing candidate models on the manager-selected primary metric over the same backtest windows. The primary selection metrics are MAE and WAPE. The direct quantile-HGB candidate also reports pinball loss and observed exceedance rates for q50, q80, and q90; these diagnose whether its protective forecast levels are calibrated, rather than replacing central-forecast selection.
 
 ## Run
 
@@ -37,6 +37,7 @@ writes one combined prediction file and scorecard. The current registry is:
 - `seasonal_ewma`: same weekday/time slot, with newer observations weighted more heavily.
 - `holt_winters`: weekly seasonal exponential smoothing per location and clock-time series; it falls back to the benchmark if a series is too sparse.
 - `hist_gradient_boosting`: a Poisson histogram-gradient-boosting model using calendar and 1/7/14-day lag features. Future lag values are generated recursively, never read from the holdout period.
+- `quantile_hist_gradient_boosting`: direct q50/q80/q90 histogram-gradient-boosting forecasts using the same leak-free calendar and lag features. The output is made monotonic (`q50 <= q80 <= q90`) before planning.
 
 ```bash
 python src/forecast_candidates.py \
@@ -85,8 +86,18 @@ python src/forecast_candidates.py \
   --days 7
 ```
 
+## Quantile forecast evaluation
+
+The quantile model's q50 prediction is compared with all other models using MAE or WAPE. For each direct quantile, the scorecard also reports:
+
+- **Pinball loss:** asymmetric error that rewards a correctly positioned quantile.
+- **Observed exceedance:** the share of holdout observations above the forecast. Targets are about 50% for q50, 20% for q80, and 10% for q90.
+- **Calibration gap:** observed exceedance minus the target rate. A value near zero means the historical behavior matched the stated confidence level.
+
+When the selected model supplies direct quantiles, the planner uses q50 for **Typical**, q80 for **Cautious**, and q90 for **Conservative**. Other models retain the empirical backtest-residual uplift as a compatibility fallback.
+
 ## Next candidates, after sufficient history
 
 - **Poisson/Tweedie regression:** a regularized, interpretable count model for calendar, promotion, holiday, or weather features.
-- **Quantile gradient boosting:** q80/q90/q95 forecasts for conservative staffing targets; evaluate with pinball loss and realised coverage, not MAE alone.
+- **Quantile gradient boosting with external drivers:** extend the implemented q50/q80/q90 model with approved promotion, holiday, weather, or event features.
 - **Intermittent-demand method (Croston/TSB):** use only for locations or services with many zero-demand buckets.

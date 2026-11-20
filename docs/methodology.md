@@ -30,6 +30,7 @@ Each candidate is evaluated through a rolling-origin backtest: train only on the
 | Seasonal EWMA | The usual pattern, with more attention to recent weeks. | Exponentially weighted observations within the same recurring weekday/time slot. |
 | Holt-Winters | A repeating pattern that can also account for a changing level or trend. | Weekly seasonal exponential smoothing by location and clock-time series; falls back to the benchmark for sparse series. |
 | Histogram gradient boosting | Many small decision trees learn patterns a simple average may miss. | Poisson histogram-gradient-boosting with calendar and 1/7/14-day lag features. Future lags are produced recursively, never taken from the test period. |
+| Quantile histogram gradient boosting | A typical forecast plus direct cautious and conservative forecasts. | Separately trained q50, q80, and q90 HGB models using the same features. Future lags use the q50 prediction, and the final quantiles are ordered before planning. |
 
 Further reading: [exponential smoothing / Holt-Winters](https://en.wikipedia.org/wiki/Exponential_smoothing), [gradient boosting](https://en.wikipedia.org/wiki/Gradient_boosting), and [scikit-learn's HistGradientBoostingRegressor](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.HistGradientBoostingRegressor.html).
 
@@ -40,9 +41,13 @@ Further reading: [exponential smoothing / Holt-Winters](https://en.wikipedia.org
 
 Use the manager-selected metric consistently across all candidates and folds. Keep the complete scorecard; do not select a model based on one convenient period. References: [MAE](https://en.wikipedia.org/wiki/Mean_absolute_error) and [WAPE / weighted MAPE](https://en.wikipedia.org/wiki/Mean_absolute_percentage_error).
 
+For the quantile-HGB candidate, the scorecard also reports q50/q80/q90 **pinball loss**, **observed exceedance**, and a **calibration gap**. An 80th-percentile forecast should be exceeded by actual demand about 20% of the time; a 90th-percentile forecast about 10%. These metrics validate the risk level, while WAPE or MAE still selects the best central forecast.
+
 ### Planning confidence
 
-The selected model first creates a central forecast. **Typical**, **Cautious**, and **Conservative** apply increasingly protective backtest-residual quantiles before staffing rules are applied. They are risk preferences for staffing, not guarantees of a particular service level.
+The selected model first creates a central forecast. For quantile HGB, **Typical**, **Cautious**, and **Conservative** use its direct q50, q80, and q90 forecasts. Other models apply increasingly protective backtest-residual quantiles as a compatibility fallback. These are risk preferences for staffing, not guarantees of a particular service level.
+
+The app can compare all three planning-protection levels with the same selected forecast model and operating constraints. The comparison reports total forecast demand, paid labor hours, estimated labor cost, and uncovered worker-slots. A manager selects a policy after seeing that tradeoff; the optimizer then supplies the corresponding role-level capacity plan.
 
 ## Demand-to-role requirements
 

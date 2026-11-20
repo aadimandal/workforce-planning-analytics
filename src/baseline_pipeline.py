@@ -163,7 +163,7 @@ def norm_task(s):
 
 
 # Some exports carry the site name in a second column; the first non-null wins.
-SITE_NAME_COLS = ["site_name"]
+SITE_NAME_COLS = ["Business", "Site Name"]
 
 
 def business_name(df):
@@ -178,7 +178,7 @@ def business_name(df):
 def in_location(df, cfg):
     loc = cfg["location"]
     if loc["customer_id"] is not None:
-        return clean_id(df["site_id"]) == loc["customer_id"]
+        return clean_id(df["Customer ID"]) == loc["customer_id"]
     return business_name(df).str.contains(loc["business_contains"], case=False, na=False, regex=False)
 
 
@@ -222,27 +222,27 @@ def location_label(cfg):
 # ----------------------------------------------------------------------------
 def build_shifts(hd, cfg):
     hd = hd.copy()
-    hd["date"] = to_date(hd["date"])
+    hd["date"] = to_date(hd["Date"])
     bad = int(hd["date"].isna().sum())
     qa("hourly details: dates parse", "PASS" if bad == 0 else "FAIL", f"{bad:,} unparseable dates")
     hd = hd.dropna(subset=["date"])
-    hd["staff_id"] = clean_id(hd["staff_id"])
-    no_id = int(hd["staff_id"].isna().sum())
+    hd["Staff ID"] = clean_id(hd["Staff ID"])
+    no_id = int(hd["Staff ID"].isna().sum())
     if no_id:
-        qa("hourly details: rows without a numeric staff_id", "WARN", f"{no_id:,} rows dropped")
-        hd = hd.dropna(subset=["staff_id"])
-    open_n = int(clean_num(hd["duration_hours"]).isna().sum())
+        qa("hourly details: rows without a numeric Staff ID", "WARN", f"{no_id:,} rows dropped")
+        hd = hd.dropna(subset=["Staff ID"])
+    open_n = int(clean_num(hd["Shift Duration"]).isna().sum())
     qa("hourly details: shifts missing duration/end time", "PASS" if open_n == 0 else "WARN",
        f"{open_n:,} shifts (still clocked in?) counted as 0 hours")
 
-    start_min = clock_minutes(hd["shift_start"])
-    end_min = clock_minutes(hd["shift_end"])
+    start_min = clock_minutes(hd["Shift Start Time"])
+    end_min = clock_minutes(hd["Shift End Time"])
     hd["start_min"] = start_min.fillna(-1).astype(int)
     hd["start_ts"] = hd["date"] + pd.to_timedelta(start_min.fillna(0), unit="m")
-    hd["dur_h"] = clean_num(hd["duration_hours"]).fillna(0.0)
+    hd["dur_h"] = clean_num(hd["Shift Duration"]).fillna(0.0)
     hd["end_ts"] = hd["start_ts"] + pd.to_timedelta(hd["dur_h"] * 60, unit="m")
-    hd["rate"] = clean_num(hd["hourly_rate"]).fillna(0.0)
-    hd["amount"] = clean_num(hd["amount_earned"]).fillna(0.0)
+    hd["rate"] = clean_num(hd["Hourly Rate"]).fillna(0.0)
+    hd["amount"] = clean_num(hd["Amount Earned"]).fillna(0.0)
 
     # QA: listed end time vs start + duration (overnight shifts wrap past midnight)
     listed_end = hd["date"] + pd.to_timedelta(end_min.fillna(0), unit="m")
@@ -260,42 +260,42 @@ def build_shifts(hd, cfg):
 
 def attach_task(shifts, cfg):
     """Hourly Pay Details has no Task column. Staff Hourly Sales Metrics does, with the same shift grain.
-    Join on staff_id + date + start_time and log how well it matches."""
-    if "task" in shifts.columns or cfg["trainer_filter"] != "task":
+    Join on Staff ID + Date + Start Time and log how well it matches."""
+    if "Task" in shifts.columns or cfg["trainer_filter"] != "task":
         return shifts
     st = read_table("staff_hourly_sales", cfg, required=False)
     if st is None:
         return shifts  # apply_trainer_filter will fall back and log a FAIL
     st = drop_test_rows(st, cfg, "staff_hourly_sales")
     st = st.copy()
-    st["date"] = to_date(st["date"])
-    st["start_min"] = clock_minutes(st["start_time"]).fillna(-1).astype(int)
-    st["staff_id"] = clean_id(st["staff_id"])
-    st = st.dropna(subset=["staff_id", "date"])
-    key = ["staff_id", "date", "start_min"]
+    st["date"] = to_date(st["Date"])
+    st["start_min"] = clock_minutes(st["Start Time"]).fillna(-1).astype(int)
+    st["Staff ID"] = clean_id(st["Staff ID"])
+    st = st.dropna(subset=["Staff ID", "date"])
+    key = ["Staff ID", "date", "start_min"]
     dups = int(st.duplicated(key).sum())
     qa("task merge: duplicate shift keys in sales metrics", "PASS" if dups == 0 else "WARN",
-       f"{dups:,} duplicate staff_id+date+start_time rows (first kept)")
-    st = st.drop_duplicates(key)[key + ["task"]]
+       f"{dups:,} duplicate Staff ID+Date+Start Time rows (first kept)")
+    st = st.drop_duplicates(key)[key + ["Task"]]
     out = shifts.copy()
     out = out.merge(st, on=key, how="left")
-    hit = out["task"].notna()
+    hit = out["Task"].notna()
     hrs = out["dur_h"].sum()
     hr_rate = out.loc[hit, "dur_h"].sum() / hrs if hrs else 0.0
     status = "PASS" if hit.mean() >= 0.99 else ("WARN" if hit.mean() >= 0.90 else "FAIL")
     qa("task merge: shifts matched to a Task", status,
        f"{hit.mean():.1%} of shifts / {hr_rate:.1%} of hours matched; unmatched shifts are dropped by the Task filter")
-    qa("task merge: Task values", "INFO", f"{norm_task(out['task']).value_counts().to_dict()}")
+    qa("task merge: Task values", "INFO", f"{norm_task(out['Task']).value_counts().to_dict()}")
     return out
 
 
 def apply_trainer_filter(sh, cfg):
     mode = cfg["trainer_filter"]
     if mode == "task":
-        if "task" in sh.columns:
+        if "Task" in sh.columns:
             wanted = {str(v).strip().casefold() for v in cfg["task_values"]}
-            out = sh[norm_task(sh["task"]).isin(wanted)]
-            seen = norm_task(sh["task"]).value_counts().to_dict()
+            out = sh[norm_task(sh["Task"]).isin(wanted)]
+            seen = norm_task(sh["Task"]).value_counts().to_dict()
             if out.empty:
                 qa("trainer filter", "FAIL", f"No shifts with Task in {sorted(wanted)}. Values seen: {seen}")
             else:
@@ -303,12 +303,12 @@ def apply_trainer_filter(sh, cfg):
             qa("trainer filter: Task labels in data", "INFO", f"{len(seen)} distinct labels - confirm which count as trainer coverage: {seen}")
             return out
         qa("trainer filter", "FAIL",
-           "No 'task' column in the shift file - fell back to staff_type. "
+           "No 'Task' column in hourly pay details - fell back to Staff Type. "
            "Task lives in another export; merge it before trusting trainer hours.")
         mode = "staff_type"
     if mode == "staff_type":
-        out = sh[sh["staff_type"].astype(str).str.strip().str.casefold() == cfg["trainer_staff_type"].casefold()]
-        qa("trainer filter", "WARN", f"staff_type == '{cfg['trainer_staff_type']}' keeps {len(out):,} of {len(sh):,} "
+        out = sh[sh["Staff Type"].astype(str).str.strip().str.casefold() == cfg["trainer_staff_type"].casefold()]
+        qa("trainer filter", "WARN", f"Staff Type == '{cfg['trainer_staff_type']}' keeps {len(out):,} of {len(sh):,} "
            "(includes non-training work if staff do bar/admin)")
         return out
     qa("trainer filter", "WARN", "no filter applied - all staff counted")
@@ -316,8 +316,8 @@ def apply_trainer_filter(sh, cfg):
 
 
 def overlap_hours(sh):
-    s = sh.sort_values(["staff_id", "start_ts"])
-    prev_end = s.groupby("staff_id")["end_ts"].transform(lambda x: x.cummax().shift(1))
+    s = sh.sort_values(["Staff ID", "start_ts"])
+    prev_end = s.groupby("Staff ID")["end_ts"].transform(lambda x: x.cummax().shift(1))
     ov = (np.minimum(s["end_ts"], prev_end) - s["start_ts"]).dt.total_seconds().div(3600).clip(lower=0).fillna(0)
     return float(ov.sum()), int((ov > 0).sum())
 
@@ -392,7 +392,7 @@ def rule_compliance(trainers, in_win, start, end, cfg, add):
     t = trainers.copy()
     t["week"] = t["start_ts"].dt.to_period("W-SUN").dt.start_time
     wk = t[(t["week"] >= start.to_period("W-SUN").start_time) & (t["week"] <= end.to_period("W-SUN").start_time)]
-    hrs = wk.groupby(["staff_id", "week"])["dur_h"].sum()
+    hrs = wk.groupby(["Staff ID", "week"])["dur_h"].sum()
     over = hrs[hrs > cfg["weekly_cap_hours"]]
     qa("rule: weekly hours cap", "PASS" if over.empty else "WARN",
        f"{len(over):,} trainer-weeks over {cfg['weekly_cap_hours']:.0f}h; max {hrs.max() if len(hrs) else 0:,.1f}h")
@@ -400,8 +400,8 @@ def rule_compliance(trainers, in_win, start, end, cfg, add):
     add("max_trainer_weekly_hours", round(float(hrs.max()), 2) if len(hrs) else np.nan, "hours", "data")
 
     # gaps between consecutive shifts of the same trainer on the same day
-    s = in_win.assign(day=in_win["start_ts"].dt.normalize()).sort_values(["staff_id", "day", "start_ts"])
-    prev_end = s.groupby(["staff_id", "day"])["end_ts"].transform(lambda x: x.cummax().shift(1))
+    s = in_win.assign(day=in_win["start_ts"].dt.normalize()).sort_values(["Staff ID", "day", "start_ts"])
+    prev_end = s.groupby(["Staff ID", "day"])["end_ts"].transform(lambda x: x.cummax().shift(1))
     gap_min = (s["start_ts"] - prev_end).dt.total_seconds() / 60.0
     short_gap = gap_min[(gap_min > 0) & (gap_min < cfg["paid_gap_minutes"])]
     long_gap = gap_min[gap_min >= cfg["paid_gap_minutes"]]
@@ -409,7 +409,7 @@ def rule_compliance(trainers, in_win, start, end, cfg, add):
        f"{len(short_gap):,} short gaps ({short_gap.sum() / 60:,.1f} h) sit between separate clock-ins, so they are "
        "unpaid in the records but should be paid under the rule")
     add("short_gap_hours_to_add", round(float(short_gap.sum() / 60), 2), "hours", "client_rule",
-        "gaps under 60 min between a trainer's shifts; paid but not in duration_hours")
+        "gaps under 60 min between a trainer's shifts; paid but not in Shift Duration")
     add("split_day_gaps_60plus", int(len(long_gap)), "count", "data", "allowed; unpaid; most trainers prefer not to split")
     return float(short_gap.sum() / 60)
 
@@ -421,16 +421,16 @@ def monthly_financials(rev, pay, hours_all, hours_trainer, cfg, as_of):
     first = last_complete - pd.DateOffset(months=cfg["trailing_months"] - 1)
 
     rev = rev.copy()
-    rev["month"] = to_date(rev["date"]).dt.to_period("M").dt.to_timestamp()
-    amt = pd.to_numeric(rev["amount"], errors="coerce").fillna(0.0)
+    rev["month"] = to_date(rev["Date"]).dt.to_period("M").dt.to_timestamp()
+    amt = pd.to_numeric(rev["Amount"], errors="coerce").fillna(0.0)
     rev["gross"] = amt.where(amt > 0, 0.0)
     rev["refunds"] = amt.where(amt < 0, 0.0)
     r = rev.groupby("month")[["gross", "refunds"]].sum()
     r["net_revenue"] = r["gross"] + r["refunds"]
 
     p = pay.copy()
-    p["month"] = to_date(p["month"]).dt.to_period("M").dt.to_timestamp()
-    p = p.groupby("month")[["hourly_pay", "session_pay", "total_pay"]].sum()
+    p["month"] = to_date(p["Month"]).dt.to_period("M").dt.to_timestamp()
+    p = p.groupby("month")[["Hourly Amount Earned", "Session Amount Earned", "Total Amount Earned"]].sum()
     p.columns = ["payroll_hourly", "payroll_session", "payroll_total"]
 
     m = r.join(p, how="outer").join(hours_all.rename("paid_hours_all_staff"), how="outer") \
@@ -473,7 +473,7 @@ def main(cfg):
     # ---------------- labor ----------------
     if cfg["shift_source"] == "sales_metrics":
         hd = read_table("staff_hourly_sales", cfg).rename(
-            columns={"start_time": "shift_start", "end_time": "shift_end"})
+            columns={"Start Time": "Shift Start Time", "End Time": "Shift End Time"})
         qa("shift source", "INFO", "using the task-tagged shift table (has Task, rate, duration and pay)")
     else:
         hd = read_table("hourly_pay_details", cfg)
@@ -493,8 +493,8 @@ def main(cfg):
     qa("hourly details: zero-rate shifts", "PASS" if zr.mean() < 0.01 else "WARN",
        f"{zr.mean():.1%} of shifts ({shifts.loc[zr, 'dur_h'].sum():,.1f} h) have no hourly rate - cost uses flat rate too")
     qa("staff classification", "INFO",
-       f"staff_type: {shifts['staff_type'].value_counts(dropna=False).to_dict()}; "
-       f"role blank on {shifts['role'].isna().mean():.0%} of shifts")
+       f"Staff Type: {shifts['Staff Type'].value_counts(dropna=False).to_dict()}; "
+       f"Role blank on {shifts['Role'].isna().mean():.0%} of shifts")
 
     trainers = apply_trainer_filter(shifts, cfg)
     in_win = trainers[(trainers["start_ts"] >= start) & (trainers["start_ts"] < end + pd.Timedelta(days=1))]
@@ -514,12 +514,12 @@ def main(cfg):
        f"{ov_n:,} shifts overlap an earlier shift ({ov_h:,.1f} h would be double counted)")
 
     raw_h = float(in_win["dur_h"].sum())
-    add("trainer_paid_hours", round(raw_h, 2), "hours", "data", "sum of duration_hours; overlaps not removed")
+    add("trainer_paid_hours", round(raw_h, 2), "hours", "data", "sum of Shift Duration; overlaps not removed")
     add("trainer_paid_hours_deduplicated", round(raw_h - ov_h, 2), "hours", "data", "overlapping shifts of the same staff removed")
     add("trainer_shifts", int(len(in_win)), "count", "data")
-    add("distinct_trainers", int(in_win["staff_id"].nunique()), "count", "data")
+    add("distinct_trainers", int(in_win["Staff ID"].nunique()), "count", "data")
     add("labor_cost_actual_rates", round(float(in_win["amount"].sum()), 2), "USD", "data",
-        "amount_earned; zero-rate shifts contribute $0")
+        "Amount Earned; zero-rate shifts contribute $0")
     known = in_win["rate"] > 0
     cost_filled = float(in_win.loc[known, "amount"].sum() + in_win.loc[~known, "dur_h"].sum() * cfg["flat_rate"])
     add("labor_cost_missing_rates_filled", round(cost_filled, 2), "USD", "client_assumption",
@@ -530,9 +530,9 @@ def main(cfg):
     add("trainer_paid_hours_policy_adjusted", round(raw_h + gap_h, 2), "hours", "derived",
         "paid hours + short gaps; compare this to the model's paid-hour benchmark")
 
-    if "task" in shifts.columns:
+    if "Task" in shifts.columns:
         w_all = shifts[(shifts["start_ts"] >= start) & (shifts["start_ts"] < end + pd.Timedelta(days=1))]
-        for task, h in w_all.groupby(norm_task(w_all["task"]))["dur_h"].sum().items():
+        for task, h in w_all.groupby(norm_task(w_all["Task"]))["dur_h"].sum().items():
             add(f"window_hours_task_{re.sub(r'[^a-z0-9]+', '_', task.lower())}", round(float(h), 2), "hours", "data",
                 "all staff, split by Task")
 
@@ -542,8 +542,8 @@ def main(cfg):
     if sp is not None:
         sp = drop_test_rows(sp, cfg, "sessions_pay")
         sp = sp[in_location(sp, cfg)].copy()
-        sp["d"] = to_date(sp["date"])
-        sp["amt"] = clean_num(sp["amount_earned"]).fillna(0.0)
+        sp["d"] = to_date(sp["Date"])
+        sp["amt"] = clean_num(sp["Amount Earned"]).fillna(0.0)
         spw = sp[(sp["d"] >= start) & (sp["d"] <= end)]
         add("session_pay_events", int(len(spw)), "count", "data")
         add("session_pay_total", round(float(spw["amt"].sum()), 2), "USD", "data", "Sessions Pay, same location and window")
@@ -551,7 +551,7 @@ def main(cfg):
         sp_month = sp.assign(month=sp["d"].dt.to_period("M").dt.to_timestamp()).groupby("month")["amt"].sum()
 
     # sensitivity: how much does the trainer definition matter?
-    st = shifts[(shifts["staff_type"].astype(str).str.casefold() == cfg["trainer_staff_type"].casefold()) &
+    st = shifts[(shifts["Staff Type"].astype(str).str.casefold() == cfg["trainer_staff_type"].casefold()) &
                 (shifts["start_ts"] >= start) & (shifts["start_ts"] < end + pd.Timedelta(days=1))]
     all_w = shifts[(shifts["start_ts"] >= start) & (shifts["start_ts"] < end + pd.Timedelta(days=1))]
     add("sensitivity_paid_hours_staff_type_only", round(float(st["dur_h"].sum()), 2), "hours", "team_definition")
@@ -561,7 +561,7 @@ def main(cfg):
     daily = in_win.assign(day=in_win["start_ts"].dt.normalize(),
                           cost_filled=np.where(in_win["rate"] > 0, in_win["amount"], in_win["dur_h"] * cfg["flat_rate"])
                           ).groupby("day").agg(
-        paid_hours=("dur_h", "sum"), shifts=("dur_h", "size"), trainers=("staff_id", "nunique"),
+        paid_hours=("dur_h", "sum"), shifts=("dur_h", "size"), trainers=("Staff ID", "nunique"),
         cost_recorded=("amount", "sum"), cost_missing_rates_filled=("cost_filled", "sum")
     ).reindex(pd.date_range(start, end), fill_value=0)
     daily.index.name = "date"
@@ -659,10 +659,10 @@ def main(cfg):
         pay = drop_test_rows(pay, cfg, "total_payroll")
         pay = pay[in_location(pay, cfg)].copy()
         rev = rev.copy()
-        rev["amount"] = clean_num(rev["amount"]).fillna(0.0)
-        for c in ("hourly_pay", "session_pay", "total_pay"):
+        rev["Amount"] = clean_num(rev["Amount"]).fillna(0.0)
+        for c in ("Hourly Amount Earned", "Session Amount Earned", "Total Amount Earned"):
             pay[c] = clean_num(pay[c]).fillna(0.0)
-        chk = (pay["hourly_pay"] + pay["session_pay"] - pay["total_pay"]).abs() <= 0.01
+        chk = (pay["Hourly Amount Earned"] + pay["Session Amount Earned"] - pay["Total Amount Earned"]).abs() <= 0.01
         qa("payroll: hourly + session = total", "PASS" if chk.all() else "FAIL", f"{int((~chk).sum()):,} rows differ")
 
         sh_all = shifts.assign(month=shifts["start_ts"].dt.to_period("M").dt.to_timestamp())
@@ -698,21 +698,21 @@ def main(cfg):
 
         fact = read_table("revenue_fact", cfg, required=False)
         if fact is not None:
-            fact = fact[fact["site_id"].isin(rev["site_id"].unique())] if "site_id" in rev.columns else fact
-            a, b = float(rev["amount"].sum()), float(clean_num(fact["amount"]).sum())
+            fact = fact[fact["Customer ID"].isin(rev["Customer ID"].unique())] if "Customer ID" in rev.columns else fact
+            a, b = float(rev["Amount"].sum()), float(clean_num(fact["Amount"]).sum())
             gap = abs(a - b) / max(abs(b), 1.0)
             qa("revenue: Revenue_Full vs Revenue_Fact totals", "PASS" if gap < 0.01 else "WARN",
                f"full=${a:,.0f} fact=${b:,.0f} gap={gap:.1%} - pick one source of truth")
         mrev = read_table("membership_revenue", cfg, required=False)
         if mrev is not None:
             mrev = mrev[in_location(drop_test_rows(mrev, cfg, "membership_revenue"), cfg)]
-            a = float(rev[rev["product_type"].isin(["Membership", "Membership Renewal"])]["amount"].sum())
+            a = float(rev[rev["Product Type"].isin(["Membership", "Membership Renewal"])]["Amount"].sum())
             b = float(clean_num(mrev["Revenue"]).sum())
             gap = abs(a - b) / max(abs(a), 1.0)
             qa("revenue: membership table vs membership products", "PASS" if gap < 0.01 else "WARN",
                f"revenue_full=${a:,.0f} membership_table=${b:,.0f} gap={gap:.1%}")
-        refunds = rev[pd.to_numeric(rev["amount"], errors="coerce") < 0]
-        qa("revenue: refunds", "INFO", f"{len(refunds):,} negative rows, ${refunds['amount'].sum():,.0f}; report gross and net")
+        refunds = rev[pd.to_numeric(rev["Amount"], errors="coerce") < 0]
+        qa("revenue: refunds", "INFO", f"{len(refunds):,} negative rows, ${refunds['Amount'].sum():,.0f}; report gross and net")
 
         if len(fin):
             tot_rev, tot_pay = fin["net_revenue"].sum(), fin["payroll_total"].sum()
@@ -734,13 +734,13 @@ def main(cfg):
     if ss is not None:
         ss = drop_test_rows(ss, cfg, "staff_selections")
         ss = ss[in_location(ss, cfg)].copy()
-        ss["session_date"] = to_date(ss["session_date"])
+        ss["session_date"] = to_date(ss["Session Date"])
         w = ss[(ss["session_date"] >= start) & (ss["session_date"] <= end)].copy()
-        w["n_staff"] = w["staff_id"].astype(str).str.findall(r"\d{3,}").str.len()
-        demand = w.pivot_table(index="session_date", columns="attendance_status", values="athlete_id",
+        w["n_staff"] = w["Staff ID"].astype(str).str.findall(r"\d{3,}").str.len()
+        demand = w.pivot_table(index="session_date", columns="Attendance Status", values="Athlete ID",
                                aggfunc="count", fill_value=0)
         demand["total_registrations"] = demand.sum(axis=1)
-        counts = w["attendance_status"].value_counts()
+        counts = w["Attendance Status"].value_counts()
         for status, n in counts.items():
             add(f"registrations_{re.sub(r'[^a-z0-9]+', '_', str(status).lower())}", int(n), "count", "team_definition",
                 "'demand' definition still to be agreed (Booked vs Checked In vs No Show)")

@@ -1,4 +1,4 @@
-site_id,site_name,session_date,attendance_status,athlete_id,staff_id
+Customer ID,Business,Session Date,Attendance Status,Athlete ID,Staff ID
 101,Site A,"July 01, 2026",Checked In,40310,915
 101,Site A,"July 01, 2026",Booked,99839,908
 101,Site A,"July 01, 2026",Checked In,50463,905

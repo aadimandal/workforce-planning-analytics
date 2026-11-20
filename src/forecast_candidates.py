@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
 """Comparable demand-forecast candidates and leak-free rolling backtests.
 
-The module deliberately keeps the forecasting interface small: every model
-accepts historical canonical demand and a future calendar, then returns one
-non-negative prediction for every location/time bucket.  This lets models be
-compared on identical rolling-origin folds.
+Every candidate returns a central, non-negative prediction for each
+location/time bucket. The quantile-HGB candidate additionally returns direct
+q80 and q90 predictions, so conservative plans do not need an artificial
+point-forecast uplift.
 """
 from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
 import json
+import os
 from pathlib import Path
+
+# Keep local Windows runs within a small, predictable worker footprint. This
+# must be set before scikit-learn imports its OpenMP-backed implementation.
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 import numpy as np
 import pandas as pd
@@ -21,6 +27,14 @@ from planning_calendar import is_closed_date, staffed_window
 
 
 ForecastFunction = Callable[[pd.DataFrame, pd.DataFrame], pd.DataFrame]
+
+QUANTILE_HGB_MODEL = "quantile_hist_gradient_boosting"
+QUANTILES = (0.50, 0.80, 0.90)
+
+
+def quantile_column(quantile: float) -> str:
+    """Return the stable output name for a forecast quantile."""
+    return "prediction" if quantile == 0.50 else f"prediction_q{int(quantile * 100)}"
 
 
 def _future_calendar(frame: pd.DataFrame) -> pd.DataFrame:
@@ -78,7 +92,7 @@ def holt_winters_forecast(training: pd.DataFrame, future_calendar: pd.DataFrame)
         # Daily seasonality needs at least two complete seven-day cycles.
         if len(series) >= 14 and series.index.to_series().diff().dropna().eq(pd.Timedelta(days=1)).all():
             try:
-                fitted = ExponentialSmoothing(series.asfreq("D"), trend=None, seasonal="add", seasonal_periods=7).fit(optimized=True)
+                fitted = ExponentialSmoothing(series, trend=None, seasonal="add", seasonal_periods=7).fit(optimized=True)
                 horizon = int((future[future["location_id"].eq(key[0])]["date"].max() - series.index.max()).days)
                 if horizon > 0:
                     index = pd.date_range(series.index.max() + pd.Timedelta(days=1), periods=horizon, freq="D")
@@ -136,12 +150,65 @@ def hgb_forecast(training: pd.DataFrame, future_calendar: pd.DataFrame) -> pd.Da
     return _nonnegative(pd.DataFrame(output))
 
 
+def quantile_hgb_forecast(training: pd.DataFrame, future_calendar: pd.DataFrame) -> pd.DataFrame:
+    """Fit direct q50/q80/q90 HGB forecasts using calendar and known lags.
+
+    Future lag values are fed from the q50 prediction only. This preserves the
+    existing leak-free recursive scoring rule while keeping all confidence
+    levels conditional on the same expected prior demand.
+    """
+    try:
+        from sklearn.ensemble import HistGradientBoostingRegressor
+    except ImportError as error:  # pragma: no cover - exercised only without optional package
+        raise ImportError("Quantile HGB requires scikit-learn. Install requirements.txt.") from error
+
+    train_features = _hgb_features(training, training)
+    train_features["demand_units"] = training["demand_units"].to_numpy()
+    feature_columns = ["weekday", "minute_of_day", "week_of_year", "lag_1d", "lag_7d", "lag_14d"]
+    models = {
+        quantile: HistGradientBoostingRegressor(
+            loss="quantile", quantile=quantile, max_iter=150, max_leaf_nodes=15,
+            l2_regularization=1.0, random_state=42,
+        ).fit(train_features[feature_columns], train_features["demand_units"])
+        for quantile in QUANTILES
+    }
+    history = training.copy()
+    output = []
+    for bucket in _future_calendar(future_calendar).sort_values(["bucket_start", "location_id"]).itertuples(index=False):
+        one = pd.DataFrame({"location_id": [bucket.location_id], "bucket_start": [bucket.bucket_start]})
+        features = _hgb_features(one, history)
+        values = np.array([float(models[quantile].predict(features[feature_columns])[0]) for quantile in QUANTILES])
+        # Independently trained quantiles can cross. Enforce a valid ordered
+        # distribution before it is used for staffing.
+        values = np.maximum.accumulate(values).clip(min=0.0)
+        row = {"location_id": bucket.location_id, "bucket_start": bucket.bucket_start}
+        row.update({quantile_column(quantile): value for quantile, value in zip(QUANTILES, values)})
+        output.append(row)
+        history = pd.concat([history, pd.DataFrame({
+            "location_id": [bucket.location_id], "bucket_start": [bucket.bucket_start], "demand_units": [values[0]],
+        })], ignore_index=True)
+    return pd.DataFrame(output).sort_values(["location_id", "bucket_start"]).reset_index(drop=True)
+
+
+def quantile_hgb_point_forecast(training: pd.DataFrame, future_calendar: pd.DataFrame) -> pd.DataFrame:
+    """Expose q50 through the standard point-forecast candidate interface."""
+    return _nonnegative(quantile_hgb_forecast(training, future_calendar))
+
+
 MODELS: dict[str, ForecastFunction] = {
     "seasonal_median": seasonal_median_forecast,
     "seasonal_ewma": seasonal_ewma_forecast,
     "holt_winters": holt_winters_forecast,
     "hist_gradient_boosting": hgb_forecast,
+    QUANTILE_HGB_MODEL: quantile_hgb_point_forecast,
 }
+
+
+def _candidate_forecast(model_name: str, training: pd.DataFrame, future_calendar: pd.DataFrame) -> pd.DataFrame:
+    """Keep rich quantile output when the selected candidate provides it."""
+    if model_name == QUANTILE_HGB_MODEL:
+        return quantile_hgb_forecast(training, future_calendar)
+    return MODELS[model_name](training, future_calendar)
 
 
 def build_future_calendar(demand: pd.DataFrame, config: dict, days: int,
@@ -173,9 +240,11 @@ def score_forecast(demand: pd.DataFrame, config: dict, model_name: str,
     if model_name not in MODELS:
         raise ValueError(f"Unknown forecasting model: {model_name}")
     calendar = build_future_calendar(demand, config, days, start_date)
-    forecast = MODELS[model_name](demand, calendar)
+    forecast = _candidate_forecast(model_name, demand, calendar)
     forecast["model_name"] = model_name
-    return forecast[["location_id", "bucket_start", "prediction", "model_name"]]
+    columns = ["location_id", "bucket_start", "prediction"]
+    columns.extend(quantile_column(quantile) for quantile in QUANTILES if quantile_column(quantile) != "prediction" and quantile_column(quantile) in forecast)
+    return forecast[columns + ["model_name"]]
 
 
 def select_best_model(scorecard: pd.DataFrame, metric: str) -> str:
@@ -207,7 +276,7 @@ def rolling_backtest_models(demand: pd.DataFrame, model_names: list[str], horizo
         training = dated[dated["date"] < test_dates[0]].drop(columns="date")
         actual = dated[dated["date"].isin(test_dates)].drop(columns="date")
         for name in model_names:
-            predicted = MODELS[name](training, _future_calendar(actual))
+            predicted = _candidate_forecast(name, training, _future_calendar(actual))
             combined = actual.merge(predicted, on=["location_id", "bucket_start"], validate="one_to_one")
             combined = combined.rename(columns={"demand_units": "actual"})
             combined["model_name"] = name
@@ -224,6 +293,21 @@ def rolling_backtest_models(demand: pd.DataFrame, model_names: list[str], horizo
                       absolute_error=("absolute_error", "sum"), actual_total=("actual", "sum")))
     scorecard["wape"] = np.where(scorecard["actual_total"] > 0,
                                   scorecard["absolute_error"] / scorecard["actual_total"], np.nan)
+    for quantile in QUANTILES:
+        column = quantile_column(quantile)
+        label = f"q{int(quantile * 100)}"
+        if column not in predictions:
+            continue
+        predicted = pd.to_numeric(predictions[column], errors="coerce")
+        available = predicted.notna() & predictions["model_name"].eq(QUANTILE_HGB_MODEL)
+        residual = predictions["actual"] - predicted
+        predictions[f"pinball_{label}"] = np.where(available, np.maximum(quantile * residual, (quantile - 1) * residual), np.nan)
+        predictions[f"exceeded_{label}"] = np.where(available, predictions["actual"] > predicted, np.nan)
+        summary = (predictions.groupby("model_name", as_index=False)
+                   .agg(**{f"pinball_{label}": (f"pinball_{label}", "mean"),
+                           f"observed_exceedance_{label}": (f"exceeded_{label}", "mean")}))
+        summary[f"calibration_gap_{label}"] = summary[f"observed_exceedance_{label}"] - (1 - quantile)
+        scorecard = scorecard.merge(summary, on="model_name", how="left")
     return predictions, scorecard.drop(columns=["absolute_error", "actual_total"])
 
 

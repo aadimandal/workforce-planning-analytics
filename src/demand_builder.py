@@ -39,6 +39,14 @@ def parse_datetime(values: pd.Series, format_label: str, day_first: bool = False
     return pd.to_datetime(values.astype(str).str.strip(), format=FORMAT_OPTIONS[format_label], errors="coerce", dayfirst=day_first)
 
 
+def combine_date_and_time(date_values: pd.Series, time_values: pd.Series) -> pd.Series:
+    """Join separate date and time columns, removing Excel's midnight date suffix."""
+    dates = date_values.astype(str).str.strip().str.replace(
+        r"\s+00:00(?::00(?:\.0+)?)?$", "", regex=True
+    )
+    return dates + " " + time_values.astype(str).str.strip()
+
+
 def build_demand(source: pd.DataFrame, timestamp_column: str, bucket_minutes: int, config: dict,
                  location_column: str | None = None, quantity_column: str | None = None,
                  default_location: str = "main_location", datetime_format: str = "Auto-detect mixed formats",
@@ -48,7 +56,7 @@ def build_demand(source: pd.DataFrame, timestamp_column: str, bucket_minutes: in
         raise ValueError("bucket_minutes must be 15, 30, or 60.")
     if timestamp_column not in source.columns:
         raise ValueError("Choose a timestamp column from the uploaded file.")
-    timestamp_values = source[timestamp_column] if not time_column else source[timestamp_column].astype(str) + " " + source[time_column].astype(str)
+    timestamp_values = source[timestamp_column] if not time_column else combine_date_and_time(source[timestamp_column], source[time_column])
     data = pd.DataFrame({"bucket_start": parse_datetime(timestamp_values, datetime_format, day_first)})
     data["location_id"] = source[location_column].fillna("").astype(str).str.strip() if location_column else default_location
     invalid = data["bucket_start"].isna() | data["location_id"].eq("")

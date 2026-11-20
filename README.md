@@ -7,7 +7,7 @@
 - **Problem.** A training facility has to schedule trainers days in advance, but bookings swing through the day and from week to week.
 - **Approach.** Turn booking history into half-hour demand, compare forecasting models on weeks they have not seen, convert the forecast into the staff each role needs, and let an optimizer choose the cheapest set of shifts that covers it.
 - **Product.** A local Streamlit app that takes a manager from a booking export to a reviewed, downloadable staffing schedule, plus command-line tools for each step.
-- **Try it.** Everything runs on the included synthetic data in about a minute (see [How to Reproduce](#how-to-reproduce)).
+- **Try it.** Run the bundled Coffee Shop demo or the optional synthetic demand sample in about a minute (see [How to Reproduce](#how-to-reproduce)).
 
 ## Overview
 
@@ -56,7 +56,7 @@ Bookings and staffing are aligned to a 30-minute planning grid, so demand, staff
 
 Preparing the data taught two lessons. In a two-week sample from one site, about a third of recorded staff time was not spent training, so counting all staff time would have overstated trainer coverage. And using the facility's actual opening hours, rather than hours inferred from booking history, explained most of the periods that had looked unstaffed.
 
-So that anyone can run the code, [`data/sample/`](data/README.md) holds a small synthetic dataset with the same structure and no real records.
+So that anyone can run the code, [`data/sample/`](data/README.md) holds synthetic examples and a de-identified Coffee Shop demonstration workbook; neither contains real partner records.
 
 ![Diagram of the project's data. Bookings and attendance, and staffing with pay rates, are aligned to a 30-minute planning grid holding demand, staff on shift, and labor hours and cost. Memberships and finance are kept monthly, as a forecast input and for cost checks. Both feed forecasting, scheduling, and checking schedules against what actually happened. Real records are not stored on GitHub; a synthetic sample with the same structure is provided.](reports/figures/data_overview.svg)
 
@@ -67,8 +67,8 @@ So that anyone can run the code, [`data/sample/`](data/README.md) holds a small 
 **Forecast demand, convert it to the staff each role needs, then optimize shifts.**
 
 1. **Prepare.** Map a sales or booking export into 30-minute demand during opening hours, with zero-demand periods kept so "closed" and "quiet" are never confused.
-2. **Forecast.** Compare four models on the same held-out weeks (rolling-origin backtests): a same-weekday-and-time median benchmark, a recency-weighted average, Holt-Winters and gradient boosting.
-3. **Choose a protection level.** The selected model's central forecast is raised by its own past errors (Typical, Cautious or Conservative) so managers decide how much risk to staff for.
+2. **Forecast.** Compare five models on the same held-out weeks (rolling-origin backtests): a same-weekday-and-time median benchmark, a recency-weighted average, Holt-Winters, Poisson gradient boosting and quantile gradient boosting.
+3. **Choose a protection level.** Quantile gradient boosting produces direct Typical, Cautious and Conservative demand estimates (q50, q80 and q90); other models use a residual-based adjustment so managers can decide how much risk to staff for.
 4. **Staff needed.** Coverage rules turn demand into headcount per role: a fixed minimum (for example one manager), a ratio (for example one trainer per four athletes) or a threshold.
 5. **Optimize.** A two-stage mixed-integer program first minimizes uncovered demand, then minimizes paid hours, within shift-length limits and paid setup and cleanup time.
 
@@ -81,7 +81,7 @@ So that anyone can run the code, [`data/sample/`](data/README.md) holds a small 
 | Stage | Method | Tools |
 |---|---|---|
 | Data preparation | Mapping, 30-minute bucketing, automated quality checks, run manifest | Python, pandas |
-| Forecasting | Seasonal median benchmark, seasonal EWMA, Holt-Winters, Poisson gradient boosting; rolling-origin backtests scored by MAE and WAPE | pandas, statsmodels, scikit-learn |
+| Forecasting | Seasonal median benchmark, seasonal EWMA, Holt-Winters, Poisson and quantile gradient boosting; rolling-origin backtests scored by MAE, WAPE, pinball loss and calibration | pandas, statsmodels, scikit-learn |
 | Staffing | Two-stage mixed-integer linear program | SciPy (HiGHS solver) |
 | Baseline check | Recorded hours and labor cost for the same weeks and rules | pandas, openpyxl |
 | App and outputs | Manager workflow and Excel schedule | Streamlit, openpyxl |
@@ -126,7 +126,7 @@ python -m pip install -r requirements.txt
 streamlit run app.py
 ```
 
-On **Home**, choose **Upload ready demand CSV** and switch on **Use the included synthetic sample**. Then click **Evaluate and select model**, followed by **Create forecast and staffing plan**, and open **Staffing plan** to review and download the schedule. The full run takes under a minute.
+On **Home**, click **Run Coffee Shop demo** to use the bundled workbook, its saved export mapping and backtest settings. Then open **Staffing plan** to review and download the schedule. As an alternate smoke test, choose **Upload ready demand CSV** and switch on **Use the included synthetic sample**. The full run takes under a minute.
 
 ### 3. Or run each step from the command line
 
@@ -134,7 +134,7 @@ On **Home**, choose **Upload ready demand CSV** and switch on **Use the included
 # Turn a joined booking extract into 30-minute demand (under a second)
 python src/prepare_standardized_demand.py --input data/sample/session_detail_source.csv --config configs/sample_business.json --out prep_output
 
-# Backtest all four models, pick the best by WAPE and forecast the next 7 days (about 10 seconds)
+# Backtest all five models, pick the best by WAPE and forecast the next 7 days (about 10 seconds)
 python src/forecast_candidates.py --input data/sample/synthetic_demand_16_weeks.csv --config configs/sample_business.json --out forecast_output --mode score --select-best --selection-metric wape --days 7
 
 # Turn the forecast into role-level shifts and an Excel schedule (a few seconds)

@@ -1,4 +1,4 @@
-site_id,site_name,staff_id,staff_type,hourly_pay,month,session_pay,total_pay,role
+Customer ID,Business,Staff ID,Staff Type,Hourly Amount Earned,Month,Session Amount Earned,Total Amount Earned,Role
 101,Site A,900,Staff,202.5,"July 01, 2026",0.0,202.5,
 101,Site A,900,Staff,112.5,"August 01, 2026",0.0,112.5,
 101,Site A,900,Staff,217.5,"September 01, 2026",0.0,217.5,

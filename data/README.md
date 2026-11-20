@@ -2,9 +2,10 @@
 
 Real partner data is **never** committed to this repository.
 
-`sample/` holds a small synthetic dataset, generated with a fixed random seed.
-It uses generic column names and contains no real records. It exists so a
-visitor can run the pipeline end to end:
+`sample/` holds a fixed-seed synthetic dataset with generic column names, plus
+a de-identified Coffee Shop demonstration workbook used only by the local app.
+Neither contains partner data. These files let a visitor run the pipeline end
+to end:
 
 ```bash
 python src/baseline_pipeline.py --data-dir data/sample --location-name "Site A" \
@@ -18,6 +19,7 @@ python src/baseline_pipeline.py --data-dir data/sample --location-name "Site A" 
 | `payroll_monthly_sample.csv` | one row per staff member per month | `month`, `hourly_pay`, `session_pay`, `total_pay` |
 | `revenue_sample.csv` | one row per transaction | `date`, `amount` (negative = refund), `product_type` |
 | `attendance_sample.csv` | one row per registration | `session_date`, `attendance_status`, `athlete_id`, `staff_id` |
+| `coffee_shop_sales.xlsx` | one row per retail transaction | transaction date/time, store location, transaction quantity |
 
 Numbers produced from this sample are meaningless. They demonstrate that the
 pipeline runs and that its QA checks fire, nothing more.
