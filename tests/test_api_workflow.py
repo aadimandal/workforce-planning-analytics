@@ -30,6 +30,32 @@ class ApiWorkflowTest(unittest.TestCase):
         self.assertEqual(result['model'], 'seasonal_median')
         self.assertTrue(result['coverage'])
         self.assertTrue(client.get(f'/api/jobs/{identifier}/workbook').content.startswith(b'PK'))
+        comparison = client.post(f'/api/jobs/{identifier}/comparison')
+        self.assertEqual(comparison.status_code, 202, comparison.text)
+        comparison_id = comparison.json()['id']
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            status = client.get(f'/api/jobs/{comparison_id}').json()
+            if status['status'] in ('completed', 'failed'):
+                break
+            time.sleep(.05)
+        self.assertEqual(status['status'], 'completed', status)
+        summary = client.get(f'/api/jobs/{comparison_id}/comparison').json()['summary']
+        self.assertEqual([row['Planning protection'] for row in summary], ['Typical', 'Cautious', 'Conservative'])
+
+    def test_raw_mapping_and_invalid_input(self):
+        client = TestClient(app)
+        raw = b'when,site,quantity\n2026-01-05 14:00,site_a,3\n'
+        uploaded = client.post('/api/raw-datasets', files={'file': ('raw.csv', raw, 'text/csv')})
+        self.assertEqual(uploaded.status_code, 200, uploaded.text)
+        mapping = {'raw_id': uploaded.json()['id'], 'config': config(), 'timestamp_column': 'when',
+                   'location_column': 'site', 'quantity_column': 'quantity'}
+        mapped = client.post('/api/datasets/map', json=mapping)
+        self.assertEqual(mapped.status_code, 200, mapped.text)
+        self.assertEqual(mapped.json()['preview'][0]['demand_units'], 3)
+        mapping['timestamp_column'] = 'missing'
+        self.assertEqual(client.post('/api/datasets/map', json=mapping).status_code, 422)
+        self.assertEqual(client.post('/api/datasets', files={'file': ('bad.txt', b'x', 'text/plain')}).status_code, 400)
 
 
 if __name__ == '__main__':
