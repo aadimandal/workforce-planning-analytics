@@ -1,10 +1,13 @@
 import io
 import time
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend.main import app
+from backend.main import app, build_demand as original_build_demand, run_planning_workflow as original_workflow
 from test_planning_engine_workflow import config, sample_demand
 from planning_engine.workflow import run_planning_workflow
 
@@ -153,6 +156,72 @@ class ApiWorkflowTest(unittest.TestCase):
                    'config': config(), 'timestamp_column': 'when'}
         self.assertEqual(client.post('/api/datasets/map', json=request).status_code, 409)
         self.assertEqual(client.post('/api/datasets/date-preview', json=request).status_code, 404)
+
+    def test_mapping_invalidated_while_processing_never_becomes_candidate(self):
+        client = TestClient(app)
+        workspace = client.post('/api/workspaces').json()['id']
+        uploaded = client.post('/api/raw-datasets', params={'workspace_id': workspace},
+                               files={'file': ('raw.csv', b'when\n2026-01-05 14:00\n', 'text/csv')}).json()
+        request = {'raw_id': uploaded['id'], 'workspace_id': workspace, 'candidate_revision': uploaded['candidate_revision'],
+                   'config': config(), 'timestamp_column': 'when'}
+        entered, proceed = threading.Event(), threading.Event()
+        def delayed(*args, **kwargs):
+            entered.set()
+            if not proceed.wait(10):
+                raise RuntimeError('test timed out')
+            return original_build_demand(*args, **kwargs)
+        with patch('backend.main.build_demand', side_effect=delayed), ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(client.post, '/api/datasets/map', json=request)
+            try:
+                self.assertTrue(entered.wait(10))
+                client.post(f'/api/workspaces/{workspace}/invalidate-candidate')
+            finally:
+                proceed.set()
+            self.assertEqual(future.result(timeout=10).status_code, 409)
+
+    def test_running_job_keeps_original_data_and_configuration(self):
+        client = TestClient(app)
+        workspace = client.post('/api/workspaces').json()['id']
+        first = sample_demand()
+        uploaded = client.post('/api/datasets', params={'workspace_id': workspace},
+                               files={'file': ('first.csv', first.to_csv(index=False).encode(), 'text/csv')}).json()
+        initial_config = config()
+        revision = client.post(f'/api/workspaces/{workspace}/activate', json={'dataset_id': uploaded['id'], 'config': initial_config}).json()['revision']
+        settings = {'models': ['seasonal_median'], 'metric': 'wape', 'folds': 1, 'training_days': 14,
+                    'evaluation_horizon_days': 7, 'forecast_days': 1, 'confidence_label': 'Typical'}
+        entered, proceed = threading.Event(), threading.Event()
+        def delayed(demand, plan_config, plan_settings, progress):
+            entered.set()
+            if not proceed.wait(10):
+                raise RuntimeError('test timed out')
+            return original_workflow(demand, plan_config, plan_settings, progress)
+        with patch('backend.main.run_planning_workflow', side_effect=delayed):
+            created = client.post('/api/jobs', json={'dataset_id': uploaded['id'], 'workspace_id': workspace,
+                                  'revision': revision, 'config': initial_config, 'settings': settings}).json()
+            try:
+                self.assertTrue(entered.wait(10))
+                second = first.copy()
+                second['demand_units'] = second['demand_units'] * 10
+                replacement = client.post('/api/datasets', params={'workspace_id': workspace},
+                    files={'file': ('second.csv', second.to_csv(index=False).encode(), 'text/csv')}).json()
+                updated_config = {**initial_config, 'roles': [{**r, 'hourly_cost': r['hourly_cost'] * 2} for r in initial_config['roles']]}
+                response = client.post(f'/api/workspaces/{workspace}/activate', json={'dataset_id': replacement['id'], 'config': updated_config})
+                self.assertEqual(response.status_code, 200, response.text)
+            finally:
+                proceed.set()
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                job = client.get(f"/api/jobs/{created['id']}").json()
+                if job['status'] in ('completed', 'failed'):
+                    break
+                time.sleep(.05)
+            self.assertEqual(job['status'], 'completed', job)
+            result = client.get(f"/api/jobs/{created['id']}/results").json()
+        expected_selection, expected = original_workflow(first, initial_config, settings, lambda *_: None)
+        self.assertEqual(result['dataset_id'], uploaded['id'])
+        self.assertEqual(result['config'], initial_config)
+        self.assertEqual(result['model'], expected_selection['model_name'])
+        self.assertAlmostEqual(result['estimated_labor_cost'], expected['plan']['estimated_labor_cost'], places=6)
 
     def test_holt_winters_direct_and_api_workflows_match(self):
         client = TestClient(app)
