@@ -23,9 +23,9 @@ Baseline test status below describes the audited path, not React/API parity. All
 | FCST-06 | Rolling-origin candidate evaluation | UI/CLI/`rolling_backtest_models` | shared chronological folds; MAE, WAPE, predictions | Baseline tests only; migration parity not verified |
 | FCST-07 | Lowest-score selection | UI/CLI/`select_best_model` | MAE/WAPE; deterministic model-name tie break | Baseline tests only; migration parity not verified |
 | FCST-08 | Planning confidence | UI/CLI/`apply_confidence` | P50/P80/P90; direct quantile else residual quantile uplift | Baseline tests only; migration parity not verified |
-| COV-01 | Static role requirement | UI/`compile_requirements` | fixed nonnegative headcount per role/bucket | Baseline tests only; migration parity not verified |
-| COV-02 | Ratio role requirement | UI/`compile_requirements` | ceiling(prediction / units-per-worker) | Baseline tests only; migration parity not verified |
-| COV-03 | Threshold role requirement | UI/`compile_requirements` | minimum when demand >= threshold | Baseline tests only; migration parity not verified |
+| COV-01 | Static role requirement | UI/`compile_requirements` | fixed nonnegative headcount per role/bucket | Incomplete: React field added; no browser/parity test |
+| COV-02 | Ratio role requirement | UI/`compile_requirements` | ceiling(prediction / units-per-worker) | Incomplete: React field added; no browser/parity test |
+| COV-03 | Threshold role requirement | UI/`compile_requirements` | minimum when demand >= threshold | Incomplete: React field added; no browser/parity test |
 | COV-04 | Per-location rule replacement | UI/`compile_requirements` | override replaces shared rule list, not merges it | Baseline tests only; migration parity not verified |
 | COV-05 | Fixed coverage window | UI/`compile_fixed_coverage` | weekday/time window + eligible roles; one role can satisfy it | Baseline tests only; migration parity not verified |
 | OPT-01 | Candidate role shifts | internal/`candidate_shifts` | contiguous same-day eligible bucket segments, start increment, duration bounds | Not verified |
@@ -36,7 +36,7 @@ Baseline test status below describes the audited path, not React/API parity. All
 | OPT-06 | Infeasible candidate reporting | internal/`optimize` | returns `NO_FEASIBLE_SHIFTS`, full shortages, empty shifts | Baseline tests only; migration parity not verified |
 | WF-01 | Full plan orchestration | UI/internal/`run_planning_workflow` | backtest -> select -> forecast -> confidence -> plan -> workbook | Baseline tests only; migration parity not verified |
 | WF-02 | Protection scenario comparison | UI/internal/`compare_planning_protection` | solves Typical/Cautious/Conservative separately | Baseline tests only; migration parity not verified |
-| CFG-01 | Save/load/download local JSON configuration | UI/`app.py` | save excludes business upload/path; local `configs/saved` | Not verified |
+| CFG-01 | Save/load/download local JSON configuration | UI/`app.py` | save excludes business upload/path; local `configs/saved` | Incomplete: React configuration import/export missing; mapping-only JSON has API revision tests |
 | CFG-02 | `role_definitions` compatibility translation | internal/`solver_config` | UI schema -> `roles` + `coverage_rules` | Not verified |
 | OUT-01 | Excel role-slot staffing workbook | UI/CLI/`schedule_workbook.write_schedule_workbook` | weekly tabs, daily/location grids, anonymous role labels | Not verified |
 | OUT-02 | Plan output files | CLI/`plan_staffing.build_plan` | requirements, shifts, coverage, fixed coverage CSVs; xlsx; summary JSON | Baseline tests only; migration parity not verified |

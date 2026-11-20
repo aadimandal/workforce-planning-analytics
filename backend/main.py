@@ -36,6 +36,7 @@ raw_owners: dict[str, str] = {}
 rejection_reports: dict[tuple[str, int], list[dict]] = {}
 dataset_meta: dict[str, dict] = {}
 workspaces: dict[str, dict] = {}
+mapping_profiles: dict[str, dict] = {}
 logger = logging.getLogger(__name__)
 
 
@@ -109,6 +110,72 @@ def rejected_rows(raw: pd.DataFrame, request: MappingRequest) -> list[dict]:
 class WorkspaceAction(BaseModel):
     dataset_id: str | None = None
     config: dict
+
+
+class MappingProfile(BaseModel):
+    version: int = 1
+    name: str
+    mapping: dict[str, str | None]
+    dateFormat: str = "Auto-detect mixed formats"
+    dayFirst: bool = False
+
+
+class MappingUpdate(BaseModel):
+    revision: int
+    profile: MappingProfile
+
+
+def validate_profile(profile: MappingProfile):
+    if profile.version != 1 or not profile.name.strip() or not profile.mapping.get("timestamp_column"):
+        raise HTTPException(422, "A version 1 mapping, name and timestamp column are required.")
+    if profile.dateFormat not in FORMAT_OPTIONS:
+        raise HTTPException(422, "Unsupported date format.")
+
+
+@app.post("/api/mappings", status_code=201)
+def create_mapping(profile: MappingProfile):
+    validate_profile(profile)
+    identifier = uuid4().hex
+    entry = {"id": identifier, "revision": 1, "profile": profile.model_dump()}
+    with lock:
+        mapping_profiles[identifier] = entry
+    return entry
+
+
+@app.get("/api/mappings/{identifier}")
+def get_mapping(identifier: str):
+    with lock:
+        entry = mapping_profiles.get(identifier)
+        if entry is None:
+            raise HTTPException(404, "Saved mapping not found; import its JSON file.")
+        return dict(entry)
+
+
+@app.put("/api/mappings/{identifier}")
+def update_mapping(identifier: str, update: MappingUpdate):
+    validate_profile(update.profile)
+    with lock:
+        entry = mapping_profiles.get(identifier)
+        if entry is None:
+            raise HTTPException(404, "Saved mapping not found; import its JSON file.")
+        if update.revision != entry["revision"]:
+            raise HTTPException(409, "Mapping changed in another session. Reload the saved version before editing.")
+        entry = {"id": identifier, "revision": entry["revision"] + 1, "profile": update.profile.model_dump()}
+        mapping_profiles[identifier] = entry
+        return dict(entry)
+
+
+@app.post("/api/mappings/{identifier}/check")
+def check_mapping(identifier: str, raw_id: str, workspace_id: str):
+    with lock:
+        entry = mapping_profiles.get(identifier)
+        raw = raw_datasets.get(raw_id)
+        if entry is None or raw is None or raw_owners.get(raw_id) != workspace_id:
+            raise HTTPException(404, "Mapping or source dataset not found.")
+        columns = set(raw.columns)
+        mapping = entry["profile"]["mapping"]
+    missing = [value for key, value in mapping.items() if key in {"timestamp_column", "time_column", "location_column", "quantity_column"} and value and value not in columns]
+    return {"compatible": not missing, "missing_columns": missing, "match_type": "exact"}
 
 
 @app.post("/api/workspaces")

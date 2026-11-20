@@ -123,6 +123,23 @@ class ApiWorkflowTest(unittest.TestCase):
         client.post(f'/api/workspaces/{workspace}/invalidate-candidate')
         self.assertEqual(client.get(f"/api/raw-datasets/{uploaded['id']}/rejections", params=params).status_code, 409)
 
+    def test_mapping_revision_roundtrip_and_compatibility(self):
+        client = TestClient(app)
+        profile = {'version': 1, 'name': 'Sales', 'mapping': {'timestamp_column': 'when', 'quantity_column': 'qty'},
+                   'dateFormat': 'Auto-detect mixed formats', 'dayFirst': False}
+        created = client.post('/api/mappings', json=profile)
+        self.assertEqual(created.status_code, 201, created.text)
+        identifier = created.json()['id']
+        self.assertEqual(client.get(f'/api/mappings/{identifier}').json()['profile'], profile)
+        changed = {**profile, 'name': 'Updated'}
+        self.assertEqual(client.put(f'/api/mappings/{identifier}', json={'revision': 1, 'profile': changed}).json()['revision'], 2)
+        self.assertEqual(client.put(f'/api/mappings/{identifier}', json={'revision': 1, 'profile': profile}).status_code, 409)
+        workspace = client.post('/api/workspaces').json()['id']
+        raw = client.post('/api/raw-datasets', params={'workspace_id': workspace}, files={'file': ('raw.csv', b'when\n2026-01-05 14:00\n', 'text/csv')}).json()
+        checked = client.post(f'/api/mappings/{identifier}/check', params={'workspace_id': workspace, 'raw_id': raw['id']}).json()
+        self.assertFalse(checked['compatible'])
+        self.assertEqual(checked['missing_columns'], ['qty'])
+
 
 if __name__ == '__main__':
     unittest.main()
