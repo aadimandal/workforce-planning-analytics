@@ -52,6 +52,6 @@
     "evaluation_horizon_days": 7,
     "forecast_days": 3,
     "confidence_label": "Typical",
-    "models": ["seasonal_median", "seasonal_ewma", "quantile_hist_gradient_boosting"]
+    "models": ["seasonal_median", "seasonal_ewma", "holt_winters", "quantile_hist_gradient_boosting"]
   }
 }
