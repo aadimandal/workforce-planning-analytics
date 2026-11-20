@@ -1,4 +1,20 @@
-# Refactor implementation report — in progress
+# Refactor implementation report
+
+## Final acceptance verification
+
+The Windows acceptance run passed 54 Python tests in 59.1 seconds, 9 frontend model tests, the TypeScript check and Vite production build, and all 5 real Chromium tests in 44.2 seconds. The [acceptance checklist](final-handoff/08_FINAL_ACCEPTANCE_CHECKLIST.md) records the fixtures and acceptance criteria. The [feature tracker](FEATURE_PARITY_TRACKER.md) gives the evidence for all 41 audited features.
+
+**Configuration.** Managers can edit calendar exceptions for an individual location and resume shared settings separately for closed dates, date ranges and special hours. Configuration inspection rejects invalid dates, reversed ranges and invalid forecast parameters. With both schemas present, the original legacy definitions retain precedence. Export also preserves the original shadowed arrays and extension fields. Browser tests complete an import, wage edit, download, reimport and planning run for each schema.
+
+**Computational behavior.** Direct Python and FastAPI runs match on forecast values and objective values across all five candidates, including Holt-Winters and direct P90 quantiles. Fixtures cover unavoidable role shortages, shift limits, paid buffers, equal-cost alternatives, and failures at each solver stage. Workbook comparisons use the exact scenario selected in the interface. Break assignment and overtime remain manager responsibilities under the audited model. The forecasting, optimization and workbook implementations in `src` match the reconciled baseline at `238f541`.
+
+**Browser verification.** The earlier desktop-control timeout occurred while waiting for the control session. Playwright now starts isolated FastAPI and Vite processes, checks readiness, and exercises the real UI with synthetic data. The tests cover imports, activation, conflict recovery, configuration portability, plan generation, schedule filters, all three scenario downloads, and recovery from failed replacements. A filter selector exposed by a failed test was corrected to target the accessible combobox. Reruns passed. The [README](../../README.md#run-acceptance-tests) gives the commands and failure-artifact location.
+
+**Remaining differences.** The full held-out forecast chart and model disagreement ranking are available in Streamlit. React uses portable configuration files, while the named server-file library and the private Coffee Shop launcher remain in Streamlit. Workspaces, jobs and server mapping revisions last for the current API process. Browser upload coverage uses synthetic CSV and Python tests cover first-sheet XLSX handling. Desktop and narrow-screen checks sampled the risk controls and keyboard focus.
+
+## Earlier checkpoints
+
+The following entries record the state at each earlier checkpoint.
 
 Baseline commit `238f541` preserves the audited engine and documentation on the feature branch. See `docs/RECONCILIATION.md` for divergences from main and the 36-test baseline.
 

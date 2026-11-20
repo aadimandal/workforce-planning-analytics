@@ -29,6 +29,22 @@ class StaffingOptimizerTest(unittest.TestCase):
         self.assertEqual(result["shifts"].loc[0, "estimated_labor_cost"], 20.0)
         self.assertEqual(result["coverage"]["shortage_headcount"].sum(), 0)
 
+    def test_fixed_window_accepts_equivalent_optima_and_selects_lowest_cost(self):
+        base = requirements().assign(required_headcount=0)
+        fixed = base[["location_id", "bucket_start"]].assign(
+            window_id="opening", minimum_headcount=1,
+            eligible_roles=[("trainer", "coach")] * len(base),
+        )
+        constraints = ShiftConstraints(bucket_minutes=30, minimum_hours=1, maximum_hours=1)
+        for coach_cost in (20, 40):
+            with self.subTest(coach_cost=coach_cost):
+                data = pd.concat([base, base.assign(role_id="coach", hourly_cost=coach_cost)], ignore_index=True)
+                plan = optimize(data, constraints, fixed)
+                self.assertEqual(plan["weighted_shortage"], 0)
+                self.assertEqual(plan["fixed_coverage"]["scheduled_headcount"].tolist(), [1, 1])
+                self.assertEqual(plan["shifts"]["headcount"].sum(), 1)
+                self.assertEqual(plan["shifts"]["estimated_labor_cost"].sum(), 20)
+
     def test_paid_shift_buffers_add_cost_without_expanding_coverage(self):
         result = optimize(requirements(), ShiftConstraints(bucket_minutes=30, minimum_hours=1.5, maximum_hours=2,
                                                             pre_shift_buffer_minutes=15, post_shift_buffer_minutes=15))

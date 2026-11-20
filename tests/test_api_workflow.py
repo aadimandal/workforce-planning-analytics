@@ -3,6 +3,7 @@ import json
 import time
 import threading
 import unittest
+import pandas as pd
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
@@ -77,10 +78,17 @@ class ApiWorkflowTest(unittest.TestCase):
             response = client.get(f'/api/jobs/{comparison_id}/scenarios/{label}/workbook')
             self.assertEqual(response.status_code, 200)
             actual_book = load_workbook(io.BytesIO(response.content), data_only=True)
-            direct_book = load_workbook(io.BytesIO(write_plan_workbook(direct['forecast'], direct['plan'])), data_only=True)
+            # Compare the exported schedule to the selected solve. Two independent
+            # solves can reach the same objective with different shift assignments.
+            selected_plan = {key: pd.DataFrame(scenario[key]) for key in ('coverage', 'shifts')}
+            reference = write_plan_workbook(pd.DataFrame(scenario['forecast']), selected_plan)
+            direct_book = load_workbook(io.BytesIO(reference), data_only=True)
             self.assertEqual(actual_book.sheetnames, direct_book.sheetnames)
             for name in actual_book.sheetnames:
                 self.assertEqual(list(actual_book[name].values), list(direct_book[name].values))
+                self.assertEqual(actual_book[name].freeze_panes, 'A3')
+                self.assertEqual(actual_book[name]['A1'].fill.fgColor, direct_book[name]['A1'].fill.fgColor)
+                self.assertEqual(actual_book[name]['A3'].number_format, direct_book[name]['A3'].number_format)
         self.assertEqual(client.get(f'/api/jobs/{comparison_id}/scenarios/unknown').status_code, 404)
 
     def test_raw_mapping_and_invalid_input(self):
@@ -94,11 +102,18 @@ class ApiWorkflowTest(unittest.TestCase):
         mapped = client.post('/api/datasets/map', json=mapping)
         self.assertEqual(mapped.status_code, 200, mapped.text)
         self.assertEqual(mapped.json()['preview'][0]['demand_units'], 3)
+        direct = original_build_demand(pd.read_csv(io.BytesIO(raw), dtype=str), 'when', 30, config(),
+                                      location_column='site', quantity_column='quantity')['demand']
+        self.assertEqual(mapped.json()['preview'], json.loads(direct.to_json(orient='records', date_format='iso')))
         old_candidate = mapped.json()['id']
         next_revision = client.post(f'/api/workspaces/{workspace}/invalidate-candidate').json()['candidate_revision']
         self.assertEqual(client.post(f'/api/workspaces/{workspace}/activate', json={'dataset_id': old_candidate, 'config': config()}).status_code, 409)
         self.assertEqual(client.post('/api/datasets/map', json=mapping).status_code, 409)
         mapping['candidate_revision'] = next_revision
+        mapping['config'] = {**config(), 'operating_hours': {str(d):'09:00-10:00' for d in range(7)}}
+        outside = client.post('/api/datasets/map', json=mapping).json()
+        self.assertFalse(outside.get('id'))
+        self.assertEqual(outside['issues'][0]['demand_units'], 3)
         mapping['timestamp_column'] = 'missing'
         self.assertEqual(client.post('/api/datasets/map', json=mapping).status_code, 422)
         self.assertEqual(client.post('/api/datasets', params={'workspace_id': workspace}, files={'file': ('bad.txt', b'x', 'text/plain')}).status_code, 400)
@@ -312,6 +327,15 @@ class ApiWorkflowTest(unittest.TestCase):
         self.assertEqual(response.json()['effective_roles'][0]['role_id'], 'worker')
         invalid = {**source, 'bucket_minutes': 7}
         self.assertEqual(client.post('/api/config/inspect', json={'config': invalid}).status_code, 422)
+        for fields in ({'closed_date_ranges': [{'start':'2026-01-03','end':'2026-01-01'}]},
+                       {'special_operating_hours': {'2026-02-30':'09:00-17:00'}},
+                       {'closed_dates': ''}, {'closed_weekdays': '01'},
+                       {'special_operating_hours': {'20260103':'09:00-17:00'}},
+                       {'location_overrides': {'east': {'closed_weekdays': [7]}}},
+                       {'backtest_settings': {'models': 'holt_winters'}},
+                       {'backtest_settings': {'folds': 1.5}}):
+            with self.subTest(fields=fields):
+                self.assertEqual(client.post('/api/config/inspect', json={'config': {**source, **fields}}).status_code, 422)
         for override in ({'coverage_rules': [{'role_id': 'missing', 'type': 'static', 'minimum_headcount': 1}]},
                          {'coverage_rules': [{'role_id': 'worker', 'type': 'ratio', 'demand_units_per_worker': 0}]},
                          {'coverage_rules': []}, {'operating_hours': {'0': '14:00-15:00'}}):

@@ -2,6 +2,44 @@
 
 **Forecasting demand and scheduling staff, one half-hour at a time.**
 
+## Try the React and FastAPI planner locally
+
+From the repository root, install the Python dependencies and start the API.
+
+```powershell
+python -m pip install -r requirements.txt -r backend/requirements.txt
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+In a second PowerShell window at the repository root, start the interface.
+
+```powershell
+cd frontend
+npm.cmd ci
+npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+Open [the local planner](http://127.0.0.1:5173). The Planning guide walks through importing demand, configuring roles, generating a plan, and comparing scenario workbooks. The API holds uploads, jobs, and mapping profiles in memory. Download configuration and mapping JSON to reuse them after a restart.
+
+### Run acceptance tests
+
+Use a Python environment with the dependencies above, writable temporary storage, and a Node version with native TypeScript support (Node 24 works). From the repository root run the following commands.
+
+```powershell
+python -m pip install httpx
+python -m unittest discover -s tests -q
+cd frontend
+npm.cmd ci
+npx.cmd playwright install chromium
+npm.cmd test
+npm.cmd run build
+npm.cmd run test:e2e
+```
+
+The original demo-config test requires the restricted Coffee Shop workbook at `data/sample/coffee_shop_sales.xlsx`. A fresh checkout without that file will fail that one fixture check. The browser suite creates its own synthetic demand and uses an isolated FastAPI process on port 18000 and a Vite server on port 15173. Leave both ports available. Playwright waits for API health, the UI, and completed planning results. Failed runs retain a screenshot and trace under `frontend/test-results/`. From `frontend`, open a trace with `npx.cmd playwright show-trace <path-to-trace.zip>`.
+
+See the [feature tracker](docs/refactor/FEATURE_PARITY_TRACKER.md) for evidence by feature and remaining differences from Streamlit.
+
 ## At a glance
 
 - **Problem.** A training facility has to schedule trainers days in advance, but bookings swing through the day and from week to week.

@@ -1,5 +1,7 @@
 # Dependency-ordered execution backlog
 
+The table and progress notes below record the original execution plan. For the results of T01–T09 and the scope of the T10 keyboard and visual checks, use the [acceptance checklist](08_FINAL_ACCEPTANCE_CHECKLIST.md). The [feature tracker](../FEATURE_PARITY_TRACKER.md) identifies remaining differences in the manager interface.
+
 Risk is the likelihood of changing computational behavior; tests must use synthetic fixtures and preserve `src` math.
 
 | ID / size / risk | Files and reuse | Required behavior / dependencies | Acceptance criteria and tests |

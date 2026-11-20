@@ -1,5 +1,7 @@
 # Feature completion matrix
 
+This matrix records the handoff before final acceptance testing. The [current tracker](../FEATURE_PARITY_TRACKER.md) supersedes its statuses and lists evidence and limitations for each of the 41 IDs.
+
 Classification is conservative: “Unverified” means implementation exists but complete migrated behavior has not been verified; baseline unit-test success alone is not end-to-end parity. “Partial” means an intended React workflow is incomplete. “Missing” identifies an absent audited UI feature. These categories are exclusive for counting. Backend “source present” is not a claim of full API exposure or correctness. `N/A` does not require a React screen.
 
 | ID | Capability | Original entry | Current entry | Backend | Frontend | Status | Missing work | Dependency | Acceptance test | Priority |

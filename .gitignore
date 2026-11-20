@@ -43,3 +43,5 @@ staffing_plan_output*/
 .pytest_cache/
 frontend/node_modules/
 frontend/dist/
+frontend/test-results/
+frontend/playwright-report/

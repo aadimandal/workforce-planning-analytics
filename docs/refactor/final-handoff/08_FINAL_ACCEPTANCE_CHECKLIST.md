@@ -1,14 +1,20 @@
 # Final acceptance checklist
 
-- [ ] All 41 IDs in the matrix have explicit evidence, entry point, test and disposition; preserve the four CLI/analyst paths.
-- [ ] Canonical/raw imports, date ambiguity, mapping portability and stale candidate/config rejection pass real UI/API tests.
-- [ ] Active dataset identity and stale plan status remain visible; failed replacement cannot silently use earlier data.
-- [ ] All supported calendar, role, coverage, shift, confidence and analyst parameters are editable or explicitly preserved; no invented break/overtime rules.
-- [ ] Current and legacy config import/edit/export/reimport preserves meaning and unknown valid fields; engine execution matches baseline.
-- [ ] Forecast candidates, direct quantiles and P90, fallback confidence and calendar behavior match baseline within stated tolerance.
-- [ ] FCST-03 Holt-Winters remains unchanged: weekly additive seasonality, no trend, optimized fit and seasonal-median fallback. Direct/API single-candidate and two-candidate selection parity and fallback/fit-argument tests are present; React-to-API browser parity and broader closed-day cases remain unverified.
-- [ ] Coverage and two-stage shortage-then-cost optimizer preserve objective, constraints and 1e-6 linkage; test alternative optima and failures.
-- [ ] Role-level schedule accurately displays date/time, requirements, capacity, shortage and cost; no named-person claims.
-- [ ] Scenario selection/detail/workbook exports refer to the correct run/config/dataset; workbook semantic/formatting parity tested.
-- [ ] Full Python suite, frontend type/build, component tests, API tests, parity tests and real-browser workflows actually pass and results are recorded.
-- [ ] XP styling, keyboard and error states reviewed; no restricted workbook, credentials or generated artifacts committed; no push or merge without authorization.
+Verification ran on Windows with Python 3.14.3, Node 24.14.1, and Playwright 1.65.1. Use the [reproduction commands](../../../README.md#run-acceptance-tests) and the [41-feature tracker](../FEATURE_PARITY_TRACKER.md).
+
+| Acceptance item | Executed evidence | Disposition |
+|---|---|---|
+| All 41 audited IDs and four retained analyst entry points | Tracker gives the implementation, entry point, tests and scope for each ID. Synthetic fixtures exercise preparation, generation, plan output and the historical labor/financial CLI. | Reviewed all 41. React forecast-review presentation has partial parity. |
+| Canonical and raw import, mapping portability, stale edits | Chromium uploads and activates both formats of demand, confirms an ambiguous date, saves/imports a mapping, recovers a two-tab conflict, and rejects incompatible columns. API tests race a mapping edit against a pending candidate. | Passed for tested CSV workflows. XLSX first-sheet handling has Python coverage. |
+| Failed replacement and stale results | Chromium blocks planning after a failed replacement, explicitly reuses the last active dataset, generates a plan and flags it after a wage edit. API tests check running job snapshots. | Passed |
+| Business configuration | Chromium edits shared and location calendars, roles, rule minimums, fixed window eligibility and weekdays. Form-model tests cover renaming and removal, defaults, and inherited references. | Passed on fixtures. Analyst preparation options travel in the source configuration. Breaks and overtime require manager review. |
+| Configuration portability | Two Chromium runs import, edit, export, reimport and execute current and legacy JSON. A conflicting legacy wage wins on import. An edited wage of 27 yields a one-hour plan costing 27. Tests check shadowed arrays and extension fields. | Passed |
+| Forecast candidates, confidence and calendars | Direct/API parity exercises all five individual candidates. Dedicated tests cover ordered direct quantiles, residual fallback, location hours and closed dates. | Passed on deterministic fixtures. Forecast JSON comparisons allow absolute error of 0.000001 and relative error of 0.00000001. |
+| Holt-Winters integration | Fit and fallback tests, direct/API selection with two candidates, and current/legacy Chromium runs through Conservative planning. | Passed, including P90 on a date reopened by special hours. |
+| Shortage and cost optimization | Binding cap, unavoidable shortage, paid buffers, fixed window, alternate equal-cost assignments, cheaper eligible role, impossible shift lengths, and injected failures of each solver stage. | Passed. Objectives and constraint satisfaction determine equivalence. The audited 0.000001 shortage linkage remains in place. |
+| Schedule and scenarios | Browser filters by date/role, compares all three scenarios and downloads their workbooks. Schedule model tests also cover location filtering. API checks parent/comparison IDs and workbook cells, sheets, freeze panes and styles against the selected solution. | Passed. Output gives role capacity. |
+| Python, frontend, build and real browser | 54 Python tests, 9 frontend model tests, TypeScript and Vite production build, and 5 headless Chromium tests covering the nine requested workflows. | All passed |
+| Visual and keyboard review | Chromium keyboard protection selection, desktop and narrow layouts at 1200 and 390 pixels, focus and horizontal overflow checks. Invalid file, conflict and stale states exercised. | Reviewed these screens. This was a targeted check, not an accessibility certification. |
+| Restricted inputs and generated output | Git paths checked against the audited baseline. Screenshots, traces, builds and the restricted Coffee Shop workbook are excluded from the checkpoint. | Local feature branch only |
+
+The forecast disagreement ranking and held-out chart, the named configuration library, and the private demo launcher are available through Streamlit. React provides forecast and scorecard tables, portable configuration files, and an upload workflow.

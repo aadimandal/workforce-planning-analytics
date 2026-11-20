@@ -1,48 +1,48 @@
 # Feature preservation tracker
 
-Baseline test status below describes the audited path, not React/API parity. All migration dispositions remain incomplete until verified end to end.
+Evidence covers the stated entry point and fixture. Browser tests live in `frontend/e2e/workflows.spec.ts`. Python tests live in `tests/`. The all-candidate API test is `test_all_candidates_with_binding_capacity_and_paid_buffers`.
 
-| ID | Behavior | Baseline entry point | Evidence from audit | Migration status |
-|---|---|---|---|---|
-| DATA-01 | Read CSV or first XLSX worksheet | UI/`tabular_input.read_uploaded_table` | bytes + filename -> DataFrame; rejects other suffixes | Baseline tests only; migration parity not verified |
-| DATA-02 | Canonical demand validation | UI/CLI/`forecast_baseline.validate_demand` | requires `location_id,bucket_start,demand_units`; rejects missing, negative, duplicate, misaligned values | Baseline tests only; migration parity not verified |
-| DATA-03 | Raw timestamp format detection | UI/`demand_builder.detect_datetime_format` | samples 100 values; flags ambiguous slash dates | Baseline tests only; migration parity not verified |
-| DATA-04 | Separate date/time support | UI/`combine_date_and_time` | removes Excel midnight suffix before concatenating | Baseline tests only; migration parity not verified |
-| DATA-05 | Raw export to dense demand calendar | UI/`build_demand` | counts rows or sums quantity; returns demand, issues, invalid-row count | Baseline tests only; migration parity not verified |
-| DATA-06 | Outside-hours blocking during raw preparation | UI/`build_demand` | returns issues instead of a usable demand table when observed demand is outside calendar | Baseline tests only; migration parity not verified |
-| DATA-07 | Joined-detail standardized demand preparation | CLI/`prepare_standardized_demand.prepare` | CSV detail + mapping config -> canonical demand, open calendar, QA artifacts | Baseline tests only; migration parity not verified |
-| DATA-08 | Synthetic two-site demand generation | CLI/`generate_synthetic_demand.generate_demand` | start date/weeks/seed -> canonical 30-minute demand | Baseline tests only; migration parity not verified |
-| CAL-01 | Shared/override operating hours | UI/`planning_calendar.staffed_window` | weekday `HH:MM-HH:MM`, optional location override | Partial: React forms and API inspection exist; browser interaction and complete parity unverified |
-| CAL-02 | Weekday/date/range closures and special hours | UI/`is_closed_date` | special hours override closures | Partial: React shared calendar controls and API/direct workflow test; browser interaction unverified |
-| CAL-03 | Future open-bucket calendar | UI/CLI/`forecast_candidates.build_future_calendar` | observed locations + future days/start date -> open buckets | Baseline tests only; migration parity not verified |
-| FCST-01 | Seasonal weekday/time median baseline | UI/CLI/`seasonal_median_forecast` | same location/weekday/clock; location then global fallback | Baseline tests only; migration parity not verified |
-| FCST-02 | Seasonal EWMA candidate | UI/CLI/`seasonal_ewma_forecast` | recency-weighted same slot history | Baseline tests only; migration parity not verified |
-| FCST-03 | Holt-Winters candidate | UI/CLI/`holt_winters_forecast` | `test_holt_winters_preservation.py` checks additive weekly fit arguments and short/gapped fallback; `test_holt_winters_direct_and_api_workflows_match` compares direct/API forecast, P90 confidence, cost, shortage and selected model for Holt-Winters versus median | Partial: React advanced candidate control builds; browser execution and broader edge cases remain unverified |
-| FCST-04 | Point histogram gradient boosting candidate | UI/CLI/`hgb_forecast` | calendar/lags; scikit-learn dependency | Not verified |
-| FCST-05 | Direct q50/q80/q90 histogram gradient boosting | UI/CLI/`quantile_hgb_forecast` | recursive q50 lag feed; quantile monotonicity enforced | Not verified |
-| FCST-06 | Rolling-origin candidate evaluation | UI/CLI/`rolling_backtest_models` | shared chronological folds; MAE, WAPE, predictions | Baseline tests only; migration parity not verified |
-| FCST-07 | Lowest-score selection | UI/CLI/`select_best_model` | MAE/WAPE; deterministic model-name tie break | Baseline tests only; migration parity not verified |
-| FCST-08 | Planning confidence | UI/CLI/`apply_confidence` | P50/P80/P90; direct quantile else residual quantile uplift | Baseline tests only; migration parity not verified |
-| COV-01 | Static role requirement | UI/`compile_requirements` | fixed nonnegative headcount per role/bucket | Incomplete: React field added; no browser/parity test |
-| COV-02 | Ratio role requirement | UI/`compile_requirements` | ceiling(prediction / units-per-worker) | Incomplete: React field added; no browser/parity test |
-| COV-03 | Threshold role requirement | UI/`compile_requirements` | minimum when demand >= threshold | Incomplete: React field added; no browser/parity test |
-| COV-04 | Per-location rule replacement | UI/`compile_requirements` | override replaces shared rule list, not merges it | Partial: React editor, API validation and direct/API workflow fixture; browser interaction unverified |
-| COV-05 | Fixed coverage window | UI/`compile_fixed_coverage` | weekday/time window + eligible roles; one role can satisfy it | Partial: React editor and direct/API workflow fixture; browser interaction unverified |
-| OPT-01 | Candidate role shifts | internal/`candidate_shifts` | contiguous same-day eligible bucket segments, start increment, duration bounds | Not verified |
-| OPT-02 | Paid shift buffers | UI/internal/`ShiftConstraints` | pre/post buffers increase paid hours, not demand coverage | Not verified |
-| OPT-03 | Role/location headcount cap | internal/`optimize` | coverage constrained by configured maximum headcount | Not verified |
-| OPT-04 | Stage-one weighted shortage minimization | internal/`optimize` | MILP shortage variables; fixed coverage shortage weight 1 | Not verified |
-| OPT-05 | Stage-two labor-cost minimization | internal/`optimize` | fixes optimal shortage tolerance then minimizes paid-hours Ã— role cost | Not verified |
-| OPT-06 | Infeasible candidate reporting | internal/`optimize` | returns `NO_FEASIBLE_SHIFTS`, full shortages, empty shifts | Baseline tests only; migration parity not verified |
-| WF-01 | Full plan orchestration | UI/internal/`run_planning_workflow` | backtest -> select -> forecast -> confidence -> plan -> workbook | Baseline tests only; migration parity not verified |
-| WF-02 | Protection scenario comparison | UI/internal/`compare_planning_protection` | solves Typical/Cautious/Conservative separately | Partial: direct/API forecasts, objectives and workbook cell values compared for all three synthetic scenarios; React interaction unverified |
-| CFG-01 | Save/load/download local JSON configuration | UI/`app.py` | save excludes business upload/path; local `configs/saved` | Incomplete: React current-schema JSON import/export added; browser and execution round-trip untested |
-| CFG-02 | `role_definitions` compatibility translation | internal/`solver_config` | UI schema -> `roles` + `coverage_rules` | Partial: React editing and API execution tests exist; browser round trip remains unverified |
-| OUT-01 | Excel role-slot staffing workbook | UI/CLI/`schedule_workbook.write_schedule_workbook` | weekly tabs, daily/location grids, anonymous role labels | Not verified |
-| OUT-02 | Plan output files | CLI/`plan_staffing.build_plan` | requirements, shifts, coverage, fixed coverage CSVs; xlsx; summary JSON | Baseline tests only; migration parity not verified |
-| UI-01 | Home configuration and import | UI/`app.py` Home | three input modes, mapping, config controls | Not verified |
-| UI-02 | Forecast review | UI/`app.py` Forecast review | scorecard, forecasts, diagnostics/model explanations | Not verified |
-| UI-03 | Staffing-plan review | UI/`app.py` Staffing plan | scenario compare/select, daily grid, Excel download | Partial: role coverage grid, scenario selection and scenario-specific workbook routes exist; browser interaction remains unverified |
-| UI-04 | Methodology/tutorial pages | UI/`app.py` | explanatory manager-facing content | Not verified |
-| LEG-01 | Baseline analytics pipeline | CLI/`baseline_pipeline.main` | source discovery, historical coverage/financial analysis; separate path | Not verified |
+| ID | Behavior | Audited implementation | Current entry point | Verification evidence | Acceptance and limits |
+|---|---|---|---|---|---|
+| DATA-01 | Read CSV or first XLSX worksheet | UI/`tabular_input.read_uploaded_table` | Import data, canonical and raw | test_tabular_input and Chromium imports | Verified for CSV in Chromium and first-sheet XLSX in Python |
+| DATA-02 | Canonical demand validation | UI/CLI/`forecast_baseline.validate_demand` | Import data, activate | test_forecast_baseline and current configuration browser test | Verified including failed replacement |
+| DATA-03 | Raw timestamp format detection | UI/`demand_builder.detect_datetime_format` | Import data, date order | test_ambiguous_dates_require_confirmation and ambiguous-date browser test | Verified on slash dates |
+| DATA-04 | Separate date/time support | UI/`combine_date_and_time` | Import data, time column | test_uses_separate_time_when_excel_date_cells_include_midnight | Verified at builder level |
+| DATA-05 | Raw export to dense demand calendar | UI/`build_demand` | Import data, Build demand | test_raw_mapping_and_invalid_input and test_demand_builder | Verified for row count, sum and open zero buckets |
+| DATA-06 | Outside-hours blocking during raw preparation | UI/`build_demand` | Import data, issues | test_raw_mapping_and_invalid_input and test_rejects_observed_demand_outside_operating_hours | Verified at API and engine |
+| DATA-07 | Joined-detail standardized demand preparation | CLI/`prepare_standardized_demand.prepare` | prepare_standardized_demand.py | test_prepare_standardized_demand | Verified analyst workflow on synthetic joined data |
+| DATA-08 | Synthetic two-site demand generation | CLI/`generate_synthetic_demand.generate_demand` | generate_synthetic_demand.py | test_generate_synthetic_demand | Verified seeded two-site fixture |
+| CAL-01 | Shared/override operating hours | UI/`planning_calendar.staffed_window` | Business configuration, locations | location rules browser test and test_special_hours_override_regular_hours | Verified shared and overridden hours |
+| CAL-02 | Weekday/date/range closures and special hours | UI/`is_closed_date` | Business configuration, calendar | configuration round-trip browser tests and test_forecast_candidates | Verified recurring closures, exceptions and special-hour precedence on fixtures |
+| CAL-03 | Future open-bucket calendar | UI/CLI/`forecast_candidates.build_future_calendar` | Generate plan | test_future_calendar_skips_closed_weekdays_and_dates and configuration round-trip browser tests | Verified for sampled horizons |
+| FCST-01 | Seasonal weekday/time median baseline | UI/CLI/`seasonal_median_forecast` | Demand & risk, candidates | test_all_candidates_with_binding_capacity_and_paid_buffers and test_forecast_baseline | Verified direct versus API |
+| FCST-02 | Seasonal EWMA candidate | UI/CLI/`seasonal_ewma_forecast` | Demand & risk, candidates | test_all_candidates_with_binding_capacity_and_paid_buffers and test_ewma_uses_most_recent_seasonal_observation | Verified direct versus API |
+| FCST-03 | Holt-Winters candidate | UI/CLI/`holt_winters_forecast` | Demand & risk, Holt-Winters | test_holt_winters_preservation, test_holt_winters_direct_and_api_workflows_match and both configuration browser tests | Verified fit, fallback, selection, P90 and browser execution |
+| FCST-04 | Point histogram gradient boosting candidate | UI/CLI/`hgb_forecast` | Demand & risk, candidates | test_all_candidates_with_binding_capacity_and_paid_buffers | Verified direct versus API |
+| FCST-05 | Direct q50/q80/q90 histogram gradient boosting | UI/CLI/`quantile_hgb_forecast` | Demand & risk, candidates | test_all_candidates_with_binding_capacity_and_paid_buffers and test_quantile_hgb_returns_ordered_direct_quantiles | Verified ordered quantiles and direct P90 |
+| FCST-06 | Rolling-origin candidate evaluation | UI/CLI/`rolling_backtest_models` | Demand & risk, advanced settings | test_models_share_fold_windows_and_metrics and test_backtest_reports_completed_model_periods | Verified common folds and progress |
+| FCST-07 | Lowest-score selection | UI/CLI/`select_best_model` | Generate plan | test_selects_lowest_requested_metric_with_stable_tie_break and test_holt_winters_direct_and_api_workflows_match | Verified selection and tie handling |
+| FCST-08 | Planning confidence | UI/CLI/`apply_confidence` | Demand & risk, protection | test_forecast_confidence and test_all_candidates_with_binding_capacity_and_paid_buffers | Verified direct quantiles and residual fallback |
+| COV-01 | Static role requirement | UI/`compile_requirements` | Business configuration, roles | test_coverage_rules and configuration round-trip browser tests | Verified static requirement and labor cost |
+| COV-02 | Ratio role requirement | UI/`compile_requirements` | Business configuration, rules | test_compiles_static_ratio_and_threshold_rules and test_legacy_calendar_configuration_roundtrip_reaches_workflow | Verified ratio transform and plan execution |
+| COV-03 | Threshold role requirement | UI/`compile_requirements` | Business configuration, rules | test_compiles_static_ratio_and_threshold_rules and test_all_candidates_with_binding_capacity_and_paid_buffers | Verified threshold transform and cap |
+| COV-04 | Per-location rule replacement | UI/`compile_requirements` | Business configuration, location rules | test_location_override_replaces_shared_coverage_rules and location rules browser test | Verified replacement and export |
+| COV-05 | Fixed coverage window | UI/`compile_fixed_coverage` | Business configuration, fixed windows | test_existing_role_can_cover_fixed_window_without_double_counting and location rules browser test | Verified eligibility, weekday serialization and shared coverage |
+| OPT-01 | Candidate role shifts | internal/`candidate_shifts` | Generate plan, shift constraints | test_staffing_optimizer and test_all_candidates_with_binding_capacity_and_paid_buffers | Verified duration and coverage intervals on fixtures |
+| OPT-02 | Paid shift buffers | UI/internal/`ShiftConstraints` | Business configuration, paid buffers | test_paid_shift_buffers_add_cost_without_expanding_coverage and all-candidate API test | Verified 15-minute buffers and paid cost |
+| OPT-03 | Role/location headcount cap | internal/`optimize` | Business configuration, maximum staff | test_all_candidates_with_binding_capacity_and_paid_buffers | Verified binding cap on manager role |
+| OPT-04 | Stage-one weighted shortage minimization | internal/`optimize` | Generate plan, optimize | test_all_candidates_with_binding_capacity_and_paid_buffers and test_solver_termination_has_no_publishable_results | Verified unavoidable shortage and stage-one failure |
+| OPT-05 | Stage-two labor-cost minimization | internal/`optimize` | Generate plan, optimize | test_fixed_window_accepts_equivalent_optima_and_selects_lowest_cost and all-candidate API test | Verified cheaper eligible role selection, equal-cost alternatives and both solver failure paths |
+| OPT-06 | Infeasible candidate reporting | internal/`optimize` | Generate plan, optimize | test_returns_shortage_when_no_shift_can_meet_minimum_length | Verified empty-shift outcome in optimizer |
+| WF-01 | Full plan orchestration | UI/internal/`run_planning_workflow` | Generate plan to Results | both configuration round-trip browser tests | Verified completed job, role schedule and Excel download |
+| WF-02 | Protection scenario comparison | UI/internal/`compare_planning_protection` | Results, compare protection | test_upload_plan_and_workbook and both configuration browser tests | Verified three separate plans and downloads |
+| CFG-01 | Save/load/download local JSON configuration | UI/`app.py` | Business configuration, JSON | both configuration round-trip browser tests and frontend config-model tests | Verified portable local JSON. Streamlit retains its named server-file library |
+| CFG-02 | `role_definitions` compatibility translation | internal/`solver_config` | Business configuration, legacy import | legacy configuration browser test and test_legacy_calendar_configuration_roundtrip_reaches_workflow | Verified precedence, shadow arrays, advanced fields and edited costs |
+| OUT-01 | Excel role-slot staffing workbook | UI/CLI/`schedule_workbook.write_schedule_workbook` | Results, download | test_upload_plan_and_workbook and configuration browser tests | Verified sheets, fixture cell values, frozen panes, title fill, time format and browser download |
+| OUT-02 | Plan output files | CLI/`plan_staffing.build_plan` | plan_staffing.py | test_writes_role_level_plan_outputs | Verified retained analyst outputs |
+| UI-01 | Home configuration and import | UI/`app.py` Home | Dashboard, Import data | portable mapping and configuration browser tests | Verified uploads and activation. Bundled Coffee Shop launcher remains in Streamlit |
+| UI-02 | Forecast review | UI/`app.py` Forecast review | Results, forecast diagnostics | all-candidate API test and test_quantile_hgb_backtest_reports_pinball_and_calibration | Partial React parity. Full held-out comparison chart and disagreement ranking remain in Streamlit |
+| UI-03 | Staffing-plan review | UI/`app.py` Staffing plan | Results, staffing schedule | schedule-model.test.mjs and configuration browser tests | Verified coverage filters, shortages, cost and selected workbook |
+| UI-04 | Methodology/tutorial pages | UI/`app.py` | Planning guide | location rules browser test and audited docs/methodology.md | Verified tutorial access and downloadable technical reference |
+| LEG-01 | Baseline analytics pipeline | CLI/`baseline_pipeline.main` | baseline_pipeline.py | test_synthetic_labor_and_financial_exports | Verified retained CLI with synthetic labor and revenue |
 

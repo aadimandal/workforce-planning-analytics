@@ -7,6 +7,7 @@ import csv
 import io
 import logging
 import tempfile
+from datetime import date
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -245,6 +246,37 @@ class ConfigImport(BaseModel):
     config: dict
 
 
+def check_calendar(settings):
+    def date_key(value):
+        day = date.fromisoformat(value)
+        if day.isoformat() != value:
+            raise ValueError(f"Use YYYY-MM-DD for calendar date {value}.")
+
+    def window(value):
+        start, end = (pd.Timedelta(part + ":00") for part in value.split("-"))
+        if not pd.Timedelta(0) <= start < end <= pd.Timedelta(days=1):
+            raise ValueError(f"Invalid operating window {value}.")
+
+    if "operating_hours" in settings:
+        hours = settings["operating_hours"]
+        for weekday in range(7):
+            window(hours[str(weekday)])
+    for key in ("closed_weekdays", "closed_dates", "closed_date_ranges"):
+        if key in settings and not isinstance(settings[key], list):
+            raise ValueError(f"{key} must be a list.")
+    for weekday in settings.get("closed_weekdays", []):
+        if str(weekday) not in {"0", "1", "2", "3", "4", "5", "6"}:
+            raise ValueError(f"Invalid closed weekday {weekday}.")
+    for day in settings.get("closed_dates", []):
+        date_key(day)
+    for period in settings.get("closed_date_ranges", []):
+        if date.fromisoformat(period["start"]) > date.fromisoformat(period["end"]):
+            raise ValueError("The last closed date precedes the first closed date.")
+    for day, hours in settings.get("special_operating_hours", {}).items():
+        date_key(day)
+        window(hours)
+
+
 @app.post("/api/config/inspect")
 def inspect_config(payload: ConfigImport):
     """Validate engine-facing settings without replacing or normalizing the source document."""
@@ -252,23 +284,27 @@ def inspect_config(payload: ConfigImport):
     try:
         effective = solver_config(source)
         bucket = int(effective["bucket_minutes"])
-        def check_hours(hours):
-            if not isinstance(hours, dict) or any(str(day) not in hours for day in range(7)):
-                raise ValueError("Operating hours must include all seven weekdays.")
-            for day in range(7):
-                start, end = hours[str(day)].split("-")
-                if not pd.Timedelta(0) <= pd.Timedelta(start + ":00") < pd.Timedelta(end + ":00") <= pd.Timedelta(days=1):
-                    raise ValueError(f"Invalid operating hours for weekday {day}.")
-
-        check_hours(effective["operating_hours"])
+        if not isinstance(effective.get("operating_hours"), dict):
+            raise ValueError("Provide operating hours for all seven weekdays.")
+        check_calendar(effective)
+        settings = effective.get("backtest_settings", {})
+        if not isinstance(settings, dict):
+            raise ValueError("Forecast settings must be an object.")
+        for key in ("folds", "training_days", "forecast_days", "evaluation_horizon_days"):
+            if key in settings and (type(settings[key]) is not int or settings[key] < 1):
+                raise ValueError(f"{key} must be a positive whole number.")
+        models = settings.get("models", list(MODELS))
+        if not isinstance(models, list) or not models or any(model not in MODELS for model in models):
+            raise ValueError("Select at least one supported forecasting method.")
+        if settings.get("metric", "wape") not in ("wape", "mae") or settings.get("confidence_label", "Typical") not in ("Typical", "Cautious", "Conservative"):
+            raise ValueError("Unknown forecast metric or planning protection level.")
         overrides = effective.get("location_overrides", {})
         if not isinstance(overrides, dict):
             raise ValueError("Location overrides must be an object.")
         for location, override in overrides.items():
             if not isinstance(override, dict):
                 raise ValueError(f"Location '{location}' settings must be an object.")
-            if "operating_hours" in override:
-                check_hours(override["operating_hours"])
+            check_calendar(override)
             if "coverage_rules" in override and (not isinstance(override["coverage_rules"], list) or not override["coverage_rules"]):
                 raise ValueError(f"Location '{location}' needs at least one coverage rule.")
         shift = effective.get("shift_constraints", {})

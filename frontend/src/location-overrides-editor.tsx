@@ -1,8 +1,10 @@
 import React, {useState} from 'react';
+import {DateExceptionsEditor, type CalendarConfig} from './calendar-editor';
 
 type Rule = {role_id:string; type:string; minimum_headcount?:number; demand_units_per_worker?:number; threshold?:number; [key:string]:unknown};
-type Override = {operating_hours?:Record<string,string>; closed_weekdays?:number[]; coverage_rules?:Rule[]; [key:string]:unknown};
-type LocationConfig = {operating_hours:Record<string,string>; closed_weekdays?:number[]; roles:Array<{role_id:string}>;
+type LocalExceptions = Pick<CalendarConfig, 'closed_dates' | 'closed_date_ranges' | 'special_operating_hours'>;
+type Override = LocalExceptions & {operating_hours?:Record<string,string>; closed_weekdays?:number[]; coverage_rules?:Rule[]; [key:string]:unknown};
+type LocationConfig = LocalExceptions & {operating_hours:Record<string,string>; closed_weekdays?:number[]; roles:Array<{role_id:string}>;
   coverage_rules:Rule[]; location_overrides?:Record<string,Override>};
 const days = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 
@@ -27,6 +29,9 @@ export function LocationOverridesEditor<T extends LocationConfig>({config,locati
         else removeField(location,'closed_weekdays');
       }}/> Use different recurring closures</label>
       {override.closed_weekdays && days.map((day,index)=><label key={day}><input type="checkbox" checked={override.closed_weekdays?.includes(index)} onChange={event=>{const selected=override.closed_weekdays??[];setOverride(location,{...override,closed_weekdays:event.target.checked?[...selected,index]:selected.filter(value=>value!==index)})}}/>Closed every {day}</label>)}
+      <details><summary>Location calendar exceptions</summary>
+        <DateExceptionsEditor config={override} shared={config} onChange={next=>setOverride(location,next)}/>
+      </details>
       <label><input type="checkbox" checked={override.coverage_rules !== undefined} onChange={event=>{
         if (event.target.checked) setOverride(location,{...override,coverage_rules:config.coverage_rules.map(rule=>({...rule}))});
         else removeField(location,'coverage_rules');
