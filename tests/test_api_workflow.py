@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from backend.main import app
 from test_planning_engine_workflow import config, sample_demand
+from planning_engine.workflow import run_planning_workflow
 
 
 class ApiWorkflowTest(unittest.TestCase):
@@ -152,6 +153,53 @@ class ApiWorkflowTest(unittest.TestCase):
                    'config': config(), 'timestamp_column': 'when'}
         self.assertEqual(client.post('/api/datasets/map', json=request).status_code, 409)
         self.assertEqual(client.post('/api/datasets/date-preview', json=request).status_code, 404)
+
+    def test_holt_winters_direct_and_api_workflows_match(self):
+        client = TestClient(app)
+        demand = sample_demand(28)
+        settings = {'models': ['holt_winters'], 'metric': 'wape', 'folds': 1, 'training_days': 14,
+                    'evaluation_horizon_days': 7, 'forecast_days': 2, 'confidence_label': 'Conservative'}
+        expected_selection, expected = run_planning_workflow(demand, config(), settings, lambda *_: None)
+        workspace = client.post('/api/workspaces').json()['id']
+        upload = client.post('/api/datasets', params={'workspace_id': workspace},
+                             files={'file': ('history.csv', demand.to_csv(index=False).encode(), 'text/csv')}).json()
+        revision = client.post(f'/api/workspaces/{workspace}/activate', json={'dataset_id': upload['id'], 'config': config()}).json()['revision']
+        request = {'dataset_id': upload['id'], 'workspace_id': workspace, 'revision': revision, 'config': config(), 'settings': settings}
+        identifier = client.post('/api/jobs', json=request).json()['id']
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            job = client.get(f'/api/jobs/{identifier}').json()
+            if job['status'] in ('completed', 'failed'):
+                break
+            time.sleep(.05)
+        self.assertEqual(job['status'], 'completed', job)
+        result = client.get(f'/api/jobs/{identifier}/results').json()
+        self.assertEqual(result['model'], expected_selection['model_name'])
+        self.assertEqual(result['model'], 'holt_winters')
+        self.assertEqual(len(result['forecast']), len(expected['forecast']))
+        for actual, original in zip(result['forecast'], expected['forecast'].to_dict('records')):
+            self.assertAlmostEqual(actual['prediction'], original['prediction'], places=6)
+            self.assertAlmostEqual(actual['point_prediction'], original['point_prediction'], places=6)
+            self.assertEqual(actual['confidence_quantile'], 0.9)
+            self.assertEqual(actual['confidence_source'], original['confidence_source'])
+        self.assertAlmostEqual(result['estimated_labor_cost'], expected['plan']['estimated_labor_cost'], places=6)
+        self.assertAlmostEqual(result['weighted_shortage'], expected['plan']['weighted_shortage'], places=6)
+        automatic = {**settings, 'models': ['seasonal_median', 'holt_winters']}
+        expected_auto, _ = run_planning_workflow(demand, config(), automatic, lambda *_: None)
+        request['settings'] = automatic
+        auto_id = client.post('/api/jobs', json=request).json()['id']
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            auto_job = client.get(f'/api/jobs/{auto_id}').json()
+            if auto_job['status'] in ('completed', 'failed'):
+                break
+            time.sleep(.05)
+        self.assertEqual(auto_job['status'], 'completed', auto_job)
+        auto_result = client.get(f'/api/jobs/{auto_id}/results').json()
+        self.assertEqual(auto_result['model'], expected_auto['model_name'])
+        self.assertEqual({row['model_name'] for row in auto_result['scorecard']}, {'holt_winters', 'seasonal_median'})
+        request['settings'] = {**settings, 'models': []}
+        self.assertEqual(client.post('/api/jobs', json=request).status_code, 422)
 
     def test_configuration_inspection_preserves_legacy_and_unknown_fields(self):
         client = TestClient(app)

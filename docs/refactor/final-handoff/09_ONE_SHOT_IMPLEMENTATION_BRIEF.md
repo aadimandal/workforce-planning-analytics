@@ -1,0 +1,7 @@
+# Implementation brief
+
+Work in `workforce-planning-refactor`, branch `feat/react-fastapi-xp-refactor`, on top of the current working tree. Preserve the user's existing modified `requirements.txt` and untracked import-audit documents. Do not recreate the branch, re-audit the repository, modify/merge main, or push without authorization. The Coffee Shop workbook is local/ignored and cannot be distributed without rights.
+
+Use `01_CURRENT_STATE.md` for test baseline, `02_FEATURE_COMPLETION_MATRIX.md` for all 41 feature dispositions, `03_CONFIGURATION_GAP_MATRIX.md` for supported configuration, `04_WORKFLOW_GAPS.md` and `06_INTEGRATION_RISKS.md` for specific defects, and `07_EXECUTION_BACKLOG.md` for dependency-ordered tasks. Complete T01–T10, verifying each milestone with synthetic fixtures; track any unresolved capability honestly.
+
+Keep the audited Python forecast, coverage, optimizer, cost and workbook implementations authoritative. Preserve Conservative P90/direct quantiles and the exact two-stage shortage-then-cost objective. Preserve legacy `role_definitions` precedence and role-level—not named-employee—semantics. Use API adapters, not rewritten calculations. Implement the missing configuration, import, schedule and scenario workflows; then execute real-browser and computational parity tests. Do not claim completion from source presence or a successful build. Update the feature tracker, implementation report and startup instructions with exact test outcomes and limitations.

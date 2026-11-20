@@ -22,6 +22,7 @@ from pydantic import BaseModel
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from forecast_baseline import validate_demand
+from forecast_candidates import MODELS
 from demand_builder import build_demand, combine_date_and_time, detect_datetime_format, parse_datetime, FORMAT_OPTIONS
 from planning_engine.workflow import run_planning_workflow, compare_planning_protection, solver_config
 from coverage_rules import load_role_config, compile_requirements, compile_fixed_coverage
@@ -430,6 +431,10 @@ def run_job(identifier: str, demand: pd.DataFrame, request: PlanRequest):
         with lock:
             jobs[identifier].update(status="completed", stage="Complete", selection=selection, result=result,
                                     demand=demand, config=request.config)
+    except (ValueError, ImportError) as error:
+        logger.info("Planning job validation failed: %s", error)
+        with lock:
+            jobs[identifier].update(status="failed", stage="Failed", error=str(error))
     except Exception:
         logger.exception("Planning job failed")
         with lock:
@@ -438,6 +443,19 @@ def run_job(identifier: str, demand: pd.DataFrame, request: PlanRequest):
 
 @app.post("/api/jobs", response_model=JobStatus, status_code=202)
 def start_job(request: PlanRequest):
+    settings = request.settings
+    if settings.get("metric") not in {"mae", "wape"}:
+        raise HTTPException(422, "Choose MAE or WAPE for forecast evaluation.")
+    selected = settings.get("models")
+    if not isinstance(selected, list) or not selected or any(not isinstance(name, str) or name not in MODELS for name in selected):
+        raise HTTPException(422, "Choose at least one supported forecasting method.")
+    try:
+        if any(int(settings[key]) <= 0 for key in ("folds", "training_days", "evaluation_horizon_days", "forecast_days")):
+            raise ValueError()
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(422, "Forecast horizons, folds and training days must be positive whole numbers.")
+    if settings.get("confidence_label") not in {"Typical", "Cautious", "Conservative"}:
+        raise HTTPException(422, "Choose a supported planning protection level.")
     with lock:
         demand = datasets.get(request.dataset_id)
         if demand is None:

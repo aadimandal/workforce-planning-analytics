@@ -1,0 +1,22 @@
+# Dependency-ordered execution backlog
+
+Risk is the likelihood of changing computational behavior; tests must use synthetic fixtures and preserve `src` math.
+
+| ID / size / risk | Files and reuse | Required behavior / dependencies | Acceptance criteria and tests |
+|---|---|---|---|
+| T01 M / low | `backend/main.py`, `frontend/src/main.tsx`; existing workspace revisions | Serialize candidate edits/invalidation and tag active data/jobs/config; dependency none | Concurrent replacement, stale candidate/config and in-flight job snapshot tests pass; stale result visibly labeled. |
+| T02 M / low | same files; `demand_builder` and report endpoints | Finish mapping import/export and restart-safe JSON, error recovery/date preview; after T01 | Browser round trip, incompatible columns and stale profile edits tested; no transform changes. |
+| T03 L / medium | `backend/main.py`, React config editor; `solver_config`, `ShiftConstraints` | Lossless current/legacy import/export, full validation, preserve unknown keys; after T01 | Current/legacy/advanced round-trip then original Python workflow yields equivalent output; invalid imports never apply. |
+| T04 L / medium | React config forms; `app.py` configuration reference | Add closures, special hours, roles/rules add/remove, fixed windows, location overrides, bucket and advanced backtest controls; after T03 | Every supported setting editable with validation; unsupported break/overtime not implied; component and engine transmission tests. |
+| T05 M / low | `frontend/src/main.tsx`; existing coverage/shifts results | Date/role filters, role capacity grid, shortages, cost and precise table; after T01 | Synthetic result values match engine by bucket; keyboard and component tests. |
+| T06 L / low | `backend/main.py`, `workflow.write_plan_workbook`, React results | Expose individual scenario data and workbook tied to comparison job; after T05 | Three scenarios match original workflow; chosen schedule and download share ID; equivalent optimal shifts allowed. |
+| T07 L / low | `tests/`, existing engine/API | Add forecast, confidence P90, coverage, two-stage MILP and workbook parity; after T03/T06 | Compare direct/API objectives, values, constraints, worksheets/styles using numerical tolerances; test solver failure. |
+| T08 L / low | frontend test configuration, synthetic fixtures | Run real browser against running API/UI; after T02–T07 | First import, failed replacement, mapping/config round trips, plan, scenario and download pass; capture console/network errors. |
+| T09 M / low | `docs/refactor/FEATURE_PARITY_TRACKER.md`, README/report | Record evidence per 41 IDs and final verified status; after T07/T08 | Every ID has actual test/entry point or explicit limitation; startup and restricted workbook documented. |
+| T10 M / low | React/CSS, existing XP styles | UX/accessibility polish after workflows proven | Keyboard, focus, contrast and desktop/narrow screenshots reviewed; no unsupported metrics. |
+
+No fixed duration is inferred; remaining total is XL due to full configuration, parity and real-browser verification.
+
+## Progress checkpoint
+
+T01 in progress: uploads now carry a source generation so a newer replacement supersedes an older raw file, and planning results expose dataset ID, revision and configuration snapshot. The React dashboard/results mark changed inputs as earlier results. `test_newer_upload_supersedes_old_raw_source` and the API job test cover these individual behaviors; eight focused API tests pass. Concurrent in-flight upload/edit races and a real-browser stale-result check remain required, so T01 is not complete. The other tasks remain open. Holt-Winters is audited as FCST-03: the existing model uses weekly additive seasonality, no trend, optimized fit and seasonal-median fallback; expose selection through the existing candidate list without changing its implementation.

@@ -17,7 +17,7 @@ Baseline test status below describes the audited path, not React/API parity. All
 | CAL-03 | Future open-bucket calendar | UI/CLI/`forecast_candidates.build_future_calendar` | observed locations + future days/start date -> open buckets | Baseline tests only; migration parity not verified |
 | FCST-01 | Seasonal weekday/time median baseline | UI/CLI/`seasonal_median_forecast` | same location/weekday/clock; location then global fallback | Baseline tests only; migration parity not verified |
 | FCST-02 | Seasonal EWMA candidate | UI/CLI/`seasonal_ewma_forecast` | recency-weighted same slot history | Baseline tests only; migration parity not verified |
-| FCST-03 | Holt-Winters candidate | UI/CLI/`holt_winters_forecast` | optional statsmodels path; fallback behavior in source | Not verified |
+| FCST-03 | Holt-Winters candidate | UI/CLI/`holt_winters_forecast` | `test_holt_winters_preservation.py` checks additive weekly fit arguments and short/gapped fallback; `test_holt_winters_direct_and_api_workflows_match` compares direct/API forecast, P90 confidence, cost, shortage and selected model for Holt-Winters versus median | Partial: React advanced candidate control builds; browser execution and broader edge cases remain unverified |
 | FCST-04 | Point histogram gradient boosting candidate | UI/CLI/`hgb_forecast` | calendar/lags; scikit-learn dependency | Not verified |
 | FCST-05 | Direct q50/q80/q90 histogram gradient boosting | UI/CLI/`quantile_hgb_forecast` | recursive q50 lag feed; quantile monotonicity enforced | Not verified |
 | FCST-06 | Rolling-origin candidate evaluation | UI/CLI/`rolling_backtest_models` | shared chronological folds; MAE, WAPE, predictions | Baseline tests only; migration parity not verified |

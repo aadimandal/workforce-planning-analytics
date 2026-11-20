@@ -32,6 +32,10 @@ The React role editor now exposes role caps and static/ratio/threshold rule fiel
 
 The full Python suite passed 42 tests and the TypeScript check / production build passed after this checkpoint. No browser tests or end-to-end parity tests were run. The milestone is incomplete.
 
+## Holt-Winters integration in progress
+
+The audited `holt_winters_forecast` remains unchanged. It fits `statsmodels` additive weekly seasonality with no trend and optimized parameters for each location/clock with at least 14 consecutive daily observations, and falls back to the seasonal median for short, gapped or failed fits. React advanced settings now expose the existing candidate list, including Holt-Winters, and existing backtest controls. `test_holt_winters_preservation.py` verifies fit arguments and short/gapped fallback; `test_holt_winters_direct_and_api_workflows_match` compares direct/API forecasts, confidence, P90, cost and shortage for one synthetic case, and compares automatic selection against a two-candidate direct run. The full suite passed 47 tests and the frontend build passed. Browser execution and the wider refactor remain incomplete.
+
 ## Configuration import checkpoint
 
 `POST /api/config/inspect` validates a subset of calendar, shift and coverage settings against existing engine helpers and returns the original configuration with an effective-role preview. React provides JSON selection, explicit application for current-schema configurations, and JSON export. Unknown top-level fields are retained through the current-schema form. Legacy `role_definitions` are inspected and displayed as a warning but cannot yet be applied in React, to avoid edits being silently overridden by legacy precedence. This is not full validation: for example, all location override and backtest combinations are not exhaustively checked. Configuration round-trip execution and browser tests remain outstanding, as do several calendar, fixed-window and advanced controls.

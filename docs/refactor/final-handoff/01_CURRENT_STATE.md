@@ -1,0 +1,9 @@
+# Current state
+
+Inspected HEAD `01229d6` on `feat/react-fastapi-xp-refactor`. `requirements.txt` was already modified (Git reports line-ending-only change); `docs/refactor/data-import-ux-audit/` was already untracked. Preserve both. This handoff adds documentation only. The audited baseline is `238f541`, descendant of GitHub main `67c85bd`; see `docs/RECONCILIATION.md` for P95/P90 and legacy input differences.
+
+The local React/Vite client (`frontend/src/main.tsx`) calls FastAPI (`backend/main.py`), which stores workspaces/datasets/jobs in memory and calls existing `src/planning_engine/workflow.py`. CSV/XLSX import, mapping, candidate activation, running a plan, viewing tables, comparing scenario summaries, and downloading a workbook have source support. `tests/test_api_workflow.py` exercises a canonical API run and workbook signature, mapping validation, report paging, configuration inspection and stale profile updates; it does not verify the full UI or numerical parity. Streamlit `app.py` and CLI scripts remain available.
+
+Verification on this working tree: `python -m unittest discover -s tests -v` with normal temporary-file access: 43 tests passed, 0 failures/errors, 7.158 s. `npm run build` in `frontend`: `tsc --noEmit` and Vite build passed. `npm ls @playwright/test playwright --depth=0` returned empty; no browser test was run or installed. Coffee Shop workbook exists locally but is ignored; its presence test will fail on a fresh checkout without it. Current report contains historical, superseded statements—consult this document and source for current status.
+
+Matrix classification: 0 fully migration-verified, 22 partially exposed, 1 missing React capability, 18 implementation-present but migration-unverified. Categories are mutually exclusive and conservative; passing baseline tests do not prove migrated UI parity. See `02_FEATURE_COMPLETION_MATRIX.md`.
