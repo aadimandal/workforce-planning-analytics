@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 from coverage_rules import compile_fixed_coverage, compile_requirements, load_role_config
-from forecast_candidates import rolling_backtest_models, score_forecast, select_best_model
+from forecast_candidates import default_models, rolling_backtest_models, score_forecast, select_best_model
 from forecast_confidence import CONFIDENCE_LEVELS, apply_confidence
 from planning_scenarios import scenario_summary
 from schedule_workbook import write_schedule_workbook
@@ -88,17 +88,22 @@ def run_planning_workflow(demand: pd.DataFrame, config: dict, settings: dict,
     def show_backtest_progress(completed, total, model_name, fold, fold_total):
         progress(5 + int(60 * completed / total), f"Evaluating {model_name} — period {fold} of {fold_total}")
 
+    saved = config.get("backtest_settings", {})
+    models = settings.get("models", saved.get("models", default_models()))
+    parameters = settings.get("model_parameters", saved.get("model_parameters", {}))
     predictions, scorecard = rolling_backtest_models(
-        demand, settings["models"], int(settings["evaluation_horizon_days"]),
-        int(settings["folds"]), int(settings["training_days"]), show_backtest_progress,
+        demand, models, int(settings["evaluation_horizon_days"]),
+        int(settings["folds"]), int(settings["training_days"]), show_backtest_progress, model_parameters=parameters,
     )
     progress(67, "Selecting the best model")
     selection = {"model_name": select_best_model(scorecard, settings["metric"]), "metric": settings["metric"],
                  "scorecard": scorecard, "predictions": predictions,
+                 "model_parameters": parameters,
                  "horizon_days": int(settings["forecast_days"]),
                  "confidence_label": settings["confidence_label"]}
     progress(72, "Creating the selected forecast")
-    forecast = score_forecast(demand, config, selection["model_name"], selection["horizon_days"])
+    forecast = score_forecast(demand, config, selection["model_name"], selection["horizon_days"],
+                              model_parameters=selection.get("model_parameters"))
     progress(78, "Applying the planning confidence")
     forecast = apply_confidence(forecast, predictions, selection["model_name"], selection["confidence_label"])
 
@@ -113,7 +118,8 @@ def compare_planning_protection(demand: pd.DataFrame, config: dict, selection: d
                                 progress: ProgressCallback) -> tuple[pd.DataFrame, dict]:
     """Solve the selected model at q50, q80, and q90 without duplicate exports."""
     progress(3, "Creating forecast scenarios")
-    base_forecast = score_forecast(demand, config, selection["model_name"], selection["horizon_days"])
+    base_forecast = score_forecast(demand, config, selection["model_name"], selection["horizon_days"],
+                              model_parameters=selection.get("model_parameters"))
     scenarios, summaries = {}, []
     labels = list(CONFIDENCE_LEVELS)
     for index, label in enumerate(labels):

@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 from forecast_baseline import add_time_features, load_bucket_minutes, read_demand, seasonal_median_forecast
+from forecast_registry import Candidate, NumberParameter, adapt
 from planning_calendar import is_closed_date, staffed_window
 
 
@@ -76,6 +77,10 @@ def holt_winters_forecast(training: pd.DataFrame, future_calendar: pd.DataFrame)
     hours never become artificial observations. Sparse series fall back to the
     required seasonal-median benchmark.
     """
+    return _weekly_smoother(training, future_calendar, trend=None, seasonal="add")
+
+
+def _weekly_smoother(training, future_calendar, **fit_options):
     try:
         from statsmodels.tsa.holtwinters import ExponentialSmoothing
     except ImportError as error:  # pragma: no cover - exercised only without optional package
@@ -87,12 +92,15 @@ def holt_winters_forecast(training: pd.DataFrame, future_calendar: pd.DataFrame)
     train["date"] = train["bucket_start"].dt.normalize()
     future["date"] = future["bucket_start"].dt.normalize()
     values: dict[tuple[str, str], pd.Series] = {}
+    unconverged = 0
     for key, group in train.groupby(["location_id", "clock"]):
         series = group.set_index("date")["demand_units"].sort_index()
         # Daily seasonality needs at least two complete seven-day cycles.
         if len(series) >= 14 and series.index.to_series().diff().dropna().eq(pd.Timedelta(days=1)).all():
             try:
-                fitted = ExponentialSmoothing(series, trend=None, seasonal="add", seasonal_periods=7).fit(optimized=True)
+                fitted = ExponentialSmoothing(series, seasonal_periods=7, **fit_options).fit(optimized=True)
+                if not fitted.mle_retvals.get("success", True):
+                    unconverged += 1
                 horizon = int((future[future["location_id"].eq(key[0])]["date"].max() - series.index.max()).days)
                 if horizon > 0:
                     index = pd.date_range(series.index.max() + pd.Timedelta(days=1), periods=horizon, freq="D")
@@ -101,14 +109,19 @@ def holt_winters_forecast(training: pd.DataFrame, future_calendar: pd.DataFrame)
                 pass
 
     predictions = []
+    fallback_buckets = 0
     for row in future.itertuples(index=False):
         forecast = values.get((row.location_id, row.clock))
         value = forecast.get(row.date, np.nan) if forecast is not None else np.nan
-        if pd.isna(value):
+        if not np.isfinite(value):
+            fallback_buckets += 1
             value = fallback.loc[(row.location_id, row.bucket_start), "prediction"]
         predictions.append(value)
     future["prediction"] = predictions
-    return _nonnegative(future)
+    result = _nonnegative(future)
+    result.attrs["diagnostics"] = {"fitted_buckets": len(result) - fallback_buckets,
+                                    "fallback_buckets": fallback_buckets, "unconverged_fits": unconverged}
+    return result
 
 
 def _hgb_features(calendar: pd.DataFrame, history: pd.DataFrame) -> pd.DataFrame:
@@ -195,20 +208,100 @@ def quantile_hgb_point_forecast(training: pd.DataFrame, future_calendar: pd.Data
     return _nonnegative(quantile_hgb_forecast(training, future_calendar))
 
 
-MODELS: dict[str, ForecastFunction] = {
-    "seasonal_median": seasonal_median_forecast,
-    "seasonal_ewma": seasonal_ewma_forecast,
-    "holt_winters": holt_winters_forecast,
-    "hist_gradient_boosting": hgb_forecast,
-    QUANTILE_HGB_MODEL: quantile_hgb_point_forecast,
+def fit_tuned_ewma(training, options):
+    # Reserve the latest seven observed dates within this training partition.
+    dates = sorted(training["bucket_start"].dt.normalize().unique())
+    alpha = 0.35
+    if len(dates) >= 14:
+        inner = training[training["bucket_start"] < dates[-7]]
+        validation = training[training["bucket_start"] >= dates[-7]]
+        actual = validation.set_index(["location_id", "bucket_start"])["demand_units"]
+        def loss(weight):
+            forecast = seasonal_ewma_forecast(inner, _future_calendar(validation), weight)
+            predicted = forecast.set_index(["location_id", "bucket_start"])["prediction"]
+            return (actual - predicted).abs().mean()
+        alpha = min((0.35, 0.15, 0.60), key=loss)
+
+    def predict(calendar):
+        result = seasonal_ewma_forecast(training, calendar, alpha)
+        result.attrs["diagnostics"] = {"alpha": alpha, "tuning_dates": 7 if len(dates) >= 14 else 0}
+        return result
+    return predict
+
+
+def slot_damped_forecast(training, future_calendar):
+    from statsmodels.tsa.holtwinters import Holt
+    keys = ["location_id", "weekday", "clock"]
+    history = add_time_features(training).sort_values("bucket_start")
+    future = add_time_features(future_calendar)
+    result = seasonal_median_forecast(training, future_calendar).set_index(["location_id", "bucket_start"])
+    future_groups = future.groupby(keys).indices
+    fitted = 0
+    unconverged = 0
+    week = pd.Timedelta(weeks=1)
+    for key, group in history.groupby(keys):
+        if key not in future_groups:
+            continue
+        # A missing week breaks the equally spaced sequence; keep its latest run.
+        breaks = group.bucket_start.diff().ne(week).cumsum()
+        recent = group[breaks == breaks.iloc[-1]]
+        if len(recent) < 4:
+            continue
+        targets = future.iloc[future_groups[key]]["bucket_start"]
+        steps = (targets - recent.bucket_start.iloc[-1]) // week
+        try:
+            model = Holt(recent.demand_units.to_numpy(dtype=float), damped_trend=True, initialization_method="estimated").fit()
+            if not model.mle_retvals.get("success", True):
+                unconverged += 1
+            values = np.asarray(model.forecast(int(steps.max())))[steps.to_numpy() - 1]
+        except (ValueError, np.linalg.LinAlgError):
+            continue
+        for timestamp, value in zip(targets, values):
+            if np.isfinite(value):
+                result.loc[(key[0], timestamp), "prediction"] = max(0, value)
+                fitted += 1
+    output = _nonnegative(result.reset_index())
+    output.attrs["diagnostics"] = {"fitted_buckets": fitted, "fallback_buckets": len(output) - fitted,
+                                   "unconverged_fits": unconverged}
+    return output
+
+
+def requires_positive(training):
+    if (training["demand_units"] <= 0).any():
+        return "Proportional seasonality requires strictly positive demand in every training bucket."
+    return None
+
+
+MODELS = {
+    "seasonal_median": Candidate("Weekday/time median", adapt(seasonal_median_forecast), True),
+    "seasonal_ewma": Candidate("Recent seasonal average", adapt(seasonal_ewma_forecast), True,
+        parameters={"alpha": NumberParameter("Recent observation weight", 0.35, 0.001, 1)}),
+    "holt_winters": Candidate("Holt-Winters weekly seasonal", adapt(holt_winters_forecast), True),
+    "hist_gradient_boosting": Candidate("Gradient boosting", adapt(hgb_forecast), True),
+    "holt_winters_damped": Candidate("Holt-Winters with damped trend",
+        adapt(_weekly_smoother, trend="add", damped_trend=True, seasonal="add"), True,
+        "Weekly seasonality with a trend that gradually levels off."),
+    "seasonal_ewma_tuned": Candidate("Seasonal EWMA with automatic tuning", fit_tuned_ewma,
+        description="Selects a recent observation weight using held-out dates within training."),
+    "holt_slot_damped": Candidate("Damped trend by weekday and time", adapt(slot_damped_forecast),
+        description="Fits the latest run of at least four weekly observations per slot."),
+    "holt_winters_multiplicative": Candidate("Holt-Winters with proportional seasonality",
+        adapt(_weekly_smoother, trend=None, seasonal="mul"), ineligible_reason=requires_positive,
+        description="Weekly seasonal changes scale with the demand level. Requires positive demand."),
+    QUANTILE_HGB_MODEL: Candidate("Quantile gradient boosting", adapt(quantile_hgb_forecast), True,
+                                  direct_quantiles=True),
 }
 
 
-def _candidate_forecast(model_name: str, training: pd.DataFrame, future_calendar: pd.DataFrame) -> pd.DataFrame:
-    """Keep rich quantile output when the selected candidate provides it."""
-    if model_name == QUANTILE_HGB_MODEL:
-        return quantile_hgb_forecast(training, future_calendar)
-    return MODELS[model_name](training, future_calendar)
+def default_models():
+    return [key for key, candidate in MODELS.items() if candidate.default_enabled]
+
+
+def validate_parameters(parameters):
+    if not isinstance(parameters, dict) or parameters.keys() - MODELS.keys():
+        raise ValueError("Model parameters must be keyed by registered model ID.")
+    for key, values in parameters.items():
+        MODELS[key].options(values)
 
 
 def build_future_calendar(demand: pd.DataFrame, config: dict, days: int,
@@ -235,12 +328,14 @@ def build_future_calendar(demand: pd.DataFrame, config: dict, days: int,
 
 
 def score_forecast(demand: pd.DataFrame, config: dict, model_name: str,
-                   days: int, start_date: str | None = None) -> pd.DataFrame:
+                   days: int, start_date: str | None = None, model_parameters=None) -> pd.DataFrame:
     """Train a selected model on all demand and forecast its next open buckets."""
     if model_name not in MODELS:
         raise ValueError(f"Unknown forecasting model: {model_name}")
     calendar = build_future_calendar(demand, config, days, start_date)
-    forecast = _candidate_forecast(model_name, demand, calendar)
+    parameters = config.get("backtest_settings", {}).get("model_parameters", {}) if model_parameters is None else model_parameters
+    validate_parameters(parameters)
+    forecast = MODELS[model_name].forecast(demand, calendar, parameters.get(model_name, {}))
     forecast["model_name"] = model_name
     columns = ["location_id", "bucket_start", "prediction"]
     columns.extend(quantile_column(quantile) for quantile in QUANTILES if quantile_column(quantile) != "prediction" and quantile_column(quantile) in forecast)
@@ -259,7 +354,7 @@ def select_best_model(scorecard: pd.DataFrame, metric: str) -> str:
 
 def rolling_backtest_models(demand: pd.DataFrame, model_names: list[str], horizon_days: int = 7,
                             folds: int = 3, min_training_days: int = 28,
-                            progress: Callable[[int, int, str, int, int], None] | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+                            progress: Callable[[int, int, str, int, int], None] | None = None, model_parameters=None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Score named candidates against exactly the same chronological folds."""
     unknown = sorted(set(model_names) - set(MODELS))
     if unknown:
@@ -269,6 +364,9 @@ def rolling_backtest_models(demand: pd.DataFrame, model_names: list[str], horizo
     required_dates = min_training_days + horizon_days * folds
     if len(dates) < required_dates:
         raise ValueError(f"Need at least {required_dates} observed dates for {folds} folds; found {len(dates)}.")
+    parameters = {} if model_parameters is None else model_parameters
+    validate_parameters(parameters)
+    diagnostics = []
     all_predictions = []
     completed, total = 0, len(model_names) * folds
     for fold, start in enumerate(range(len(dates) - horizon_days * folds, len(dates), horizon_days), start=1):
@@ -276,7 +374,8 @@ def rolling_backtest_models(demand: pd.DataFrame, model_names: list[str], horizo
         training = dated[dated["date"] < test_dates[0]].drop(columns="date")
         actual = dated[dated["date"].isin(test_dates)].drop(columns="date")
         for name in model_names:
-            predicted = _candidate_forecast(name, training, _future_calendar(actual))
+            predicted = MODELS[name].forecast(training, _future_calendar(actual), parameters.get(name, {}))
+            diagnostics.append({"model": name, "fold": fold, **predicted.attrs.get("diagnostics", {})})
             combined = actual.merge(predicted, on=["location_id", "bucket_start"], validate="one_to_one")
             combined = combined.rename(columns={"demand_units": "actual"})
             combined["model_name"] = name
@@ -299,7 +398,7 @@ def rolling_backtest_models(demand: pd.DataFrame, model_names: list[str], horizo
         if column not in predictions:
             continue
         predicted = pd.to_numeric(predictions[column], errors="coerce")
-        available = predicted.notna() & predictions["model_name"].eq(QUANTILE_HGB_MODEL)
+        available = predicted.notna() & predictions["model_name"].isin([key for key in model_names if MODELS[key].direct_quantiles])
         residual = predictions["actual"] - predicted
         predictions[f"pinball_{label}"] = np.where(available, np.maximum(quantile * residual, (quantile - 1) * residual), np.nan)
         predictions[f"exceeded_{label}"] = np.where(available, predictions["actual"] > predicted, np.nan)
@@ -308,6 +407,7 @@ def rolling_backtest_models(demand: pd.DataFrame, model_names: list[str], horizo
                            f"observed_exceedance_{label}": (f"exceeded_{label}", "mean")}))
         summary[f"calibration_gap_{label}"] = summary[f"observed_exceedance_{label}"] - (1 - quantile)
         scorecard = scorecard.merge(summary, on="model_name", how="left")
+    scorecard.attrs["diagnostics"] = diagnostics
     return predictions, scorecard.drop(columns=["absolute_error", "actual_total"])
 
 
@@ -317,7 +417,7 @@ def main() -> None:
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--mode", choices=["backtest", "score"], default="backtest")
-    parser.add_argument("--models", nargs="+", default=list(MODELS), help="Candidates for backtest mode")
+    parser.add_argument("--models", nargs="+", default=None, help="Candidates for backtest mode")
     parser.add_argument("--model", default="seasonal_ewma", help="Selected model for score mode")
     parser.add_argument("--select-best", action="store_true", help="Backtest candidates and select one for score mode")
     parser.add_argument("--selection-metric", choices=["mae", "wape"], default="wape")
@@ -329,9 +429,12 @@ def main() -> None:
     args = parser.parse_args()
     demand = read_demand(args.input, load_bucket_minutes(args.config))
     config = json.loads(args.config.read_text(encoding="utf-8"))
+    settings = config.get("backtest_settings", {})
+    args.models = args.models or settings.get("models", default_models())
+    options = settings.get("model_parameters", {})
     args.out.mkdir(parents=True, exist_ok=True)
     if args.mode == "backtest":
-        predictions, scorecard = rolling_backtest_models(demand, args.models, args.horizon_days, args.folds, args.min_training_days)
+        predictions, scorecard = rolling_backtest_models(demand, args.models, args.horizon_days, args.folds, args.min_training_days, model_parameters=options)
         predictions.to_csv(args.out / "candidate_backtest_predictions.csv", index=False)
         scorecard.to_csv(args.out / "candidate_backtest_metrics.csv", index=False)
         print(f"Wrote candidate-model backtest results to {args.out.resolve()}")
@@ -339,7 +442,7 @@ def main() -> None:
         model_name = args.model
         if args.select_best:
             predictions, scorecard = rolling_backtest_models(
-                demand, args.models, args.horizon_days, args.folds, args.min_training_days
+                demand, args.models, args.horizon_days, args.folds, args.min_training_days, model_parameters=options
             )
             model_name = select_best_model(scorecard, args.selection_metric)
             predictions.to_csv(args.out / "candidate_backtest_predictions.csv", index=False)

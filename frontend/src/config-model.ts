@@ -12,9 +12,9 @@ export function preparationSettings(config:Record<string, unknown>):string {
   return JSON.stringify(Object.fromEntries(keys.map(key => [key, config[key]])));
 }
 
-export function forecastSettings(settings:Record<string, unknown> = {}) {
+export function forecastSettings(settings:Record<string, unknown>, defaultModels:string[]) {
   return {metric:'wape',folds:2,training_days:112,evaluation_horizon_days:7,forecast_days:7,
-    confidence_label:'Typical',models:['seasonal_median','seasonal_ewma','holt_winters','hist_gradient_boosting','quantile_hist_gradient_boosting'], ...settings};
+    confidence_label:'Typical',models:defaultModels, ...settings};
 }
 
 export function shiftValue(settings:Record<string,number>, key:string, bucket:number):number {

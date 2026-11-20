@@ -87,7 +87,7 @@ test('multiple shared coverage rules can be added and removed', () => {
 });
 
 test('partial forecast and shift settings show existing workflow defaults and retain extras', () => {
-  const forecast=forecastSettings({forecast_days:3,custom:'keep'});
+  const forecast=forecastSettings({forecast_days:3,custom:'keep'}, ['holt_winters']);
   assert.equal(forecast.forecast_days,3);
   assert.equal(forecast.training_days,112);
   assert.ok(forecast.models.includes('holt_winters'));

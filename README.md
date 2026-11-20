@@ -21,6 +21,8 @@ npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
 
 Open [the local planner](http://127.0.0.1:5173). The Planning guide walks through importing demand, configuring roles, generating a plan, and comparing scenario workbooks. The API holds uploads, jobs, and mapping profiles in memory. Download configuration and mapping JSON to reuse them after a restart.
 
+See the [forecast candidate guide](docs/forecast-candidates.md) for model configuration, eligibility, and instructions for adding a forecasting method.
+
 ### Run acceptance tests
 
 Use a Python environment with the dependencies above, writable temporary storage, and a Node version with native TypeScript support (Node 24 works). From the repository root run the following commands.

@@ -217,3 +217,30 @@ test('location rules, fixed windows and calendar settings survive export', async
   await expect(page.getByRole('heading',{name:'Manager tutorial'})).toBeVisible();
   await expect(page.getByRole('link',{name:'Download the full methodology'})).toHaveAttribute('download','planning-methodology.md');
 });
+
+test('discovers and runs a test-only registered model', async ({page})=>{
+  await page.goto('/');
+  await nav(page,'Demand & risk');
+  await page.getByText('Advanced forecasting settings',{exact:true}).click();
+  await expect(page.getByLabel('Holt-Winters with damped trend',{exact:true})).toBeChecked();
+  for(const name of ['Damped trend by weekday and time','Seasonal EWMA with automatic tuning','Holt-Winters with proportional seasonality'])
+    await expect(page.getByLabel(name,{exact:true})).not.toBeChecked();
+  const selected=page.locator('details input[type=checkbox]:checked');
+  while(await selected.count()) await selected.first().uncheck();
+  await page.getByLabel('Synthetic constant').check();
+  await page.getByLabel('Synthetic demand level').fill('11');
+  await page.getByLabel('training days').fill('14');
+  await page.getByLabel('folds',{exact:true}).fill('1');
+  await page.getByLabel('Future days').fill('1');
+  await nav(page,'Import data');
+  await page.getByLabel('Ready-to-use demand CSV/XLSX').setInputFiles(csvFile('history.csv',history.join('\n')));
+  await page.getByRole('button',{name:'Use this dataset'}).click();
+  await expect(page.getByRole('heading',{name:'Active demand'})).toBeVisible();
+  await nav(page,'Generate plan');
+  const completed=page.waitForResponse(r=>r.url().endsWith('/results') && r.ok());
+  await page.locator('article').getByRole('button',{name:'Generate plan'}).click();
+  const plan=await (await completed).json();
+  expect(plan.model).toBe('test_constant');
+  expect(plan.scorecard[0].observations).toBe(14);
+  expect(plan.forecast[0].point_prediction).toBe(11);
+});

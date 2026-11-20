@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from demand_builder import FORMAT_OPTIONS, build_demand, combine_date_and_time, detect_datetime_format, parse_datetime
 from forecast_baseline import validate_demand
-from forecast_candidates import MODELS, rolling_backtest_models, score_forecast, select_best_model
+from forecast_candidates import MODELS, default_models, rolling_backtest_models, score_forecast, select_best_model
 from forecast_confidence import CONFIDENCE_LEVELS, apply_confidence
 from planning_calendar import outside_operating_hours, staffed_window
 from planning_engine.workflow import compare_planning_protection, make_plan, run_planning_workflow, solver_config, write_plan_workbook
@@ -38,7 +38,7 @@ from tabular_input import read_uploaded_table
 DEFAULT_BACKTEST_SETTINGS = {
     "metric": "wape", "folds": 2, "training_days": 112,
     "evaluation_horizon_days": 7, "forecast_days": 7,
-    "confidence_label": "Typical", "models": list(MODELS),
+    "confidence_label": "Typical", "models": default_models(),
 }
 
 
@@ -104,7 +104,7 @@ def normalized_backtest_settings(config: dict) -> dict:
     settings["metric"] = settings["metric"] if settings["metric"] in {"mae", "wape"} else "wape"
     settings["confidence_label"] = (settings["confidence_label"]
                                     if settings["confidence_label"] in CONFIDENCE_LEVELS else "Typical")
-    settings["models"] = [name for name in settings.get("models", []) if name in MODELS] or list(MODELS)
+    settings["models"] = [name for name in settings.get("models", []) if name in MODELS] or default_models()
     return settings
 
 
@@ -591,9 +591,10 @@ if page == "Home":
                     percent = 5 + int(90 * completed / total)
                     progress_bar.progress(percent, text=f"Evaluating {model_name} — period {fold} of {fold_total}")
 
-                predictions, scorecard = rolling_backtest_models(demand, candidates, int(backtest_settings["evaluation_horizon_days"]), int(folds), int(training_days), show_backtest_progress)
+                predictions, scorecard = rolling_backtest_models(demand, candidates, int(backtest_settings["evaluation_horizon_days"]), int(folds), int(training_days), show_backtest_progress, model_parameters=backtest_settings.get("model_parameters", {}))
                 progress_bar.progress(97, text="Selecting the best model")
                 st.session_state["selection"] = {"model_name": select_best_model(scorecard, metric), "metric": metric,
+                    "model_parameters": backtest_settings.get("model_parameters", {}),
                     "scorecard": scorecard, "predictions": predictions, "horizon_days": int(horizon_days), "confidence_label": confidence_label}
                 st.session_state.pop("run", None)
                 st.session_state.pop("protection_comparison", None)
@@ -607,7 +608,7 @@ if page == "Home":
             if st.button("Create forecast and staffing plan", type="primary"):
                 progress_bar = st.progress(0, text="Creating the selected forecast")
                 try:
-                    forecast = score_forecast(demand, config, selection["model_name"], selection["horizon_days"])
+                    forecast = score_forecast(demand, config, selection["model_name"], selection["horizon_days"], model_parameters=selection.get("model_parameters"))
                     progress_bar.progress(20, text="Applying the selected planning confidence")
                     forecast = apply_confidence(forecast, selection["predictions"], selection["model_name"], selection["confidence_label"])
                     def show_plan_progress(percent, label):

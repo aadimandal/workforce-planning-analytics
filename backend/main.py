@@ -23,7 +23,7 @@ from pydantic import BaseModel
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from forecast_baseline import validate_demand
-from forecast_candidates import MODELS
+from forecast_candidates import MODELS, default_models, validate_parameters
 from demand_builder import build_demand, combine_date_and_time, detect_datetime_format, parse_datetime, FORMAT_OPTIONS
 from planning_engine.workflow import run_planning_workflow, compare_planning_protection, solver_config, write_plan_workbook
 from coverage_rules import load_role_config, compile_requirements, compile_fixed_coverage
@@ -237,6 +237,14 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/api/forecast/models")
+def forecast_models(dataset_id: str | None = None):
+    training = datasets.get(dataset_id) if dataset_id else None
+    if dataset_id and training is None:
+        raise HTTPException(404, "Unknown demand dataset.")
+    return [candidate.describe(key, training) for key, candidate in MODELS.items()]
+
+
 @app.get("/api/config/default")
 def default_config():
     return json.loads((ROOT / "configs" / "coffee_shop_demo.json").read_text(encoding="utf-8"))
@@ -293,7 +301,8 @@ def inspect_config(payload: ConfigImport):
         for key in ("folds", "training_days", "forecast_days", "evaluation_horizon_days"):
             if key in settings and (type(settings[key]) is not int or settings[key] < 1):
                 raise ValueError(f"{key} must be a positive whole number.")
-        models = settings.get("models", list(MODELS))
+        validate_parameters(settings.get("model_parameters", {}))
+        models = settings.get("models", default_models())
         if not isinstance(models, list) or not models or any(model not in MODELS for model in models):
             raise ValueError("Select at least one supported forecasting method.")
         if settings.get("metric", "wape") not in ("wape", "mae") or settings.get("confidence_label", "Typical") not in ("Typical", "Cautious", "Conservative"):
@@ -495,9 +504,16 @@ def start_job(request: PlanRequest):
     settings = request.settings
     if settings.get("metric") not in {"mae", "wape"}:
         raise HTTPException(422, "Choose MAE or WAPE for forecast evaluation.")
-    selected = settings.get("models")
+    saved = request.config.get("backtest_settings", {})
+    if not isinstance(saved, dict):
+        raise HTTPException(422, "Forecast settings must be an object.")
+    selected = settings.setdefault("models", saved.get("models", default_models()))
     if not isinstance(selected, list) or not selected or any(not isinstance(name, str) or name not in MODELS for name in selected):
         raise HTTPException(422, "Choose at least one supported forecasting method.")
+    try:
+        validate_parameters(settings.setdefault("model_parameters", saved.get("model_parameters", {})))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     try:
         if any(int(settings[key]) <= 0 for key in ("folds", "training_days", "evaluation_horizon_days", "forecast_days")):
             raise ValueError()
@@ -512,6 +528,10 @@ def start_job(request: PlanRequest):
         workspace = workspaces.get(request.workspace_id)
         if workspace is None or workspace["active"] != request.dataset_id or workspace["revision"] != request.revision or workspace["replacement_pending"]:
             raise HTTPException(409, "Confirm the active dataset before planning.")
+        for key in selected:
+            reason = MODELS[key].ineligible_reason(demand)
+            if reason:
+                raise HTTPException(422, f"{MODELS[key].label}: {reason}")
         metadata = dataset_meta[request.dataset_id]
         if metadata["fingerprint"] != preparation_fingerprint(request.config, metadata["source"]):
             raise HTTPException(409, "Dataset preparation settings changed; rebuild or revalidate the dataset.")
@@ -542,7 +562,8 @@ def job_results(identifier: str):
             raise HTTPException(409, "Results are not ready.")
         selection, result = job["selection"], job["result"]
     plan = result["plan"]
-    return {"model": selection["model_name"], "scorecard": records(selection["scorecard"]), "forecast": records(result["forecast"]),
+    return {"model": selection["model_name"], "scorecard": records(selection["scorecard"]),
+            "forecast_diagnostics": selection["scorecard"].attrs.get("diagnostics", []), "forecast": records(result["forecast"]),
             "dataset_id": job["dataset_id"], "dataset_revision": job["dataset_revision"], "config": job["config"],
             "status": plan["status"], "weighted_shortage": plan["weighted_shortage"], "estimated_labor_cost": plan["estimated_labor_cost"],
             "coverage": records(plan["coverage"]), "shifts": records(plan["shifts"])}
