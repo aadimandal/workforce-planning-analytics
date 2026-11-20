@@ -101,6 +101,28 @@ class ApiWorkflowTest(unittest.TestCase):
         self.assertEqual(report['rejected_preview'][0]['record_number'], 2)
         self.assertEqual(len(report['rejected_preview'][0]['reasons']), 3)
 
+    def test_rejection_report_pagination_filter_and_csv(self):
+        client = TestClient(app)
+        workspace = client.post('/api/workspaces').json()['id']
+        raw = ('when,qty\n2026-01-05 14:00,1\n' + ''.join('2026-01-05 14:00,-1\n' for _ in range(135))).encode()
+        uploaded = client.post('/api/raw-datasets', params={'workspace_id': workspace}, files={'file': ('raw.csv', raw, 'text/csv')}).json()
+        revision = uploaded['candidate_revision']
+        mapping = {'raw_id': uploaded['id'], 'workspace_id': workspace, 'candidate_revision': revision,
+                   'config': config(), 'timestamp_column': 'when', 'quantity_column': 'qty'}
+        summary = client.post('/api/datasets/map', json=mapping).json()
+        self.assertEqual((summary['total_rows'], summary['accepted_rows'], summary['invalid_rows']), (136, 1, 135))
+        params = {'workspace_id': workspace, 'candidate_revision': revision, 'page': 3, 'page_size': 50}
+        page = client.get(f"/api/raw-datasets/{uploaded['id']}/rejections", params=params).json()
+        self.assertEqual((page['total'], len(page['items']), page['items'][0]['record_number']), (135, 35, 102))
+        params.update(search='136', reason='Quantity must be a nonnegative number')
+        params['page'] = 1
+        self.assertEqual(client.get(f"/api/raw-datasets/{uploaded['id']}/rejections", params=params).json()['total'], 1)
+        download = client.get(f"/api/raw-datasets/{uploaded['id']}/rejections.csv", params={'workspace_id': workspace, 'candidate_revision': revision})
+        self.assertEqual(len(download.text.splitlines()), 136)
+        self.assertIn("'-1", download.text)
+        client.post(f'/api/workspaces/{workspace}/invalidate-candidate')
+        self.assertEqual(client.get(f"/api/raw-datasets/{uploaded['id']}/rejections", params=params).status_code, 409)
+
 
 if __name__ == '__main__':
     unittest.main()

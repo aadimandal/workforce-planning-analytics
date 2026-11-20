@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import hashlib
+import csv
+import io
 import logging
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -31,6 +33,7 @@ jobs: dict[str, dict] = {}
 datasets: dict[str, pd.DataFrame] = {}
 raw_datasets: dict[str, pd.DataFrame] = {}
 raw_owners: dict[str, str] = {}
+rejection_reports: dict[tuple[str, int], list[dict]] = {}
 dataset_meta: dict[str, dict] = {}
 workspaces: dict[str, dict] = {}
 logger = logging.getLogger(__name__)
@@ -206,6 +209,10 @@ def map_dataset(request: MappingRequest):
         rejected = rejected_rows(raw, request)
         if len(rejected) != result["invalid_rows"]:
             raise RuntimeError("Import diagnostics do not match the engine's rejected row count.")
+        with lock:
+            if workspaces[request.workspace_id]["candidate_revision"] != request.candidate_revision:
+                raise HTTPException(409, "Candidate settings changed during validation.")
+            rejection_reports[(request.raw_id, request.candidate_revision)] = rejected
         if not result["issues"].empty:
             return {"id": None, "issues": records(result["issues"].head(100)), "invalid_rows": result["invalid_rows"],
                     "total_rows": len(raw), "accepted_rows": len(raw) - len(rejected), "rejected_preview": rejected[:100]}
@@ -221,6 +228,46 @@ def map_dataset(request: MappingRequest):
     return {"id": identifier, "rows": len(demand), "locations": sorted(demand.location_id.unique().tolist()),
             "preview": records(demand.head(20)), "issues": [], "invalid_rows": result["invalid_rows"],
             "total_rows": len(raw), "accepted_rows": len(raw) - len(rejected), "rejected_preview": rejected[:100]}
+
+
+def report_rows(raw_id: str, workspace_id: str, candidate_revision: int, reason: str, search: str) -> list[dict]:
+    with lock:
+        if raw_owners.get(raw_id) != workspace_id:
+            raise HTTPException(404, "Import report not found.")
+        if workspace_id not in workspaces or workspaces[workspace_id]["candidate_revision"] != candidate_revision:
+            raise HTTPException(409, "Import report is stale; validate again.")
+        report = rejection_reports.get((raw_id, candidate_revision))
+        if report is None:
+            raise HTTPException(404, "Import report not found.")
+    query = search.casefold().strip()
+    rows = [{"record_number": row["record_number"], "column": item["column"], "value": item["value"],
+             "reason": item["reason"], "category": "excluded", "blocking": False}
+            for row in report for item in row["reasons"]]
+    return [row for row in rows if (not reason or row["reason"] == reason) and
+            (not query or query in " ".join(str(v) for v in row.values()).casefold())]
+
+
+@app.get("/api/raw-datasets/{raw_id}/rejections")
+def get_rejections(raw_id: str, workspace_id: str, candidate_revision: int, reason: str = "", search: str = "", page: int = 1, page_size: int = 50):
+    if page < 1 or not 1 <= page_size <= 100:
+        raise HTTPException(422, "Page must be positive and page size must be between 1 and 100.")
+    rows = report_rows(raw_id, workspace_id, candidate_revision, reason, search)
+    return {"total": len(rows), "page": page, "page_size": page_size, "items": rows[(page-1)*page_size:page*page_size]}
+
+
+@app.get("/api/raw-datasets/{raw_id}/rejections.csv")
+def download_rejections(raw_id: str, workspace_id: str, candidate_revision: int):
+    rows = report_rows(raw_id, workspace_id, candidate_revision, "", "")
+    output = io.StringIO(newline="")
+    writer = csv.DictWriter(output, fieldnames=["record_number", "column", "value", "reason", "category", "blocking"])
+    writer.writeheader()
+    for row in rows:
+        safe = dict(row)
+        value = str(safe["value"])
+        if value.lstrip().startswith(("=", "+", "-", "@")):
+            safe["value"] = "'" + value
+        writer.writerow(safe)
+    return Response(output.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="rejected_records.csv"'})
 
 
 @app.post("/api/datasets/date-preview")
