@@ -34,10 +34,8 @@ def validate_columns(raw, cfg, columns=None):
     require(not missing, "unknown_column", "Required source columns are missing.", columns=sorted(missing))
 
 
-def prepare(raw, cfg, columns, observations):
-    validate_columns(raw, cfg, columns)
+def source_coordinates(data, cfg, columns):
     require(bool(columns.location) != bool(columns.default_location), "location_mapping", "Supply a location column or one default location.")
-    data = raw.copy().reset_index(drop=True)
     stamps = data[columns.timestamp] if not columns.time else combine_date_and_time(data[columns.timestamp], data[columns.time])
     require(columns.timestamp_format == "ISO8601" or "%" in columns.timestamp_format,
             "timestamp_format", "Use ISO8601 or an explicit date/time format.")
@@ -45,18 +43,33 @@ def prepare(raw, cfg, columns, observations):
         times = pd.to_datetime(stamps, format=columns.timestamp_format, errors="coerce")
     except (ValueError, TypeError) as exc:
         raise Problem("invalid_timestamp", str(exc)) from exc
-    require(times.notna().all() and pd.api.types.is_datetime64_any_dtype(times) and times.dt.tz is None,
+    require(pd.api.types.is_datetime64_any_dtype(times) and times.dt.tz is None,
             "invalid_timestamp", "Timestamps must be valid local wall times using the declared format.")
     locations = data[columns.location] if columns.location else pd.Series(columns.default_location, index=data.index)
     require(locations.isin(cfg.locations).all(), "unknown_location", "Rows contain unknown or missing locations.")
-    keys = pd.DataFrame({"location_id": locations, "bucket_start": times.dt.floor(f"{cfg.bucket_minutes}min")})
-    groups = {gid: data[g.column].astype("string").isin(g.values) for gid, g in cfg.product_groups.items()}
+    return locations, times
 
+def group_masks(cfg, data):
+    return {gid: data[g.column].astype("string").isin(g.values) for gid, g in cfg.product_groups.items()}
+
+
+def qualifying(index, groups, measure, period_exclusions):
     def matches(ids):
-        mask = pd.Series(False, index=data.index)
+        mask = pd.Series(False, index=index)
         for gid in ids:
             mask |= groups[gid]
         return mask
+    mask = ~matches([*period_exclusions, *measure.exclude_groups])
+    return mask & matches(measure.include_groups) if measure.include_groups else mask
+
+
+def prepare(raw, cfg, columns, observations):
+    validate_columns(raw, cfg, columns)
+    data = raw.reset_index(drop=True)
+    locations, times = source_coordinates(data, cfg, columns)
+    require(times.notna().all(), "invalid_timestamp", "Some rows have missing or invalid timestamps.")
+    keys = pd.DataFrame({"location_id": locations, "bucket_start": times.dt.floor(f"{cfg.bucket_minutes}min")})
+    groups = group_masks(cfg, data)
 
     # A declared complete location/date is the only evidence for filling an open bucket with zero.
     covered = set()
@@ -82,13 +95,11 @@ def prepare(raw, cfg, columns, observations):
         signature = (tuple(p.policy.measures), tuple(p.policy.exclude_groups))
         policies.setdefault(signature, []).append(p.id)
     for (measures, excluded), pids in policies.items():
-        base = joined.period_id.isin(pids) & ~matches(excluded)
+        base = joined.period_id.isin(pids)
         buckets = grid[grid.period_id.isin(pids)]
         for mid in measures:
             m = cfg.measures[mid]
-            mask = base & ~matches(m.exclude_groups)
-            if m.include_groups:
-                mask &= matches(m.include_groups)
+            mask = base & qualifying(data.index, groups, m, excluded)
             rows = joined.loc[mask, ["location_id", "bucket_start"]].copy()
             by = ["location_id", "bucket_start"]
             if m.operation == "count_rows":

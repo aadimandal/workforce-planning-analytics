@@ -5,11 +5,12 @@ from datetime import date, timedelta
 from typing import Annotated, Literal
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import Field, field_validator
 from pydantic_core import PydanticCustomError
 
 from forecast_candidates import MODELS, default_models, validate_parameters
 from staffing_optimizer import ShiftConstraints
+from .inference_contract import Contract, Id, Mix, Positive, Station
 
 
 class Problem(ValueError):
@@ -23,13 +24,7 @@ def require(ok, code, message, **context):
         raise Problem(code, message, **context)
 
 
-class Contract(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-
-
-Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$", max_length=100)]
 Clock = Annotated[str, Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
-Positive = Annotated[float, Field(gt=0)]
 Count = Annotated[int, Field(ge=0)]
 Weekday = Annotated[int, Field(ge=0, le=6)]
 Mode = Literal["flexible", "core_full_period", "everyone_full_period"]
@@ -119,6 +114,8 @@ class Rule(Contract):
 
 
 class Policy(Contract):
+    mixes: dict[Id, Mix | None] = {}
+    stations: dict[Id, Station | None] = {}
     measures: list[Id] | None = None
     exclude_groups: list[Id] | None = None
     roles: dict[Id, RolePolicy] = {}
@@ -211,7 +208,7 @@ def effective(cfg, location, slot):
     layers = [("business", cfg.defaults), ("period_type", kind.policy),
               ("location_type", cfg.locations[location].overrides.get(slot.period_type, Policy())),
               ("scheduled_period", slot.policy)]
-    values = dict(measures=list(cfg.measures), exclude_groups=[], rules={}, roles={}, fixed_windows={}, shift={})
+    values = dict(measures=list(cfg.measures), exclude_groups=[], rules={}, roles={}, fixed_windows={}, shift={}, mixes={}, stations={})
     provenance = {}
     for scope, policy in layers:
         for key, value in policy.model_dump(exclude_unset=True).items():
@@ -244,6 +241,32 @@ def constraints(cfg, policy):
 
 
 def validate_policy(cfg, policy, slot=None):
+    allocated, parents, station_roles = set(), set(), set()
+    for mix in filter(None, policy.mixes.values()):
+        require(mix.parent in cfg.measures and set(mix.outputs) <= cfg.measures.keys(), "mix_measure", "Unknown allocation measure.")
+        parent = cfg.measures[mix.parent]
+        require(mix.units_per_parent is not None or (parent.unit == mix.unit and parent.operation == "sum"
+                and parent.column == mix.quantity_column), "mix_units", "Use matching quantity units or an explicit conversion.")
+        require(not allocated.intersection(mix.outputs), "mix_overlap", "Only one allocation may supply an output.")
+        for mid in mix.outputs:
+            m = cfg.measures[mid]
+            require(m.operation == "sum" and m.unit == mix.unit and m.column == mix.quantity_column,
+                    "mix_units", "Allocated outputs must use the product quantity and unit.")
+            require(all(cfg.product_groups[g].column == mix.sku_column for g in m.include_groups)
+                    and all(cfg.product_groups[g].column == mix.sku_column or g in parent.exclude_groups for g in m.exclude_groups),
+                    "mix_filter", "Output filters must classify catalog codes or inherit a parent exclusion.")
+        allocated.update(mix.outputs)
+        parents.add(mix.parent)
+        if slot:
+            require({mix.parent, *mix.outputs} <= set(policy.measures), "mix_scope", "Enable the parent and outputs in this period.")
+    require(not allocated.intersection(parents), "mix_cycle", "An allocated product cannot supply an aggregate model.")
+    for station in filter(None, policy.stations.values()):
+        require(station.measure in cfg.measures and station.role in cfg.roles, "station_reference", "Unknown station measure or role.")
+        require(station.role not in station_roles, "station_capacity", "Simultaneous stations need distinct staffing roles.")
+        station_roles.add(station.role)
+        require(set(station.assumptions.service_group_seconds) <= cfg.product_groups.keys(), "station_group", "Unknown service group.")
+        if slot:
+            require(station.measure in policy.measures, "station_scope", "Enable the station arrival measure in its period.")
     available = set(cfg.measures if policy.measures is None else policy.measures)
     require(available <= cfg.measures.keys(), "unknown_measure", "Policy references an undefined measure.")
     require(set(policy.exclude_groups or []) <= cfg.product_groups.keys(), "unknown_group", "Unknown period exclusion.")

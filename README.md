@@ -25,6 +25,8 @@ See the [forecast candidate guide](docs/forecast-candidates.md) for model config
 
 The [operational planning API](docs/backend-multi-measure/README.md) supports split schedules, multiple demand measures and staffing driven by another period. Try the [synthetic restaurant preview](docs/backend-multi-measure/WORKED_EXAMPLE.md) against the same FastAPI server.
 
+The backend can allocate an aggregate forecast to products, explore POS completion patterns and check service-level targets against optimized shifts. Run `python examples/inference_workflows.py` for the integrated synthetic example. [Product-mix and queue modeling](docs/operational-inference/01_ARCHITECTURE.md)
+
 ### Run acceptance tests
 
 Use a Python environment with the dependencies above, writable temporary storage, and a Node version with native TypeScript support (Node 24 works). From the repository root run the following commands.

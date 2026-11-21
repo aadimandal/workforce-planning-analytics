@@ -15,6 +15,11 @@ from planning_engine.period_config import (Configuration, Contract, DeadlineWork
 from planning_engine.period_demand import Columns, Observation, forecast_measures, prepare, validate_columns
 from planning_engine.period_export import workbook
 from planning_engine.period_plan import records, resolve, solve
+from planning_engine.inference_contract import Method
+from planning_engine.operational_inference import allocated_forecast, protected_workloads, queue_requirements, check_schedule
+from planning_engine.product_mix import ESTIMATORS
+from planning_engine.transaction_timing import timing_evidence
+from backend.inference_api import TimingRequest, TimingResult, MixReport, QueueMetrics, QueueRecommendation, calibrate_timing
 
 
 class Horizon(Contract):
@@ -68,6 +73,9 @@ class Comparison(Contract):
 
 
 class Preview(Horizon):
+    compare_share_methods: list[Method] = []
+    joint_workload_quantile: Literal[0.5,0.8,0.9] | None = None
+    joint_workload_rules: list[Id] | None = None
     revision: int
     proposal_id: str | None = None
     origin: Literal["hypothetical", "historical", "forecast"] = "hypothetical"
@@ -120,6 +128,8 @@ class ContinuityResult(Contract):
 
 
 class PlanResult(Contract):
+    service_target_status: Literal["met","failed"] | None = None
+    queue_validation: dict[str,QueueMetrics] = {}
     status: Literal["covered", "shortage"]
     paid_hours: float
     labor_cost: float
@@ -133,6 +143,8 @@ class PlanResult(Contract):
 
 
 class PreviewResult(Contract):
+    product_mix: list[MixReport] = []
+    queue_recommendations: dict[str,QueueRecommendation] = {}
     id: str
     revision: int
     dataset_revision: int | None
@@ -172,7 +184,7 @@ def identities(cfg, resolved):
         local = classification(cfg, p)
         local.update(policy=p.policy.model_dump(mode="json"), bucket=cfg.bucket_minutes,
                      roles={r: cfg.roles[r].model_dump() for r in set(p.policy.roles) | {v.role for v in p.policy.rules.values()}
-                            | {r for w in p.policy.fixed_windows.values() for r in w.roles}},
+                            | {r for w in p.policy.fixed_windows.values() for r in w.roles} | {s.role for s in p.policy.stations.values()}},
                      forecasts={m: cfg.measures[m].forecast.model_dump() for m in p.policy.measures})
         identities[p.id] = digest(local)
     inputs = {}
@@ -180,8 +192,10 @@ def identities(cfg, resolved):
     for (dest, rid, i), matches in sources.items():
         mid = by_id[dest].policy.rules[rid].inputs[i].measure
         for m in matches:
+            allocated=[(mix.model_dump(mode="json"),cfg.measures[mix.parent].model_dump(mode="json"))
+                       for mix in m.policy.mixes.values() if mid in mix.outputs]
             inputs.setdefault(dest, []).append((rid, i, m.id, digest(classification(cfg, m, [mid])),
-                                                digest(cfg.measures[mid].forecast.model_dump())))
+                                                digest([cfg.measures[mid].forecast.model_dump(),allocated])))
     return {p.id: digest([identities[p.id], sorted(inputs.get(p.id, []))]) for p in destinations}
 
 
@@ -228,6 +242,9 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations):
     @router.get("/capabilities")
     def capabilities():
         return dict(version=1, configuration_schema=Configuration.model_json_schema(),
+                    product_mix={"version":1,"estimators":sorted(ESTIMATORS),"uncertainty":"paired_out_of_sample_residual_blocks"},
+                    queue={"version":1,"discipline":"shared_fcfs","historical_queue_observed":False,
+                           "boundaries":["stop_at_close","carry_adjacent"],"abandonment_supported":False},
                     dependency_types=["cross_period_headcount"], source_selectors=["same_date", "date_offset"],
                     destination_selectors=["effective_scheduled_period"], cardinality=["one", "all"],
                     aggregation=["sum", "maximum"], transformations=["fixed", "ratio", "weighted_ratio", "threshold"],
@@ -241,6 +258,24 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations):
                     coverage_windows=["whole_period", "aligned_subinterval"])
 
     base = "/workspaces/{wid}"
+
+    @router.post(base+"/timing",response_model=TimingResult)
+    def timing(wid: str, payload: TimingRequest):
+        def source():
+            cfg=cfg_for(wid,payload.revision,payload.proposal_id)
+            w=state(wid)
+            if raw_owners.get(payload.raw_id)!=wid:
+                raise HTTPException(404,"Unknown raw dataset.")
+            if payload.candidate_revision!=w["candidate_revision"] or raw_generations[payload.raw_id]!=w["source_generation"]:
+                raise HTTPException(409,"Timing source or mapping changed.")
+            return cfg,raw_datasets[payload.raw_id]
+        with lock:
+            cfg,raw=source()
+        evidence=timing_evidence(cfg,raw,payload.columns,payload.station_id,payload.start,payload.end)
+        evidence["conditional_comparison"]=calibrate_timing(cfg,payload,evidence) if payload.compare_simulation else []
+        with lock:
+            source()
+        return evidence
 
     @router.get(base + "/configuration")
     def current(wid: str):
@@ -266,6 +301,12 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations):
             check_proposal_source(wid, payload)
         cfg = validate_config(payload.configuration)
         new = resolve(cfg, payload.start, payload.end) if calendar(cfg, payload.start, payload.end) else ([], [], {})
+        if payload.raw_id is not None:
+            columns=set(raw_datasets[payload.raw_id].columns)
+            for p in new[1]:
+                fields={v for m in p.policy.mixes.values() for v in (m.sku_column,m.quantity_column)}
+                fields.update(v for s in p.policy.stations.values() for v in (s.transaction_id,s.transaction_type_column) if v)
+                require(fields<=columns,"unknown_column","Missing inference source fields.",columns=sorted(fields-columns))
         prior = {}
         earlier_periods = []
         if before and calendar(before, payload.start, payload.end):
@@ -281,6 +322,7 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations):
         for period in earlier_periods + new[0]:
             if period.id in affected:
                 affected_roles.update(period.policy.roles)
+                affected_roles.update(s.role for s in period.policy.stations.values())
                 affected_roles.update(r.role for r in period.policy.rules.values())
                 affected_roles.update(role for w in period.policy.fixed_windows.values() for role in w.roles)
                 affected_measures.update(period.policy.measures)
@@ -392,6 +434,9 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations):
         resolved = resolve(cfg, payload.start, payload.end, payload.destination_ids)
         require(payload.workbook_measure is None or payload.workbook_measure in cfg.measures, "unknown_measure", "Unknown workbook measure.")
         scores, warnings = pd.DataFrame(), []
+        reports, paths = [], {}
+        require(payload.origin=="forecast" or (not payload.compare_share_methods and payload.joint_workload_quantile is None),
+                "mix_origin","Product backtesting and joint protection require forecast mode.")
         if payload.origin == "forecast":
             destinations, periods, sources = resolved
             require(payload.forecast_through is None or max(p.day for p in periods) <= payload.forecast_through,
@@ -401,25 +446,40 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations):
             for (destination, rid, index), matches in sources.items():
                 mid = by_id[destination].policy.rules[rid].inputs[index].measure
                 requested.update((p.id, mid) for p in matches)
-            forecast, scores, warnings = forecast_measures(cfg, data, periods, requested)
+            if any(p.policy.mixes for p in periods):
+                forecast,scores,warnings,reports,paths=allocated_forecast(cfg,data,raw_datasets[prepared.raw_id],
+                    prepared,periods,requested,payload.compare_share_methods)
+            else:
+                forecast, scores, warnings = forecast_measures(cfg, data, periods, requested)
         elif payload.origin == "historical":
             forecast = data.loc[data.period_id.isin([p.id for p in resolved[1]])].rename(columns={"demand_units": "prediction"})
         else:
             forecast = pd.DataFrame([v.model_dump() for v in payload.values], columns=list(Value.model_fields))
             lookup = {p.id: p for p in resolved[1]}
             forecast["location_id"] = forecast.period_id.map(lambda k: lookup[k].location if k in lookup else None)
-        plan = solve(cfg, resolved, forecast, payload.origin)
+        require(payload.joint_workload_rules is None or payload.joint_workload_quantile is not None,"joint_scope","Select a workload quantile.")
+        workload=protected_workloads(cfg,resolved,paths,payload.joint_workload_quantile,payload.joint_workload_rules)
+        queues,floors=queue_requirements(cfg,resolved[0],forecast)
+        def run_plan(overrides=None):
+            plan=solve(cfg,resolved,forecast,payload.origin,overrides,workload=workload,station_floors=floors)
+            if queues:
+                plan["queue_validation"]=check_schedule(cfg,resolved[0],queues,plan)
+                missed=[key for key,m in plan["queue_validation"].items() if not m["target_met"]]
+                plan["service_target_status"]="failed" if missed else "met"
+                plan["warnings"].extend(dict(code="scheduled_service_target_missed",station_scope=key) for key in missed)
+            return plan
+        plan = run_plan()
         comparisons = {}
         if payload.compare:
             c = payload.compare
             require(any(r["period_id"] == c.period_id and r["role_id"] == c.role for r in plan["continuity"]),
                     "unknown_comparison", "Select a scheduled destination and applicable role.")
             for mode in ("flexible", "core_full_period", "everyone_full_period"):
-                comparisons[mode] = solve(cfg, resolved, forecast, payload.origin, {(c.period_id, c.role): mode})
+                comparisons[mode] = run_plan({(c.period_id, c.role): mode})
         identifier = uuid4().hex
         result = dict(id=identifier, revision=payload.revision, dataset_revision=payload.dataset_revision, origin=payload.origin,
                       workbook_measure=payload.workbook_measure, plan=plan, comparisons=comparisons, resolved=describe(resolved),
-                      warnings=warnings, demand=records(forecast), scorecard=records(scores))
+                      warnings=warnings, demand=records(forecast), scorecard=records(scores),product_mix=reports,queue_recommendations=queues)
         with lock:
             snapshot(wid, payload)
             results[wid, identifier] = result

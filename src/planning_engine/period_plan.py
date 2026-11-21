@@ -94,7 +94,7 @@ def transform(rule, demand):
     return int((demand / Decimal(str(rule.units_per_worker))).to_integral_value(rounding=ROUND_CEILING))
 
 
-def compile_period(cfg, p, sources, values, origin):
+def compile_period(cfg, p, sources, values, origin, workload=None, station_floors=None):
     buckets = p.buckets(cfg)
     shared, extras, trace = defaultdict(int), defaultdict(int), []
     for rid, rule in p.policy.rules.items():
@@ -119,6 +119,9 @@ def compile_period(cfg, p, sources, values, origin):
                 terms.append(term_trace(cfg, p, term, series, "per_bucket"))
                 local = dict(zip(buckets, series))
                 totals = [v + coefficient * local[ts] for v, ts in zip(totals, active)]
+        protection = (workload or {}).get((p.id,rid))
+        if protection:
+            totals = [Decimal(str(amount)) for amount in protection["quantities"]]
         counts = [transform(rule, amount) for amount in totals]
         for ts, count in zip(active, counts):
             key = (rule.role, ts)
@@ -129,7 +132,8 @@ def compile_period(cfg, p, sources, values, origin):
         cross_period = any(t.source is not None for t in rule.inputs)
         trace.append(dict(period_id=p.id, period_type=p.slot.period_type, role_id=rule.role, rule_id=rid,
                           origin=origin, policy_source=p.provenance.get(f"rules.{rid}"), inputs=terms,
-                          risk_basis="measure_specific" if origin == "forecast" else None,
+                          risk_basis="joint_product_workload" if protection else ("measure_specific" if origin == "forecast" else None),
+                          workload_protection=protection,
                           transformation=rule.model_dump(mode="json", exclude_none=True), rounding="ceiling" if "ratio" in rule.kind else "none",
                           buckets=[ts.isoformat() for ts in active],
                           source_workload=float(totals[0]) if cross_period else None,
@@ -137,15 +141,20 @@ def compile_period(cfg, p, sources, values, origin):
     rows = []
     roles = set(p.policy.roles) | {rule.role for rule in p.policy.rules.values()} | {
         role for w in p.policy.fixed_windows.values() for role in w.roles}
+    floors = (station_floors or {}).get(p.id,{})
+    roles.update(floors)
     for role in sorted(roles):
         settings = cfg.roles[role]
         core = p.policy.roles[role].core if role in p.policy.roles else 0
         for ts in buckets:
             key = role, ts
             total = max(core, shared[key]) + extras[key]
+            if role in floors:
+                total = max(total, floors[role]["minimum"])
             rows.append(dict(location_id=p.location, role_id=role, bucket_start=ts, required_headcount=total,
                              core=core, variable=total-core, hourly_cost=settings.hourly_cost, shortage_weight=settings.shortage_weight,
                              maximum_headcount=settings.maximum_headcount))
+    trace.extend(dict(period_id=p.id,role_id=role,origin="queue_service_level",**floor) for role,floor in floors.items())
     return pd.DataFrame(rows), trace
 
 
@@ -169,7 +178,7 @@ def records(frame):
     return json.loads(frame.to_json(orient="records", date_format="iso", double_precision=15))
 
 
-def solve(cfg, resolved, predictions, origin, overrides=None):
+def solve(cfg, resolved, predictions, origin, overrides=None, *, workload=None, station_floors=None):
     destinations, periods, sources = resolved
     allowed = {p.id: p for p in periods}
     values = {}
@@ -188,7 +197,7 @@ def solve(cfg, resolved, predictions, origin, overrides=None):
     result = dict(shifts=[], coverage=[], fixed_coverage=[], continuity=[], trace=[], warnings=[],
                   paid_hours=0.0, labor_cost=0.0, weighted_shortage=0.0)
     for p in destinations:
-        req, trace = compile_period(cfg, p, sources, values, origin)
+        req, trace = compile_period(cfg, p, sources, values, origin, workload, station_floors)
         result["trace"].extend(trace)
         if req.empty:
             continue

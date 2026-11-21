@@ -24,9 +24,22 @@ def workbook(result):
     else:
         book = Workbook()
         book.remove(book.active)
-    for name, rows in (("Demand measures", result["demand"]), ("Staffing requirements", plan["coverage"]),
+    sheets = [("Demand measures", result["demand"]), ("Staffing requirements", plan["coverage"]),
                        ("Role shifts", plan["shifts"]), ("Continuity", plan["continuity"]),
-                       ("Fixed coverage", plan["fixed_coverage"]), ("Workload trace", plan["trace"])):
+                       ("Fixed coverage", plan["fixed_coverage"]), ("Workload trace", plan["trace"])]
+    if result.get("product_mix"):
+        sheets.append(("Product forecasts",[dict(hierarchy=r["id"],**row) for r in result["product_mix"] for row in r["forecast"]]))
+        sheets.append(("Group forecasts",[dict(hierarchy=r["id"],**row) for r in result["product_mix"] for row in r["groups"]]))
+    if result.get("queue_recommendations"):
+        rows=[]
+        for key,q in result["queue_recommendations"].items():
+            actual=plan["queue_validation"][key]
+            rows.append(dict(periods=q["period_ids"],station=q["station"],compiled_servers=q["compiled_capacity"],
+                             scheduled_servers=actual["servers"],candidate_target_met=q["candidate_target_met"],
+                             scheduled_target_met=actual["target_met"],conditional_mean_queue=actual["mean_queue"],
+                             conditional_mean_wait_started_seconds=actual["mean_wait_started_seconds"]))
+        sheets.append(("Queue service targets",rows))
+    for name, rows in sheets:
         sheet = book.create_sheet(name)
         if not rows:
             continue
