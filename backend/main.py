@@ -30,6 +30,7 @@ from planning_engine.workflow import run_planning_workflow, compare_planning_pro
 from coverage_rules import load_role_config, compile_requirements, compile_fixed_coverage
 from staffing_optimizer import ShiftConstraints
 from tabular_input import read_uploaded_table
+from backend.operating_periods import install as install_operating_periods
 
 app = FastAPI(title="Workforce Planning API")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["*"], allow_headers=["*"])
@@ -44,6 +45,7 @@ rejection_reports: dict[tuple[str, int], list[dict]] = {}
 dataset_meta: dict[str, dict] = {}
 workspaces: dict[str, dict] = {}
 mapping_profiles: dict[str, dict] = {}
+install_operating_periods(app, lock, workspaces, raw_datasets, raw_owners, raw_generations)
 logger = logging.getLogger(__name__)
 
 

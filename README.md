@@ -23,6 +23,8 @@ Open [the local planner](http://127.0.0.1:5173). The Planning guide walks throug
 
 See the [forecast candidate guide](docs/forecast-candidates.md) for model configuration, eligibility, and instructions for adding a forecasting method.
 
+The [operational planning API](docs/backend-multi-measure/README.md) supports split schedules, multiple demand measures and staffing driven by another period. Try the [synthetic restaurant preview](docs/backend-multi-measure/WORKED_EXAMPLE.md) against the same FastAPI server.
+
 ### Run acceptance tests
 
 Use a Python environment with the dependencies above, writable temporary storage, and a Node version with native TypeScript support (Node 24 works). From the repository root run the following commands.

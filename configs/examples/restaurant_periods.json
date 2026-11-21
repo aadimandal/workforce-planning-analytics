@@ -1,0 +1,279 @@
+{
+  "version": 1,
+  "bucket_minutes": 30,
+  "roles": {
+    "cook": {
+      "hourly_cost": 20
+    },
+    "cashier": {
+      "hourly_cost": 15
+    },
+    "packer": {
+      "hourly_cost": 16
+    }
+  },
+  "product_groups": {
+    "sandwich": {
+      "column": "product",
+      "values": [
+        "sandwich"
+      ]
+    },
+    "salad": {
+      "column": "product",
+      "values": [
+        "salad"
+      ]
+    },
+    "bottle": {
+      "column": "product",
+      "values": [
+        "bottle"
+      ]
+    }
+  },
+  "measures": {
+    "orders": {
+      "unit": "orders",
+      "operation": "count_distinct",
+      "column": "receipt",
+      "forecast": {
+        "candidates": [
+          "seasonal_median"
+        ],
+        "folds": 1,
+        "horizon_days": 2,
+        "min_training_days": 7,
+        "confidence": "Conservative"
+      }
+    },
+    "sandwich": {
+      "unit": "items",
+      "operation": "sum",
+      "column": "quantity",
+      "include_groups": [
+        "sandwich"
+      ],
+      "forecast": {
+        "candidates": [
+          "seasonal_median"
+        ],
+        "folds": 1,
+        "horizon_days": 2,
+        "min_training_days": 7,
+        "confidence": "Conservative"
+      }
+    },
+    "salad": {
+      "unit": "items",
+      "operation": "sum",
+      "column": "quantity",
+      "include_groups": [
+        "salad"
+      ],
+      "forecast": {
+        "candidates": [
+          "seasonal_median"
+        ],
+        "folds": 1,
+        "horizon_days": 2,
+        "min_training_days": 7,
+        "confidence": "Conservative"
+      }
+    },
+    "drinks": {
+      "unit": "items",
+      "operation": "sum",
+      "column": "quantity",
+      "include_groups": [
+        "bottle"
+      ],
+      "forecast": {
+        "candidates": [
+          "seasonal_median"
+        ],
+        "folds": 1,
+        "horizon_days": 2,
+        "min_training_days": 7,
+        "confidence": "Conservative"
+      }
+    }
+  },
+  "defaults": {
+    "shift": {
+      "minimum_hours": 0.5,
+      "maximum_hours": 8
+    }
+  },
+  "period_types": {
+    "prep": {
+      "name": "Morning Prep",
+      "policy": {
+        "measures": [],
+        "roles": {
+          "cook": {
+            "continuity": "core_full_period",
+            "core": 1
+          }
+        },
+        "rules": {
+          "lunch_prep": {
+            "kind": "weighted_ratio",
+            "role": "cook",
+            "combination": "max_with_core",
+            "units_per_worker": 60,
+            "inputs": [
+              {
+                "measure": "sandwich",
+                "source": {
+                  "period_type": "lunch",
+                  "order": "after_destination"
+                }
+              },
+              {
+                "measure": "salad",
+                "source": {
+                  "period_type": "lunch",
+                  "order": "after_destination"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "lunch": {
+      "name": "Lunch Service",
+      "policy": {
+        "rules": {
+          "orders_at_register": {
+            "kind": "ratio",
+            "role": "cashier",
+            "combination": "max_with_core",
+            "inputs": [
+              {
+                "measure": "orders"
+              }
+            ],
+            "units_per_worker": 20
+          },
+          "pack_items": {
+            "kind": "weighted_ratio",
+            "role": "packer",
+            "combination": "dedicated",
+            "inputs": [
+              {
+                "measure": "sandwich"
+              },
+              {
+                "measure": "salad"
+              },
+              {
+                "measure": "drinks"
+              }
+            ],
+            "units_per_worker": 30
+          }
+        }
+      }
+    },
+    "dinner": {
+      "name": "Dinner Service",
+      "policy": {
+        "rules": {
+          "dinner_register": {
+            "kind": "fixed",
+            "role": "cashier",
+            "headcount": 1,
+            "combination": "max_with_core"
+          }
+        }
+      }
+    }
+  },
+  "locations": {
+    "downtown": {
+      "schedule": [
+        {
+          "id": "prep",
+          "period_type": "prep",
+          "start": "08:00",
+          "end": "10:00",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        {
+          "id": "lunch",
+          "period_type": "lunch",
+          "start": "11:00",
+          "end": "14:00",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        {
+          "id": "dinner",
+          "period_type": "dinner",
+          "start": "17:00",
+          "end": "21:00",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        }
+      ]
+    },
+    "north": {
+      "schedule": [
+        {
+          "id": "lunch",
+          "period_type": "lunch",
+          "start": "11:00",
+          "end": "14:00",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        {
+          "id": "dinner",
+          "period_type": "dinner",
+          "start": "17:00",
+          "end": "21:00",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        }
+      ]
+    }
+  }
+}

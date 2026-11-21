@@ -105,6 +105,10 @@ def validate_fixed_coverage(fixed_coverage: pd.DataFrame | None, constraints: Sh
         raise ValueError(f"Fixed coverage input missing: {', '.join(missing)}")
     data = fixed_coverage[list(FIXED_COVERAGE_COLUMNS)].copy()
     data["bucket_start"] = pd.to_datetime(data["bucket_start"], errors="coerce")
+    if "coverage_until" in fixed_coverage:
+        data["coverage_until"] = pd.to_datetime(fixed_coverage["coverage_until"], errors="raise")
+        if not data["coverage_until"].gt(data["bucket_start"]).all():
+            raise ValueError("Continuous coverage must end after it begins.")
     data["minimum_headcount"] = pd.to_numeric(data["minimum_headcount"], errors="coerce")
     data["eligible_roles"] = data["eligible_roles"].map(lambda roles: tuple(roles) if isinstance(roles, (list, tuple)) else ())
     if data.isna().any().any() or (data["minimum_headcount"] < 0).any() or data["eligible_roles"].map(len).eq(0).any():
@@ -117,11 +121,18 @@ def validate_fixed_coverage(fixed_coverage: pd.DataFrame | None, constraints: Sh
 
 
 def optimize(requirements: pd.DataFrame, constraints: ShiftConstraints = ShiftConstraints(),
-             fixed_coverage: pd.DataFrame | None = None) -> dict[str, pd.DataFrame | float | str]:
+             fixed_coverage: pd.DataFrame | None = None, *,
+             full_period_roles: frozenset[str] = frozenset()) -> dict[str, pd.DataFrame | float | str]:
     """Return a minimum-shortage, minimum-cost role-level capacity plan."""
     req = validate_requirements(requirements, constraints)
     fixed = validate_fixed_coverage(fixed_coverage, constraints)
     candidates = candidate_shifts(req, constraints)
+    if full_period_roles:
+        if req.location_id.nunique() != 1 or req.bucket_start.dt.normalize().nunique() != 1:
+            raise ValueError("Full-period role restrictions require one operating period per solve.")
+        entire = (candidates.coverage_start.eq(req.bucket_start.min()) &
+                  candidates.coverage_end.eq(req.bucket_start.max() + pd.Timedelta(minutes=constraints.bucket_minutes)))
+        candidates = candidates.loc[entire | ~candidates.role_id.isin(full_period_roles)].reset_index(drop=True)
     if candidates.empty:
         coverage = req.copy()
         coverage["scheduled_headcount"] = 0
@@ -155,7 +166,7 @@ def optimize(requirements: pd.DataFrame, constraints: ShiftConstraints = ShiftCo
         covered = candidates.index[(candidates["location_id"].eq(row.location_id)) &
                                    (candidates["role_id"].isin(row.eligible_roles)) &
                                    (candidates["coverage_start"] <= row.bucket_start) &
-                                   (candidates["coverage_end"] > row.bucket_start)]
+                                   (candidates["coverage_end"] >= getattr(row, "coverage_until", row.bucket_start + bucket))]
         fixed_rows.extend([fixed_index] * len(covered))
         fixed_cols.extend(covered.tolist())
         fixed_values.extend([1.0] * len(covered))
@@ -195,9 +206,7 @@ def optimize(requirements: pd.DataFrame, constraints: ShiftConstraints = ShiftCo
     quantities = np.rint(stage_two.x[:shift_count]).astype(int)
     shifts = candidates.loc[quantities > 0].copy()
     shifts["headcount"] = quantities[quantities > 0]
-    shifts["estimated_labor_cost"] = shifts.apply(
-        lambda row: row.paid_hours * row.headcount * role_cost[(row.location_id, row.role_id)], axis=1
-    )
+    shifts["estimated_labor_cost"] = labor_cost[quantities > 0] * quantities[quantities > 0]
     scheduled = np.asarray(coverage_matrix @ quantities).reshape(-1).astype(int)
     coverage = req.copy()
     coverage["scheduled_headcount"] = scheduled
