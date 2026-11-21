@@ -328,6 +328,21 @@ class InferenceAPI(unittest.TestCase):
         self.assertEqual(limited["plan"]["weighted_shortage"], 12)
         self.assertEqual(self.client.get(self.base + "/configuration").json()["revision"], 1)
         self.assertEqual(self.client.get(self.base + "/previews/" + result["id"] + "/workbook").status_code, 200)
+        listing = self.client.get(self.base + "/previews").json()
+        self.assertEqual([run["id"] for run in listing], [result["id"]])
+        saved_url = self.base + "/previews/" + result["id"]
+        saved = self.client.get(saved_url).json()
+        self.assertEqual(saved["result"], result)
+        self.assertEqual(saved["source"]["raw_id"], self.source["raw_id"])
+        other = self.client.post("/api/workspaces").json()["id"]
+        self.assertEqual(self.client.get(saved_url.replace(self.wid, other)).status_code, 404)
+        self.post("/proposals/" + draft["id"] + "/apply", dict(approved=True, revision=1))
+        self.assertEqual(self.client.get(saved_url).json(), saved)
+        self.post("/preview", self.query, 409)
+        observed = str(DAY - timedelta(days=1))
+        timing = self.client.get(saved_url + "/timing", params=dict(start=observed, end=observed, station_id="checkout"))
+        self.assertEqual(timing.status_code, 200, timing.text[:1500])
+        self.assertEqual(timing.json()["observed"]["periods"][0]["counts"], 6)
 
     def test_calibration_preview_and_stale_source(self):
         self.setup_source(restaurant())

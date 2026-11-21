@@ -106,7 +106,7 @@ def capacity_fixture(arrival_limited=False):
     return pd.DataFrame(rows)
 
 
-def run(config=None, transactions=None, api=None):
+def run(config=None, transactions=None, api=None, explorer=False):
     from fastapi.testclient import TestClient
     from httpx import Client
     from backend.main import app
@@ -156,6 +156,8 @@ def run(config=None, transactions=None, api=None):
                 joint_workload_rules=["lunch_prep"],
             ),
         )
+        if explorer:
+            print(f"http://127.0.0.1:5173/?workspace={wid}&preview={result['id']}")
         return result, timing
 
 
@@ -164,7 +166,16 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api", help="Optional base URL of a running local FastAPI server")
-    result, timing = run(api=parser.parse_args().api)
+    parser.add_argument("--explorer", action="store_true", help="Create a browsable completed run with repeated throughput levels")
+    args = parser.parse_args()
+    if args.explorer and not args.api:
+        parser.error("--explorer needs --api pointing to the running planner")
+    transactions = None
+    if args.explorer:
+        regular = restaurant()
+        cutoff = str(DAY - timedelta(days=9))
+        transactions = pd.concat([regular.loc[regular.timestamp.str[:10] < cutoff], capacity_fixture()[regular.columns]])
+    result, timing = run(api=args.api, transactions=transactions, explorer=args.explorer)
     print(
         json.dumps(
             dict(

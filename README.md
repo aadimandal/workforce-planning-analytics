@@ -27,6 +27,14 @@ The [operational planning API](docs/backend-multi-measure/README.md) supports sp
 
 The backend can allocate an aggregate forecast to products, explore POS completion patterns and check service-level targets against optimized shifts. Run `python examples/inference_workflows.py` for the integrated synthetic example. [Product-mix and queue modeling](docs/operational-inference/01_ARCHITECTURE.md)
 
+Open **Results & Analysis** to review a completed operational run. For a first walkthrough, start the API and React servers above, then run the following command from the repository root. Open the printed link to inspect product predictions, observed checkout bursts and optimized shifts, or preview a different service time before approving it. The example uses synthetic transactions in a new workspace.
+
+```powershell
+python examples/inference_workflows.py --api http://127.0.0.1:8000 --explorer
+```
+
+The [results explorer guide](docs/operational-inference/RESULTS_EXPLORER.md) covers navigation, the proposal workflow and integration points for the assistant interface.
+
 ### Run acceptance tests
 
 Use a Python environment with the dependencies above, writable temporary storage, and a Node version with native TypeScript support (Node 24 works). From the repository root run the following commands.

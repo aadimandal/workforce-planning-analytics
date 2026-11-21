@@ -113,6 +113,8 @@ class GroupPrediction(Contract):
     group: Id
     point: float
     share: float
+    historical_share: float
+    prior_share: float
     protected_allocation: float
     p50: float
     p80: float
@@ -149,6 +151,7 @@ class MixReport(Contract):
     partition: str
     provenance: dict[str, str]
     products: list[Id]
+    output_products: dict[Id, list[Id]] = {}
     forecast: list[LeafPrediction]
     groups: list[GroupPrediction]
     trace: list[dict]

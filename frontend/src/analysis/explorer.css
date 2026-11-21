@@ -1,0 +1,253 @@
+.analysis {
+  max-width: 1600px;
+}
+.analysis-controls {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.analysis section {
+  margin: 0 0 12px;
+  border-color: #8ba6c2;
+}
+.analysis h3 {
+  font-size: 14px;
+  color: #244a73;
+  margin: 16px 0 7px;
+}
+.analysis p {
+  line-height: 1.45;
+}
+.analysis .run-picker,
+.analysis .filter-strip,
+.analysis-sections,
+.analysis-kpis,
+.analysis .pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 14px;
+}
+.analysis .run-picker {
+  align-items: center;
+}
+.analysis .filter-strip {
+  background: #e6eef8;
+  border: 1px solid #a2b8d2;
+  padding: 8px 12px;
+  margin: 8px 0 12px;
+}
+.analysis .filter-strip label,
+.analysis .run-picker label {
+  font-size: 12px;
+  font-weight: bold;
+  margin: 0;
+}
+.analysis .filter-strip :is(select, input),
+.analysis .run-picker :is(select, input) {
+  display: block;
+  margin: 3px 0 0;
+  max-width: 100%;
+  font-weight: normal;
+}
+.analysis-sections {
+  gap: 4px;
+  margin: 14px 0 0;
+}
+.analysis-sections button[aria-pressed='true'] {
+  background: #fff;
+  border-top: 3px solid #e4a33b;
+  padding-top: 4px;
+  font-weight: bold;
+}
+.analysis-body {
+  min-width: 0;
+}
+.analysis-body.with-inspector {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(240px, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.analysis-view,
+.evidence {
+  min-width: 0;
+}
+.analysis-kpis {
+  gap: 12px;
+  align-items: stretch;
+}
+.analysis-kpis > div {
+  min-width: 110px;
+  padding: 12px;
+  background: #edf4fc;
+  border-left: 3px solid #5684bb;
+}
+.analysis-kpis strong {
+  display: block;
+  font-size: 22px;
+  margin-top: 5px;
+}
+.inspector {
+  position: sticky;
+  top: 8px;
+  max-height: 90vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: 1px solid #376bac;
+  background: #f7fafe;
+  padding: 12px;
+}
+.inspector-title {
+  background: #135dac;
+  color: #fff;
+  margin: -12px -12px 10px;
+  padding: 4px 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.inspector-title button {
+  padding: 1px 6px;
+}
+.analysis-facts {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(0, 2fr);
+  gap: 5px 9px;
+  overflow-wrap: anywhere;
+}
+.analysis-facts dt {
+  color: #465f7c;
+}
+.analysis-facts dd {
+  margin: 0;
+}
+.analysis-warning {
+  border-left: 3px solid #d59a2a;
+  background: #fff7dd;
+  padding: 7px 10px;
+}
+.analysis summary {
+  cursor: pointer;
+  font-weight: bold;
+  padding: 7px 0;
+  color: #204c82;
+}
+.evidence .table {
+  overflow: auto;
+  max-width: 100%;
+}
+.evidence .table :is(th, td) {
+  white-space: normal;
+  min-width: 50px;
+}
+.evidence .table button,
+.pager button {
+  padding: 2px 6px;
+}
+.analysis .pager {
+  align-items: center;
+  justify-content: flex-end;
+  color: #465f7c;
+  font-size: 12px;
+  margin: 4px 0 10px;
+}
+.series {
+  padding: 6px 12px;
+  background: #f2f6fb;
+  border: 1px solid #cad8e8;
+  margin-bottom: 6px;
+}
+.legend {
+  margin-right: 10px;
+}
+.legend::before {
+  content: '';
+  display: inline-block;
+  background: var(--series);
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+}
+.series-0 {
+  --series: #3377b5;
+}
+.series-1 {
+  --series: #b06c17;
+}
+.series-2 {
+  --series: #478763;
+}
+.bars {
+  display: flex;
+  gap: 3px;
+  align-items: end;
+  border-bottom: 1px solid #819ab7;
+  margin-top: 6px;
+}
+.bars > button,
+.bars > span {
+  display: flex;
+  flex: 1;
+  align-items: end;
+  justify-content: center;
+  min-width: 0;
+  background: transparent;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  height: 74px;
+}
+.bars i {
+  background: var(--series);
+  width: 24%;
+  min-width: 1px;
+}
+.analysis .edit-pane {
+  margin: 8px 0;
+  padding: 8px 14px;
+  border-left: 3px solid #7093bc;
+  background: #f4f7fb;
+}
+.completion-plot {
+  margin: 10px 0;
+  padding: 10px 14px;
+  background: #eff5fa;
+}
+.completion-plot div {
+  position: relative;
+  height: 34px;
+  margin: 8px 4px 0;
+  border-bottom: 1px solid #6289b3;
+}
+.completion-plot button {
+  position: absolute;
+  bottom: 0;
+  width: 5px;
+  height: 25px;
+  padding: 0;
+  background: #3377b5;
+  transform: translateX(-50%);
+}
+.completion-plot button:focus-visible {
+  z-index: 1;
+}
+.completion-plot small {
+  display: flex;
+  justify-content: space-between;
+}
+@media (max-width: 960px) {
+  .analysis-body.with-inspector {
+    display: flex;
+    flex-direction: column-reverse;
+  }
+  .inspector,
+  .analysis-view {
+    width: 100%;
+  }
+  .inspector {
+    position: static;
+    max-height: 55vh;
+  }
+}

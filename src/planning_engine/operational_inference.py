@@ -52,8 +52,10 @@ def allocated_forecast(cfg, history, raw, prepared, periods, requested, compare_
         reports.append(report)
         leaf = np.array([r["protected_allocation"] for r in report["forecast"]]).reshape(len(target), -1)
         point = np.array([r["point"] for r in report["forecast"]]).reshape(len(target), -1)
+        report["output_products"] = {}
         for mid in mix.outputs:
             mask = projection(cfg, mix, report["products"], mid)
+            report["output_products"][mid] = [sku for sku, included in zip(report["products"], mask) if included]
             child = target[["period_id", "location_id", "bucket_start", "period_type", "confidence_label"]].copy()
             child = child.assign(
                 measure_id=mid,

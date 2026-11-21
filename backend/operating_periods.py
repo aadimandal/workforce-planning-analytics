@@ -1,7 +1,7 @@
 """Versioned operational planning routes sharing the existing upload and workspace lifecycle."""
 import hashlib
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -156,6 +156,29 @@ class PreviewResult(Contract):
     warnings: list[dict]
     demand: list[dict]
     scorecard: list[dict]
+
+
+class PreviewSummary(Horizon):
+    id: str
+    created_at: datetime
+    revision: int
+    origin: str
+
+
+class PreparedSource(Contract):
+    raw_id: str
+    candidate_revision: int
+    columns: Columns
+    observations: list[Observation]
+
+
+class SavedPreview(Contract):
+    created_at: datetime
+    result: PreviewResult
+    # Keep sparse policy documents sparse. Materializing schema defaults changes inheritance.
+    configuration: dict
+    request: dict
+    source: PreparedSource | None
 
 
 def digest(value):
@@ -480,17 +503,50 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations):
         result = dict(id=identifier, revision=payload.revision, dataset_revision=payload.dataset_revision, origin=payload.origin,
                       workbook_measure=payload.workbook_measure, plan=plan, comparisons=comparisons, resolved=describe(resolved),
                       warnings=warnings, demand=records(forecast), scorecard=records(scores),product_mix=reports,queue_recommendations=queues)
+        response = PreviewResult.model_validate(result)
+        serialized = response.model_dump(mode="json")
         with lock:
             snapshot(wid, payload)
-            results[wid, identifier] = result
-        return result
+            source = None
+            if candidate is not None:
+                source = dict(raw_id=prepared.raw_id, candidate_revision=prepared.candidate_revision,
+                              columns=prepared.columns.model_dump(mode="json"),
+                              observations=[s.model_dump(mode="json") for s in prepared.complete_observations])
+            results[wid, identifier] = dict(result=serialized, request=payload.model_dump(mode="json", exclude_none=True),
+                configuration=cfg.model_dump(mode="json", exclude_unset=True), source=source,
+                created_at=datetime.now(timezone.utc).isoformat())
+        return response
+
+    @router.get(base + "/previews", response_model=list[PreviewSummary])
+    def completed(wid: str):
+        with lock:
+            state(wid)
+            return [dict(id=identifier, created_at=item["created_at"], start=item["request"]["start"],
+                         end=item["request"]["end"], revision=item["request"]["revision"], origin=item["request"]["origin"])
+                    for (owner, identifier), item in reversed(results.items())
+                    if owner == wid and "proposal_id" not in item["request"]]
+
+    @router.get(base + "/previews/{identifier}", response_model=SavedPreview)
+    def reopen(wid: str, identifier: str):
+        with lock:
+            item = results.get((wid, identifier))
+            if item is None:
+                raise HTTPException(404, "Unknown preview.")
+            return item
+
+    @router.get(base + "/previews/{identifier}/timing", response_model=TimingResult)
+    def saved_timing(wid: str, identifier: str, station_id: Id, start: date, end: date):
+        item = reopen(wid, identifier)
+        source = item["source"]
+        require(source is not None, "missing_source", "This run has no prepared transaction source.")
+        raw = raw_datasets[source["raw_id"]]
+        evidence = timing_evidence(Configuration.model_validate(item["configuration"]), raw,
+                                   Columns.model_validate(source["columns"]), station_id, start, end)
+        return {**evidence, "conditional_comparison": []}
 
     @router.get(base + "/previews/{identifier}/workbook")
     def download(wid: str, identifier: str, scenario: Mode | None = None):
-        with lock:
-            result = results.get((wid, identifier))
-        if not result:
-            raise HTTPException(404, "Unknown preview.")
+        result = reopen(wid, identifier)["result"]
         if scenario:
             if scenario not in result["comparisons"]:
                 raise HTTPException(404, "Unknown comparison.")
