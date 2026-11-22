@@ -9,21 +9,38 @@ export type CalendarConfig = {
   special_operating_hours?:Record<string, string>;
 };
 
+/** Opening window as percentages of the day, or null if the text is not HH:MM-HH:MM. */
+function openSpan(value:string):[number, number]|null {
+  const match = /^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const start = (Number(match[1]) * 60 + Number(match[2])) / 14.4, end = (Number(match[3]) * 60 + Number(match[4])) / 14.4;
+  return end > start && end <= 100 ? [start, end] : null;
+}
+
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 export function CalendarEditor<T extends CalendarConfig>({config, onChange}:{config:T; onChange:(config:T)=>void}) {
   const closed = config.closed_weekdays ?? [];
   return <>
-    <h2>Operating hours</h2>
     <label>Planning interval <select value={config.bucket_minutes} onChange={event=>onChange({...config, bucket_minutes:Number(event.target.value)})}>
       {![15,30,60].includes(config.bucket_minutes) && <option value={config.bucket_minutes}>{config.bucket_minutes} minutes</option>}
       {[15,30,60].map(minutes=><option key={minutes} value={minutes}>{minutes} minutes</option>)}
     </select></label>
-    <p>Changing the interval may require importing the demand data again.</p>
-    {weekdays.map((day, index)=><div key={day}>
-      <label>{day} hours <input aria-label={`${day} hours`} value={config.operating_hours[String(index)] ?? ''} onChange={event=>onChange({...config, operating_hours:{...config.operating_hours, [String(index)]:event.target.value}})} placeholder="09:00-17:00" /></label>
-      <label><input type="checkbox" checked={closed.includes(index)} onChange={event=>onChange({...config, closed_weekdays:event.target.checked?[...closed,index]:closed.filter(value=>value!==index)})}/> Closed every {day}</label>
-    </div>)}
+    <p className="hint">Changing the interval may require importing the demand data again.</p>
+    <div className="week" role="group" aria-label="Weekly opening hours">
+      <div className="week-scale" aria-hidden="true"><span/><span/>{[0,6,12,18,24].map(h=><i key={h} style={{left:`${h/24*100}%`}}>{h===0||h===24?'12a':h===12?'12p':h<12?`${h}a`:`${h-12}p`}</i>)}</div>
+      {weekdays.map((day, index)=>{
+        const value = config.operating_hours[String(index)] ?? '';
+        const isClosed = closed.includes(index);
+        const span = openSpan(value);
+        return <div key={day} className={isClosed ? 'week-row closed' : 'week-row'}>
+          <span className="week-day">{day.slice(0,3)}<span className="visually-hidden">{day.slice(3)}</span></span>
+          <input aria-label={`${day} hours`} value={value} disabled={isClosed} onChange={event=>onChange({...config, operating_hours:{...config.operating_hours, [String(index)]:event.target.value}})} placeholder="09:00-17:00" />
+          <span className="week-track" aria-hidden="true">{!isClosed && span && <b style={{left:`${span[0]}%`, width:`${span[1]-span[0]}%`}}/>}</span>
+          <label className="week-closed"><input type="checkbox" checked={isClosed} onChange={event=>onChange({...config, closed_weekdays:event.target.checked?[...closed,index]:closed.filter(value=>value!==index)})}/> Closed<span className="visually-hidden"> every {day}</span></label>
+        </div>;
+      })}
+    </div>
     <details><summary>Closures and special hours</summary>
       <DateExceptionsEditor config={config} onChange={onChange}/>
     </details>

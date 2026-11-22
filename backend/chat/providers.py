@@ -1,0 +1,150 @@
+"""Language-model providers with tool calling.
+
+Configure with environment variables (or a `.env` file in the project root):
+
+  Claude (Anthropic API)                 Local model with Ollama (nothing leaves the computer)
+  WPA_CHAT_PROVIDER=anthropic            WPA_CHAT_PROVIDER=ollama
+  ANTHROPIC_API_KEY=sk-ant-...           WPA_CHAT_MODEL=qwen2.5:7b        (default)
+  WPA_CHAT_MODEL=claude-sonnet-5-5       WPA_CHAT_BASE_URL=http://localhost:11434/v1  (default)
+
+  Any OpenAI-compatible server: WPA_CHAT_PROVIDER=openai, WPA_CHAT_BASE_URL, OPENAI_API_KEY, WPA_CHAT_MODEL.
+
+Transcripts use one neutral format:
+  {"role": "user", "text": ...}
+  {"role": "assistant", "text": ..., "tool_calls": [{"id", "name", "args"}]}
+  {"role": "tool", "id": ..., "name": ..., "content": "<json text>"}
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from urllib.parse import urlparse
+
+import httpx
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def load_env_file(path: Path = ROOT / ".env") -> None:
+    """Read KEY=VALUE lines from .env without overriding real environment variables."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+class Provider:
+    name = "none"
+    model = ""
+    local = False
+
+    def complete(self, system: str, transcript: list[dict], tools: list[dict]) -> dict:
+        """Return {"text": str, "tool_calls": [{"id", "name", "args"}]}."""
+        raise NotImplementedError
+
+    def describe(self) -> dict:
+        return {"provider": self.name, "model": self.model, "local": self.local}
+
+
+class AnthropicProvider(Provider):
+    name = "anthropic"
+
+    def __init__(self, api_key: str, model: str, post=httpx.post):
+        self.api_key, self.model, self.post = api_key, model, post
+
+    @staticmethod
+    def to_messages(transcript):
+        messages = []
+        for turn in transcript:
+            if turn["role"] == "user":
+                if messages and messages[-1]["role"] == "user" and isinstance(messages[-1]["content"], list):
+                    messages[-1]["content"].append({"type": "text", "text": turn["text"]})
+                else:
+                    messages.append({"role": "user", "content": turn["text"]})
+            elif turn["role"] == "assistant":
+                content = [{"type": "text", "text": turn["text"]}] if turn.get("text") else []
+                content += [{"type": "tool_use", "id": c["id"], "name": c["name"], "input": c["args"]} for c in turn.get("tool_calls", [])]
+                messages.append({"role": "assistant", "content": content})
+            else:
+                result = {"type": "tool_result", "tool_use_id": turn["id"], "content": turn["content"]}
+                if messages and messages[-1]["role"] == "user" and isinstance(messages[-1]["content"], list):
+                    messages[-1]["content"].append(result)   # several tool results go back in one user turn
+                else:
+                    messages.append({"role": "user", "content": [result]})
+        return messages
+
+    def complete(self, system, transcript, tools):
+        response = self.post("https://api.anthropic.com/v1/messages",
+                             headers={"x-api-key": self.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+                             json={"model": self.model, "max_tokens": 1500, "system": system, "tools": tools,
+                                   "messages": self.to_messages(transcript)}, timeout=90)
+        response.raise_for_status()
+        body = response.json()
+        text = "".join(b.get("text", "") for b in body["content"] if b.get("type") == "text")
+        calls = [{"id": b["id"], "name": b["name"], "args": b.get("input") or {}} for b in body["content"] if b.get("type") == "tool_use"]
+        return {"text": text, "tool_calls": calls}
+
+
+class OpenAICompatibleProvider(Provider):
+    """OpenAI chat-completions format: Ollama, LM Studio, vLLM, OpenAI and others."""
+    name = "openai-compatible"
+
+    def __init__(self, base_url: str, model: str, api_key: str = "", post=httpx.post, name: str | None = None):
+        self.base_url, self.model, self.api_key, self.post = base_url.rstrip("/"), model, api_key, post
+        self.name = name or self.name
+        self.local = urlparse(self.base_url).hostname in ("localhost", "127.0.0.1", "::1", "host.docker.internal")
+
+    @staticmethod
+    def to_messages(system, transcript):
+        messages = [{"role": "system", "content": system}]
+        for turn in transcript:
+            if turn["role"] == "user":
+                messages.append({"role": "user", "content": turn["text"]})
+            elif turn["role"] == "assistant":
+                message = {"role": "assistant", "content": turn.get("text") or ""}
+                if turn.get("tool_calls"):
+                    message["tool_calls"] = [{"id": c["id"], "type": "function",
+                                              "function": {"name": c["name"], "arguments": json.dumps(c["args"])}} for c in turn["tool_calls"]]
+                messages.append(message)
+            else:
+                messages.append({"role": "tool", "tool_call_id": turn["id"], "name": turn["name"], "content": turn["content"]})
+        return messages
+
+    def complete(self, system, transcript, tools):
+        headers = {"content-type": "application/json"}
+        if self.api_key:
+            headers["authorization"] = f"Bearer {self.api_key}"
+        response = self.post(f"{self.base_url}/chat/completions", headers=headers, timeout=180, json={
+            "model": self.model, "messages": self.to_messages(system, transcript), "temperature": 0.2,
+            "tools": [{"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}} for t in tools]})
+        response.raise_for_status()
+        message = response.json()["choices"][0]["message"]
+        calls = []
+        for i, call in enumerate(message.get("tool_calls") or []):
+            raw = call["function"].get("arguments") or "{}"
+            try:
+                args = json.loads(raw) if isinstance(raw, str) else raw
+            except json.JSONDecodeError:
+                args = {}
+            calls.append({"id": call.get("id") or f"call_{i}", "name": call["function"]["name"], "args": args or {}})
+        return {"text": message.get("content") or "", "tool_calls": calls}
+
+
+def provider_from_env() -> Provider | None:
+    load_env_file()
+    kind = os.environ.get("WPA_CHAT_PROVIDER", "").strip().lower()
+    model = os.environ.get("WPA_CHAT_MODEL", "").strip()
+    if not kind and os.environ.get("ANTHROPIC_API_KEY"):
+        kind = "anthropic"
+    if kind == "anthropic" and os.environ.get("ANTHROPIC_API_KEY"):
+        return AnthropicProvider(os.environ["ANTHROPIC_API_KEY"], model or "claude-sonnet-5-5")
+    if kind == "ollama":
+        return OpenAICompatibleProvider(os.environ.get("WPA_CHAT_BASE_URL", "http://localhost:11434/v1"), model or "qwen2.5:7b", name="ollama")
+    if kind == "openai" and os.environ.get("WPA_CHAT_BASE_URL", "https://api.openai.com/v1"):
+        return OpenAICompatibleProvider(os.environ.get("WPA_CHAT_BASE_URL", "https://api.openai.com/v1"), model or "gpt-4o-mini",
+                                        os.environ.get("OPENAI_API_KEY", ""))
+    return None

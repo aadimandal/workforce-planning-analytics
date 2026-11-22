@@ -6,15 +6,15 @@
   border: 0;
   padding: 0;
   min-width: 0;
+  background: transparent;
 }
 .analysis section {
-  margin: 0 0 12px;
-  border-color: #8ba6c2;
+  margin: 0 0 16px;
 }
 .analysis h3 {
-  font-size: 14px;
-  color: #244a73;
-  margin: 16px 0 7px;
+  font-size: 16px;
+  color: var(--ink);
+  margin: 22px 0 10px;
 }
 .analysis p {
   line-height: 1.45;
@@ -33,33 +33,48 @@
   align-items: center;
 }
 .analysis .filter-strip {
-  background: #e6eef8;
-  border: 1px solid #a2b8d2;
-  padding: 8px 12px;
-  margin: 8px 0 12px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 8px 0 16px;
 }
 .analysis .filter-strip label,
 .analysis .run-picker label {
-  font-size: 12px;
-  font-weight: bold;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
   margin: 0;
 }
 .analysis .filter-strip :is(select, input),
 .analysis .run-picker :is(select, input) {
   display: block;
-  margin: 3px 0 0;
+  margin: 5px 0 0;
   max-width: 100%;
-  font-weight: normal;
+  font-weight: 400;
 }
 .analysis-sections {
-  gap: 4px;
-  margin: 14px 0 0;
+  gap: 4px 18px;
+  margin: 18px 0 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.analysis-sections button {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0 2px;
+  min-height: 40px;
+  color: var(--ink-soft);
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+}
+.analysis-sections button:hover {
+  color: var(--ink);
 }
 .analysis-sections button[aria-pressed='true'] {
-  background: #fff;
-  border-top: 3px solid #e4a33b;
-  padding-top: 4px;
-  font-weight: bold;
+  color: var(--ink);
+  border-bottom-color: var(--marker);
+  font-weight: 700;
 }
 .analysis-body {
   min-width: 0;
@@ -67,7 +82,7 @@
 .analysis-body.with-inspector {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(240px, 1fr);
-  gap: 12px;
+  gap: 20px;
   align-items: start;
 }
 .analysis-view,
@@ -78,16 +93,31 @@
   gap: 12px;
   align-items: stretch;
 }
+.analysis-kpis {
+  border-top: 3px solid var(--ink);
+  border-bottom: 1px solid var(--rule);
+  gap: 0;
+  margin-bottom: 14px;
+}
 .analysis-kpis > div {
-  min-width: 110px;
-  padding: 12px;
-  background: #edf4fc;
-  border-left: 3px solid #5684bb;
+  min-width: 130px;
+  flex: 1;
+  padding: 14px 18px 16px 0;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+}
+.analysis-kpis > div + div {
+  padding-left: 18px;
+  border-left: 1px solid var(--rule);
 }
 .analysis-kpis strong {
   display: block;
-  font-size: 22px;
-  margin-top: 5px;
+  font-size: 28px;
+  font-variation-settings: 'wdth' 112;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin-top: 4px;
 }
 .inspector {
   position: sticky;
@@ -95,21 +125,24 @@
   max-height: 90vh;
   overflow: auto;
   overflow-wrap: anywhere;
-  border: 1px solid #376bac;
-  background: #f7fafe;
-  padding: 12px;
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--marker);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 14px 16px;
 }
 .inspector-title {
-  background: #135dac;
-  color: #fff;
-  margin: -12px -12px 10px;
-  padding: 4px 9px;
+  font-weight: 700;
+  color: var(--ink);
+  margin: 0 0 12px;
+  padding: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 .inspector-title button {
-  padding: 1px 6px;
+  min-height: 30px;
+  padding: 0 10px;
 }
 .analysis-facts {
   display: grid;
@@ -118,21 +151,23 @@
   overflow-wrap: anywhere;
 }
 .analysis-facts dt {
-  color: #465f7c;
+  color: var(--ink-soft);
+  font-size: 13.5px;
 }
 .analysis-facts dd {
   margin: 0;
 }
 .analysis-warning {
-  border-left: 3px solid #d59a2a;
-  background: #fff7dd;
-  padding: 7px 10px;
+  border-left: 4px solid var(--orange);
+  background: #FFF6E8;
+  border-radius: 0 6px 6px 0;
+  padding: 10px 14px;
 }
 .analysis summary {
   cursor: pointer;
-  font-weight: bold;
+  font-weight: 650;
   padding: 7px 0;
-  color: #204c82;
+  color: var(--ink);
 }
 .evidence .table {
   overflow: auto;
@@ -144,20 +179,22 @@
 }
 .evidence .table button,
 .pager button {
-  padding: 2px 6px;
+  min-height: 30px;
+  padding: 0 10px;
 }
 .analysis .pager {
   align-items: center;
   justify-content: flex-end;
-  color: #465f7c;
-  font-size: 12px;
+  color: var(--ink-soft);
+  font-size: 13px;
   margin: 4px 0 10px;
 }
 .series {
-  padding: 6px 12px;
-  background: #f2f6fb;
-  border: 1px solid #cad8e8;
-  margin-bottom: 6px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  margin-bottom: 8px;
 }
 .legend {
   margin-right: 10px;
@@ -166,25 +203,27 @@
   content: '';
   display: inline-block;
   background: var(--series);
-  width: 9px;
-  height: 9px;
-  margin-right: 5px;
+  width: 12px;
+  height: 5px;
+  border-radius: 1px;
+  vertical-align: 2px;
+  margin-right: 6px;
 }
 .series-0 {
-  --series: #3377b5;
+  --series: var(--marker);
 }
 .series-1 {
-  --series: #b06c17;
+  --series: var(--orange);
 }
 .series-2 {
-  --series: #478763;
+  --series: var(--green);
 }
 .bars {
   display: flex;
   gap: 3px;
   align-items: end;
-  border-bottom: 1px solid #819ab7;
-  margin-top: 6px;
+  border-bottom: 1px solid var(--rule);
+  margin-top: 8px;
 }
 .bars > button,
 .bars > span {
@@ -198,36 +237,44 @@
   border: 0;
   border-radius: 0;
   height: 74px;
+  min-height: 0;
 }
 .bars i {
   background: var(--series);
   width: 24%;
   min-width: 1px;
+  border-radius: 2px 2px 0 0;
 }
 .analysis .edit-pane {
-  margin: 8px 0;
-  padding: 8px 14px;
-  border-left: 3px solid #7093bc;
-  background: #f4f7fb;
+  margin: 10px 0;
+  padding: 12px 16px;
+  border-left: 3px solid var(--marker);
+  background: var(--surface);
+  border-radius: 0 8px 8px 0;
 }
 .completion-plot {
-  margin: 10px 0;
-  padding: 10px 14px;
-  background: #eff5fa;
+  margin: 12px 0;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
 }
 .completion-plot div {
   position: relative;
   height: 34px;
   margin: 8px 4px 0;
-  border-bottom: 1px solid #6289b3;
+  border-bottom: 1px solid var(--rule);
 }
 .completion-plot button {
   position: absolute;
   bottom: 0;
   width: 5px;
   height: 25px;
+  min-height: 0;
   padding: 0;
-  background: #3377b5;
+  border: 0;
+  border-radius: 2px;
+  background: var(--marker);
   transform: translateX(-50%);
 }
 .completion-plot button:focus-visible {

@@ -655,3 +655,8 @@ def scenario_workbook(identifier: str, label: str):
     content = write_plan_workbook(scenario["forecast"], scenario["plan"])
     return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="staffing_schedule_{label.lower()}.xlsx"'})
+
+
+from backend.chat import build_router as build_chat_router  # noqa: E402
+
+app.include_router(build_chat_router(dataset_lookup=datasets.get))

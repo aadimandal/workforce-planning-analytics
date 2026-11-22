@@ -258,3 +258,7 @@ We thank our industry partner for data access and the operating knowledge that s
 This repository is a portfolio showcase built on synthetic examples. It is separate from the application delivered to the project partner and contains none of the partner's data.
 
 It stays private until written approval is received for public release.
+
+## Ask the planner (chat)
+
+The React app opens on a chat page. Managers ask questions such as "How many trainers do I need next week?", "Show me Saturday's schedule", "Where are the gaps?" or "What if bookings go up 20%?". The backend runs the forecast and shift optimizer and answers with charts, tables and an Excel download. See [docs/chat_planner.md](docs/chat_planner.md).
