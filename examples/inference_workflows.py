@@ -5,6 +5,7 @@ import heapq
 import sys
 from datetime import date, timedelta
 from pathlib import Path
+from urllib.parse import urlencode
 
 import pandas as pd
 
@@ -157,7 +158,11 @@ def run(config=None, transactions=None, api=None, explorer=False):
             ),
         )
         if explorer:
-            print(f"http://127.0.0.1:5173/?workspace={wid}&preview={result['id']}")
+            handoff = client.post(f"/api/workspaces/{wid}/access-transfer")
+            handoff.raise_for_status()
+            query = urlencode({"workspace": wid, "preview": result["id"]})
+            fragment = urlencode({"access": handoff.json()["code"]})
+            print(f"http://127.0.0.1:5173/?{query}#{fragment}")
         return result, timing
 
 

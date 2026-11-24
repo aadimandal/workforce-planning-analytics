@@ -16,7 +16,9 @@ import { Comparison, Review } from './draft';
 import { ReviewContext, reviewContext } from './context';
 import './explorer.css';
 
-export function ResultsExplorer({ base, workspace }: { base: string; workspace: string }) {
+export function ResultsExplorer({ base, workspace, onAsk }: {
+  base: string; workspace: string; onAsk: (workspaceId: string, runId: string) => void;
+}) {
   const params = new URLSearchParams(location.search),
     linked = params.get('workspace') ?? '';
   const [input, setInput] = useState(linked || workspace),
@@ -101,7 +103,10 @@ export function ResultsExplorer({ base, workspace }: { base: string; workspace: 
                   }
                 >
                   Download selected workbook
-                </a>
+                </a>{' · '}
+                <button className="link" onClick={() => onAsk(a.workspace, planFor(run!, a.filters.scenario).run_id ?? run!.id)}>
+                  Ask about this run
+                </button>
               </p>
             )}
           </section>

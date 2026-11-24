@@ -144,8 +144,8 @@ class Queue(Contract):
     service_group_seconds: dict[Id, Positive] = {}
     service_group_weights: dict[Id, Probability] = {}
     active_servers: int = Field(1, ge=0, le=64)
-    server_candidates: list[Annotated[int, Field(ge=1, le=64)]] = Field(
-        default=[1, 2, 3], min_length=1, max_length=16
+    server_candidates: list[Annotated[int, Field(ge=0, le=64)]] = Field(
+        default=[0, 1, 2, 3], min_length=1, max_length=16
     )
     initial_queue: int = Field(0, ge=0, le=1000)
     boundary: Literal["stop_at_close", "carry_adjacent"] = "stop_at_close"

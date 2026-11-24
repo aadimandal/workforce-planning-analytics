@@ -83,8 +83,14 @@ class ApiWorkflowTest(unittest.TestCase):
             selected_plan = {key: pd.DataFrame(scenario[key]) for key in ('coverage', 'shifts')}
             reference = write_plan_workbook(pd.DataFrame(scenario['forecast']), selected_plan)
             direct_book = load_workbook(io.BytesIO(reference), data_only=True)
-            self.assertEqual(actual_book.sheetnames, direct_book.sheetnames)
-            for name in actual_book.sheetnames:
+            self.assertEqual(actual_book.sheetnames, direct_book.sheetnames + [
+                "Planning run", "Summary", "Forecast data", "Role shifts", "Ordinary coverage", "Fixed coverage", "Shortages"])
+            self.assertEqual(dict(actual_book["Planning run"].values)["Run ID"], scenario["run_id"])
+            export_summary = dict(actual_book["Summary"].values)
+            for metric in ("paid_hours", "active_hours", "estimated_labor_cost", "uncovered_worker_slots"):
+                self.assertAlmostEqual(export_summary[metric], scenario["summary"][metric])
+            self.assertEqual(client.get(scenario["download_url"]).content, response.content)
+            for name in direct_book.sheetnames:
                 self.assertEqual(list(actual_book[name].values), list(direct_book[name].values))
                 self.assertEqual(actual_book[name].freeze_panes, 'A3')
                 self.assertEqual(actual_book[name]['A1'].fill.fgColor, direct_book[name]['A1'].fill.fgColor)

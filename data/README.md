@@ -2,10 +2,10 @@
 
 Real partner data is **never** committed to this repository.
 
-`sample/` holds a fixed-seed synthetic dataset with generic column names, plus
-a de-identified Coffee Shop demonstration workbook used only by the local app.
-Neither contains partner data. These files let a visitor run the pipeline end
-to end:
+`sample/` holds synthetic data with generic column names. The Coffee Shop
+workbook contains 18 weeks of invented baskets at stores North and South.
+Recreate its transaction rows with `python src/generate_coffee_demo.py`.
+Run the historical staffing pipeline with the sample CSV files.
 
 ```bash
 python src/baseline_pipeline.py --data-dir data/sample --location-name "Site A" \

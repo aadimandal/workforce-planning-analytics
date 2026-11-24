@@ -20,8 +20,11 @@ class RegistryTest(unittest.TestCase):
         self.assertFalse({'seasonal_ewma_tuned','holt_slot_damped','holt_winters_multiplicative'} & set(default_models()))
         history = sample_demand()
         history.loc[0, 'demand_units'] = 0
-        with patch.dict('backend.main.datasets', {'fixture': history}):
-            metadata = client.get('/api/forecast/models', params={'dataset_id':'fixture'}).json()
+        workspace = client.post('/api/workspaces').json()['id']
+        uploaded = client.post('/api/datasets', params={'workspace_id':workspace},
+                               files={'file': ('history.csv', history.to_csv(index=False), 'text/csv')})
+        self.assertEqual(uploaded.status_code, 200, uploaded.text)
+        metadata = client.get('/api/forecast/models', params={'dataset_id':uploaded.json()['id']}).json()
         catalog = {item['id']:item for item in metadata}
         self.assertNotIn('test_constant', catalog)
         self.assertFalse(catalog['holt_winters_multiplicative']['eligible'])

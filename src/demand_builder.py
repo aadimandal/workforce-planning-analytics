@@ -1,6 +1,7 @@
 """Turn a simple sales or booking export into canonical planning demand."""
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from planning_calendar import is_closed_date, staffed_window
@@ -64,24 +65,28 @@ def build_demand(source: pd.DataFrame, timestamp_column: str, bucket_minutes: in
         if quantity_column not in source.columns:
             raise ValueError("Choose a quantity column from the uploaded file.")
         data["demand_units"] = pd.to_numeric(source[quantity_column], errors="coerce")
-        invalid |= data["demand_units"].isna() | (data["demand_units"] < 0)
+        invalid |= ~np.isfinite(data["demand_units"]) | (data["demand_units"] < 0)
     else:
         data["demand_units"] = 1.0
     data = data.loc[~invalid].copy()
     if data.empty:
         raise ValueError("No usable rows remain after reading the selected timestamp and demand columns.")
+    if not pd.api.types.is_datetime64_any_dtype(data["bucket_start"]) or data["bucket_start"].dt.tz is not None:
+        raise ValueError("Use local business timestamps without timezone offsets.")
     data["bucket_start"] = data["bucket_start"].dt.floor(f"{bucket_minutes}min")
     observed = data.groupby(["location_id", "bucket_start"], as_index=False)["demand_units"].sum()
 
     rows = []
-    for date in pd.date_range(observed["bucket_start"].min().normalize(), observed["bucket_start"].max().normalize(), freq="D"):
-        for location_id in sorted(observed["location_id"].unique()):
+    for location_id, location_rows in observed.groupby("location_id"):
+        dates = location_rows["bucket_start"].dt.normalize()
+        for date in pd.date_range(dates.min(), dates.max(), freq="D"):
             if is_closed_date(date, config, location_id):
                 continue
             start, end = staffed_window(date, config, location_id)
             for bucket_start in pd.date_range(start, end - pd.Timedelta(minutes=bucket_minutes), freq=f"{bucket_minutes}min"):
                 rows.append({"location_id": location_id, "bucket_start": bucket_start})
-    calendar = pd.DataFrame(rows).drop_duplicates()
+    calendar = pd.DataFrame(rows, columns=["location_id", "bucket_start"]).drop_duplicates()
+    calendar["bucket_start"] = pd.to_datetime(calendar["bucket_start"])
     outside = observed.merge(calendar, on=["location_id", "bucket_start"], how="left", indicator=True)
     issues = outside.loc[outside["_merge"].eq("left_only"), ["location_id", "bucket_start", "demand_units"]].copy()
     if not issues.empty:

@@ -18,13 +18,13 @@ SUMMARY_FILL = PatternFill("solid", fgColor="D9EAF7")
 def _shift_slots(shifts: pd.DataFrame, location_id: str, day: pd.Timestamp) -> list[dict]:
     slots = []
     subset = shifts[(shifts["location_id"].eq(location_id)) &
-                    (shifts["shift_start"].dt.normalize().eq(day))]
+                    (shifts["coverage_start"].dt.normalize().eq(day))]
     counts: dict[str, int] = defaultdict(int)
-    for shift in subset.sort_values(["shift_start", "role_id"]).itertuples(index=False):
+    for shift in subset.sort_values(["coverage_start", "role_id"]).itertuples(index=False):
         for _ in range(int(shift.headcount)):
             counts[shift.role_id] += 1
             slots.append({"role_id": shift.role_id, "label": f"{shift.role_id} {counts[shift.role_id]}",
-                          "start": shift.shift_start, "end": shift.shift_end})
+                          "start": shift.coverage_start, "end": shift.coverage_end})
     return slots
 
 
@@ -36,6 +36,8 @@ def write_schedule_workbook(path: Path, forecast: pd.DataFrame, coverage: pd.Dat
                            (shifts, ["shift_start", "shift_end"])):
         for column in columns:
             frame[column] = pd.to_datetime(frame[column])
+    for column, fallback in (("coverage_start", "shift_start"), ("coverage_end", "shift_end")):
+        shifts[column] = pd.to_datetime(shifts[column] if column in shifts else shifts[fallback])
     workbook = Workbook()
     workbook.remove(workbook.active)
     role_colors: dict[str, str] = {}
@@ -70,8 +72,8 @@ def write_schedule_workbook(path: Path, forecast: pd.DataFrame, coverage: pd.Dat
                 row += 1
                 worksheet.cell(row, 1, "Time")
                 for index, slot in enumerate(slots, start=2):
-                    worksheet.cell(row, index, slot["label"])
-                for index, label in enumerate(["Required workers", "Scheduled workers", "Shortage", "Raw forecast"], start=summary_start):
+                    worksheet.cell(row, index, slot["label"]).data_type = "s"
+                for index, label in enumerate(["Required workers (ordinary)", "Scheduled workers", "Shortage (ordinary)", "Raw forecast"], start=summary_start):
                     worksheet.cell(row, index, label)
                 for column in range(1, title_end + 1):
                     cell = worksheet.cell(row, column)
@@ -84,10 +86,11 @@ def write_schedule_workbook(path: Path, forecast: pd.DataFrame, coverage: pd.Dat
                     for index, slot in enumerate(slots, start=2):
                         if slot["start"] <= stat.bucket_start < slot["end"]:
                             cell = worksheet.cell(row, index, slot["role_id"])
+                            cell.data_type = "s"
                             role_colors.setdefault(slot["role_id"], ROLE_FILLS[len(role_colors) % len(ROLE_FILLS)])
                             cell.fill, cell.alignment = PatternFill("solid", fgColor=role_colors[slot["role_id"]]), Alignment(horizontal="center")
                     for index, value in enumerate([stat.required_workers, stat.scheduled_workers, stat.shortage, stat.prediction], start=summary_start):
-                        cell = worksheet.cell(row, index, value)
+                        cell = worksheet.cell(row, index, None if pd.isna(value) else value)
                         cell.fill, cell.alignment = SUMMARY_FILL, Alignment(horizontal="center")
                         cell.number_format = "0.0" if index == summary_start + 3 else "0"
                     row += 1
@@ -97,5 +100,7 @@ def write_schedule_workbook(path: Path, forecast: pd.DataFrame, coverage: pd.Dat
             worksheet.column_dimensions[get_column_letter(column)].width = 15
         for column in range(summary_start, summary_start + 4):
             worksheet.column_dimensions[get_column_letter(column)].width = 17
+    if not workbook.sheetnames:
+        workbook.create_sheet("Schedule").append(["No staffing intervals in this scope."])
     path.parent.mkdir(parents=True, exist_ok=True)
     workbook.save(path)

@@ -22,6 +22,7 @@ export async function request<T>(
 ): Promise<T> {
   const response = await fetch(base + '/api/operations/v1' + path, {
     signal,
+    credentials: 'include',
     ...(body === undefined
       ? {}
       : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),

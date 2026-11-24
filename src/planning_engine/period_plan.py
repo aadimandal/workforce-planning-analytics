@@ -194,8 +194,9 @@ def solve(cfg, resolved, predictions, origin, overrides=None, *, workload=None, 
         value = Decimal(str(row.prediction))
         require(value.is_finite() and value >= 0, "invalid_demand", "Demand must be finite and nonnegative.")
         values[key] = value
-    result = dict(shifts=[], coverage=[], fixed_coverage=[], continuity=[], trace=[], warnings=[],
-                  paid_hours=0.0, labor_cost=0.0, weighted_shortage=0.0)
+    result = dict(shifts=[], coverage=[], fixed_coverage=[], shortages=[], continuity=[], trace=[], warnings=[],
+                  period_solver_status=[], paid_hours=0.0, active_hours=0.0, labor_cost=0.0, weighted_shortage=0.0,
+                  ordinary_shortage_slots=0, fixed_shortage_slots=0, uncovered_worker_slots=0, continuity_shortage=0)
     for p in destinations:
         req, trace = compile_period(cfg, p, sources, values, origin, workload, station_floors)
         result["trace"].extend(trace)
@@ -208,7 +209,7 @@ def solve(cfg, resolved, predictions, origin, overrides=None, *, workload=None, 
             for ts in buckets:
                 if w.start <= ts.strftime("%H:%M") < w.end:
                     fixed.append(dict(location_id=p.location, bucket_start=ts, coverage_until=ts + pd.Timedelta(minutes=cfg.bucket_minutes),
-                                      window_id=wid, minimum_headcount=w.headcount, eligible_roles=w.roles))
+                                      window_id=wid, constraint_type="fixed_window", minimum_headcount=w.headcount, eligible_roles=w.roles))
         for role in req.role_id.unique():
             base = p.policy.roles.get(role)
             mode = (overrides or {}).get((p.id, role), base.continuity if base else "flexible")
@@ -216,12 +217,15 @@ def solve(cfg, resolved, predictions, origin, overrides=None, *, workload=None, 
                 full_roles.add(role)
             if base and base.core and mode != "flexible":
                 fixed.append(dict(location_id=p.location, bucket_start=buckets[0], coverage_until=stop,
-                                  window_id=f"core/{role}", minimum_headcount=base.core, eligible_roles=[role]))
+                                  window_id=f"core/{role}", constraint_type="continuity", minimum_headcount=base.core, eligible_roles=[role]))
         plan = optimize(req, constraints(cfg, p.policy), pd.DataFrame(fixed), full_period_roles=frozenset(full_roles))
         shifts, coverage = plan["shifts"], plan["coverage"]
-        result["weighted_shortage"] += plan["weighted_shortage"]
-        result["labor_cost"] += float(shifts.estimated_labor_cost.sum())
-        result["paid_hours"] += float((shifts.headcount * shifts.paid_hours).sum())
+        result["period_solver_status"].append({"period_id": p.id, "solver_status": plan["solver_status"],
+                                                "coverage_status": plan["coverage_status"]})
+        for metric in ("weighted_shortage", "paid_hours", "active_hours", "ordinary_shortage_slots", "fixed_shortage_slots",
+                       "uncovered_worker_slots", "continuity_shortage"):
+            result[metric] += plan[metric]
+        result["labor_cost"] += plan["estimated_labor_cost"]
         coverage = coverage.merge(req[["role_id", "bucket_start", "core", "variable"]], on=["role_id", "bucket_start"], validate="one_to_one")
         for role in req.role_id.unique():
             base = p.policy.roles.get(role)
@@ -232,7 +236,8 @@ def solve(cfg, resolved, predictions, origin, overrides=None, *, workload=None, 
             result["continuity"].append(dict(period_id=p.id, role_id=role, policy=mode, full_slots=n, required=required, shortage=missing))
             if missing or (mode == "everyone_full_period" and coverage.loc[coverage.role_id.eq(role), "shortage_headcount"].any()):
                 result["warnings"].append(dict(code="full_period_shortfall", period=p.id, role=role))
-        for key, frame in (("shifts", shifts), ("coverage", coverage), ("fixed_coverage", plan["fixed_coverage"])):
+        for key, frame in (("shifts", shifts), ("coverage", coverage), ("fixed_coverage", plan["fixed_coverage"]),
+                           ("shortages", plan["shortages"])):
             result[key].extend(records(frame.assign(period_id=p.id, period_type=p.slot.period_type)))
-    result["status"] = "shortage" if result["weighted_shortage"] else "covered"
+    result["status"] = "shortage" if result["uncovered_worker_slots"] or result["continuity_shortage"] else "covered"
     return result

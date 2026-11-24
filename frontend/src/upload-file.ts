@@ -8,6 +8,7 @@ export function uploadFile<T>(url:string, file:File, onProgress:(value:Transfer)
     const request = new XMLHttpRequest();
     request.open('POST',url);
     request.responseType = 'json';
+    request.withCredentials = true;
     request.timeout = 180_000;
     let lastPercent = -1;
     let lastBytes = -1;

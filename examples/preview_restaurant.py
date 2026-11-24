@@ -1,15 +1,18 @@
 """Run a synthetic cross-period staffing preview against a local Workforce Planning API."""
 import argparse
 import json
+from http.cookiejar import CookieJar
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 
-def demonstrate(base_url):
+def demonstrate(base_url, workbook_path=None):
+    opener = build_opener(HTTPCookieProcessor(CookieJar()))
+
     def post(route, payload):
         request = Request(base_url.rstrip("/") + route, data=json.dumps(payload).encode(),
                           headers={"Content-Type": "application/json"}, method="POST")
-        with urlopen(request, timeout=60) as response:
+        with opener.open(request, timeout=60) as response:
             return json.load(response)
 
     config = Path(__file__).resolve().parents[1] / "configs/examples/restaurant_periods.json"
@@ -29,13 +32,19 @@ def demonstrate(base_url):
     preview = post(base + "/preview", {**horizon, "proposal_id": proposal["id"], "origin": "hypothetical",
                                        "values": values, "destination_ids": [prep], "compare": {"period_id": prep, "role": "cook"}})
     plan = preview["plan"]
+    workbook_url = base_url.rstrip("/") + base + "/previews/" + preview["id"] + "/workbook"
+    output = Path(workbook_path or f"restaurant-{preview['id']}.xlsx")
+    with opener.open(workbook_url, timeout=60) as response:
+        output.write_bytes(response.read())
     return dict(source=lunch, destination=prep, food_items=plan["trace"][0]["source_workload"],
                 cooks_by_half_hour=plan["trace"][0]["headcount"], paid_hours=plan["paid_hours"],
                 labor_cost=plan["labor_cost"], weighted_shortage=plan["weighted_shortage"],
-                continuity=plan["continuity"], workbook=base_url + base + "/previews/" + preview["id"] + "/workbook")
+                continuity=plan["continuity"], workbook=workbook_url, workbook_file=str(output.resolve()))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api", default="http://127.0.0.1:8000")
-    print(json.dumps(demonstrate(parser.parse_args().api), indent=2))
+    parser.add_argument("--workbook", type=Path, help="Local destination for the authenticated workbook download")
+    args = parser.parse_args()
+    print(json.dumps(demonstrate(args.api, args.workbook), indent=2))

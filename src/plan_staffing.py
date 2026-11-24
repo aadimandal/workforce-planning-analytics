@@ -17,8 +17,10 @@ def build_plan(forecast_path: Path, config_path: Path, out_dir: Path) -> dict:
     config = json.loads(config_path.read_text(encoding="utf-8"))
     forecast = pd.read_csv(forecast_path)
     roles, rules = load_role_config(config_path)
-    requirements = compile_requirements(forecast, roles, rules, config.get("location_overrides"))
-    fixed_coverage = compile_fixed_coverage(forecast, config.get("fixed_coverage_windows", []), roles)
+    requirements = compile_requirements(forecast, roles, rules, config.get("location_overrides"),
+                                        fixed_windows=config.get("fixed_coverage_windows", []))
+    fixed_coverage = compile_fixed_coverage(forecast, config.get("fixed_coverage_windows", []), roles,
+                                            bucket_minutes=int(config["bucket_minutes"]))
     shift = config.get("shift_constraints", {})
     result = optimize(requirements, ShiftConstraints(
         bucket_minutes=int(config["bucket_minutes"]),
@@ -33,13 +35,13 @@ def build_plan(forecast_path: Path, config_path: Path, out_dir: Path) -> dict:
     result["shifts"].to_csv(out_dir / "proposed_role_shifts.csv", index=False)
     result["coverage"].to_csv(out_dir / "coverage_by_role_bucket.csv", index=False)
     result["fixed_coverage"].to_csv(out_dir / "fixed_coverage_report.csv", index=False)
+    result["shortages"].to_csv(out_dir / "shortages_by_bucket.csv", index=False)
     write_schedule_workbook(out_dir / "staffing_schedule.xlsx", forecast, result["coverage"], result["shifts"])
-    summary = {
-        "status": result["status"],
-        "weighted_shortage": result["weighted_shortage"],
-        "estimated_labor_cost": float(result["shifts"].get("estimated_labor_cost", pd.Series(dtype=float)).sum()),
-        "plan_type": "ROLE_LEVEL_CAPACITY_PLAN",
-    }
+    summary = {key: result[key] for key in (
+        "status", "solver_status", "coverage_status", "weighted_shortage", "estimated_labor_cost",
+        "paid_hours", "active_hours", "ordinary_shortage_slots", "fixed_shortage_slots", "uncovered_worker_slots",
+    )}
+    summary["plan_type"] = "ROLE_LEVEL_CAPACITY_PLAN"
     (out_dir / "plan_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return summary
 

@@ -13,6 +13,7 @@ outputs/
 # Credentials and local configuration
 .env
 .env.*
+!.env.example
 *.pem
 *.key
 credentials.json
@@ -32,6 +33,7 @@ __pycache__/
 !data/README.md
 !data/sample/
 !data/sample/*.csv
+!data/sample/coffee_shop_sales.xlsx
 
 # Pipeline outputs (manifests record input filenames and hashes)
 baseline_outputs*/

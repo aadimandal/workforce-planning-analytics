@@ -11,6 +11,7 @@ import argparse
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 
@@ -26,17 +27,28 @@ def validate_demand(demand: pd.DataFrame, bucket_minutes: int) -> pd.DataFrame:
     missing = sorted(REQUIRED_COLUMNS - set(demand.columns))
     if missing:
         raise ValueError(f"Demand input missing: {', '.join(missing)}")
+    if type(bucket_minutes) is not int or bucket_minutes <= 0 or 60 % bucket_minutes:
+        raise ValueError("Bucket size must be a positive whole divisor of 60 minutes.")
+    if demand.empty:
+        raise ValueError("The file contains no demand rows.")
     demand = demand[list(REQUIRED_COLUMNS)].copy()
     demand["bucket_start"] = pd.to_datetime(demand["bucket_start"], errors="coerce")
     demand["demand_units"] = pd.to_numeric(demand["demand_units"], errors="coerce")
     if demand[["location_id", "bucket_start", "demand_units"]].isna().any().any():
         raise ValueError("Demand input contains missing or invalid values.")
-    if (demand["demand_units"] < 0).any():
-        raise ValueError("demand_units must be non-negative.")
+    if not np.isfinite(demand["demand_units"]).all() or (demand["demand_units"] < 0).any():
+        raise ValueError("demand_units must be finite and non-negative.")
+    if not pd.api.types.is_datetime64_any_dtype(demand["bucket_start"]) or demand["bucket_start"].dt.tz is not None:
+        raise ValueError("Use local business timestamps without timezone offsets.")
+    demand["location_id"] = demand["location_id"].astype(str).str.strip()
+    if demand["location_id"].eq("").any():
+        raise ValueError("Provide a location for each demand row.")
     if demand.duplicated(["location_id", "bucket_start"]).any():
         raise ValueError("Demand input contains duplicate location/time buckets.")
     if ((demand["bucket_start"].dt.minute % bucket_minutes != 0) |
-            (demand["bucket_start"].dt.second != 0)).any():
+            (demand["bucket_start"].dt.second != 0) |
+            (demand["bucket_start"].dt.microsecond != 0) |
+            (demand["bucket_start"].dt.nanosecond != 0)).any():
         raise ValueError("Demand timestamps are not aligned to the configured bucket size.")
     demand["location_id"] = demand["location_id"].astype(str)
     return demand.sort_values(["location_id", "bucket_start"]).reset_index(drop=True)

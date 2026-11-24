@@ -7,6 +7,7 @@ import csv
 import io
 import logging
 import tempfile
+import math
 from datetime import date
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -16,7 +17,7 @@ from uuid import uuid4
 from zipfile import BadZipFile
 
 import pandas as pd
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel
@@ -26,14 +27,22 @@ sys.path.insert(0, str(ROOT / "src"))
 from forecast_baseline import validate_demand
 from forecast_candidates import MODELS, default_models, validate_parameters
 from demand_builder import build_demand, combine_date_and_time, detect_datetime_format, parse_datetime, FORMAT_OPTIONS
-from planning_engine.workflow import run_planning_workflow, compare_planning_protection, solver_config, write_plan_workbook
+from planning_engine.workflow import run_planning_workflow, solver_config
+from planning_scenarios import scenario_summary
+from planning_calendar import outside_operating_hours
 from coverage_rules import load_role_config, compile_requirements, compile_fixed_coverage
 from staffing_optimizer import ShiftConstraints
 from tabular_input import read_uploaded_table
 from backend.operating_periods import install as install_operating_periods
+from backend.planning_runs import BasicPlanning, RunStore, effective_settings, fingerprint
+from backend.session_access import SessionAccess, actor
 
 app = FastAPI(title="Workforce Planning API")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
+access = SessionAccess()
+app.middleware("http")(access.middleware)
+runs = RunStore()
+planner = BasicPlanning(runs)
 executor = ThreadPoolExecutor(max_workers=1)
 lock = Lock()
 jobs: dict[str, dict] = {}
@@ -45,7 +54,7 @@ rejection_reports: dict[tuple[str, int], list[dict]] = {}
 dataset_meta: dict[str, dict] = {}
 workspaces: dict[str, dict] = {}
 mapping_profiles: dict[str, dict] = {}
-install_operating_periods(app, lock, workspaces, raw_datasets, raw_owners, raw_generations)
+mapping_owners: dict[str, str] = {}
 logger = logging.getLogger(__name__)
 
 
@@ -101,7 +110,7 @@ def rejected_rows(raw: pd.DataFrame, request: MappingRequest) -> list[dict]:
     invalid_time = parse_datetime(timestamps, request.datetime_format, request.day_first).isna()
     invalid_location = raw[request.location_column].fillna("").astype(str).str.strip().eq("") if request.location_column else pd.Series(False, index=raw.index)
     quantity = pd.to_numeric(raw[request.quantity_column], errors="coerce") if request.quantity_column else None
-    invalid_quantity = quantity.isna() | quantity.lt(0) if quantity is not None else pd.Series(False, index=raw.index)
+    invalid_quantity = ~quantity.map(math.isfinite) | quantity.lt(0) if quantity is not None else pd.Series(False, index=raw.index)
     invalid = invalid_time | invalid_location | invalid_quantity
     result = []
     for position in invalid.to_numpy().nonzero()[0]:
@@ -142,30 +151,31 @@ def validate_profile(profile: MappingProfile):
 
 
 @app.post("/api/mappings", status_code=201)
-def create_mapping(profile: MappingProfile):
+def create_mapping(profile: MappingProfile, http: Request):
     validate_profile(profile)
     identifier = uuid4().hex
     entry = {"id": identifier, "revision": 1, "profile": profile.model_dump()}
     with lock:
         mapping_profiles[identifier] = entry
+        mapping_owners[identifier] = actor(http)
     return entry
 
 
 @app.get("/api/mappings/{identifier}")
-def get_mapping(identifier: str):
+def get_mapping(identifier: str, http: Request):
     with lock:
         entry = mapping_profiles.get(identifier)
-        if entry is None:
+        if entry is None or mapping_owners.get(identifier) != actor(http):
             raise HTTPException(404, "Saved mapping not found; import its JSON file.")
         return dict(entry)
 
 
 @app.put("/api/mappings/{identifier}")
-def update_mapping(identifier: str, update: MappingUpdate):
+def update_mapping(identifier: str, update: MappingUpdate, http: Request):
     validate_profile(update.profile)
     with lock:
         entry = mapping_profiles.get(identifier)
-        if entry is None:
+        if entry is None or mapping_owners.get(identifier) != actor(http):
             raise HTTPException(404, "Saved mapping not found; import its JSON file.")
         if update.revision != entry["revision"]:
             raise HTTPException(409, "Mapping changed in another session. Reload the saved version before editing.")
@@ -175,11 +185,12 @@ def update_mapping(identifier: str, update: MappingUpdate):
 
 
 @app.post("/api/mappings/{identifier}/check")
-def check_mapping(identifier: str, raw_id: str, workspace_id: str):
+def check_mapping(identifier: str, raw_id: str, workspace_id: str, http: Request):
+    access.require(actor(http), workspace_id)
     with lock:
         entry = mapping_profiles.get(identifier)
         raw = raw_datasets.get(raw_id)
-        if entry is None or raw is None or raw_owners.get(raw_id) != workspace_id:
+        if entry is None or mapping_owners.get(identifier) != actor(http) or raw is None or raw_owners.get(raw_id) != workspace_id:
             raise HTTPException(404, "Mapping or source dataset not found.")
         columns = set(raw.columns)
         mapping = entry["profile"]["mapping"]
@@ -188,15 +199,37 @@ def check_mapping(identifier: str, raw_id: str, workspace_id: str):
 
 
 @app.post("/api/workspaces")
-def create_workspace():
+def create_workspace(http: Request):
     identifier = uuid4().hex
     with lock:
         workspaces[identifier] = {"active": None, "revision": 0, "candidate_revision": 0, "source_generation": 0, "replacement_pending": False}
+    access.add(actor(http), identifier)
     return {"id": identifier, "revision": 0}
 
 
+class WorkspaceClaim(BaseModel):
+    workspace_id: str
+    code: str
+
+
+@app.post("/api/workspaces/{identifier}/access-transfer")
+def create_transfer(identifier: str, http: Request):
+    return {"code": access.create_transfer(actor(http), identifier)}
+
+
+@app.post("/api/workspace-access/claim")
+def claim_transfer(claim: WorkspaceClaim, http: Request):
+    access.claim(actor(http), claim.workspace_id, claim.code)
+    return {"workspace_id": claim.workspace_id}
+
+
 @app.post("/api/workspaces/{identifier}/replacement")
-def begin_replacement(identifier: str):
+def begin_replacement(identifier: str, http: Request):
+    access.require(actor(http), identifier)
+    return replace_dataset(identifier)
+
+
+def replace_dataset(identifier: str):
     with lock:
         workspace = workspaces.get(identifier)
         if workspace is None:
@@ -209,7 +242,8 @@ def begin_replacement(identifier: str):
 
 
 @app.post("/api/workspaces/{identifier}/invalidate-candidate")
-def invalidate_candidate(identifier: str):
+def invalidate_candidate(identifier: str, http: Request):
+    access.require(actor(http), identifier)
     with lock:
         workspace = workspaces.get(identifier)
         if workspace is None:
@@ -219,7 +253,8 @@ def invalidate_candidate(identifier: str):
 
 
 @app.post("/api/workspaces/{identifier}/activate")
-def activate_dataset(identifier: str, action: WorkspaceAction):
+def activate_dataset(identifier: str, action: WorkspaceAction, http: Request):
+    access.require(actor(http), identifier)
     with lock:
         workspace = workspaces.get(identifier)
         if workspace is None:
@@ -241,8 +276,9 @@ def health():
 
 
 @app.get("/api/forecast/models")
-def forecast_models(dataset_id: str | None = None):
-    training = datasets.get(dataset_id) if dataset_id else None
+def forecast_models(http: Request, dataset_id: str | None = None):
+    metadata = dataset_meta.get(dataset_id) if dataset_id else None
+    training = datasets.get(dataset_id) if metadata and access.allows(actor(http), metadata["workspace_id"]) else None
     if dataset_id and training is None:
         raise HTTPException(404, "Unknown demand dataset.")
     return [candidate.describe(key, training) for key, candidate in MODELS.items()]
@@ -257,7 +293,7 @@ class ConfigImport(BaseModel):
     config: dict
 
 
-def check_calendar(settings):
+def check_calendar(settings, bucket):
     def date_key(value):
         day = date.fromisoformat(value)
         if day.isoformat() != value:
@@ -267,6 +303,9 @@ def check_calendar(settings):
         start, end = (pd.Timedelta(part + ":00") for part in value.split("-"))
         if not pd.Timedelta(0) <= start < end <= pd.Timedelta(days=1):
             raise ValueError(f"Invalid operating window {value}.")
+        width = pd.Timedelta(minutes=bucket)
+        if start % width or end % width:
+            raise ValueError(f"Operating window {value} must align to the demand interval.")
 
     if "operating_hours" in settings:
         hours = settings["operating_hours"]
@@ -294,10 +333,12 @@ def inspect_config(payload: ConfigImport):
     source = payload.config
     try:
         effective = solver_config(source)
-        bucket = int(effective["bucket_minutes"])
+        bucket = effective["bucket_minutes"]
+        if type(bucket) is not int or bucket <= 0 or 60 % bucket:
+            raise ValueError("The bucket size must be a positive whole divisor of 60 minutes.")
         if not isinstance(effective.get("operating_hours"), dict):
             raise ValueError("Provide operating hours for all seven weekdays.")
-        check_calendar(effective)
+        check_calendar(effective, bucket)
         settings = effective.get("backtest_settings", {})
         if not isinstance(settings, dict):
             raise ValueError("Forecast settings must be an object.")
@@ -316,10 +357,34 @@ def inspect_config(payload: ConfigImport):
         for location, override in overrides.items():
             if not isinstance(override, dict):
                 raise ValueError(f"Location '{location}' settings must be an object.")
-            check_calendar(override)
+            check_calendar(override, bucket)
             if "coverage_rules" in override and (not isinstance(override["coverage_rules"], list) or not override["coverage_rules"]):
                 raise ValueError(f"Location '{location}' needs at least one coverage rule.")
+        roles = effective["roles"]
+        labels = [role["role_id"] for role in roles]
+        if any(not isinstance(label, str) or not label.strip() or label.strip() != label for label in labels):
+            raise ValueError("Role IDs must be nonempty with no surrounding spaces.")
+        if len(set(labels)) != len(labels):
+            raise ValueError("Each role ID must be unique.")
+        for role in roles:
+            cap = role.get("maximum_headcount")
+            if cap is not None and (type(cap) is not int or cap < 0):
+                raise ValueError("Role caps must be nonnegative whole numbers.")
+            wage = role.get("hourly_cost")
+            if isinstance(wage, bool) or not isinstance(wage, (int, float)) or not math.isfinite(wage) or wage < 0:
+                raise ValueError("Role hourly costs must be finite nonnegative numbers.")
+        fixed_windows = effective.get("fixed_coverage_windows", [])
+        coverage = [effective["coverage_rules"], *(override["coverage_rules"] for override in overrides.values()
+                                                   if "coverage_rules" in override), fixed_windows]
+        for ruleset in coverage:
+            for rule in ruleset:
+                minimum = rule.get("minimum_headcount")
+                if minimum is not None and (type(minimum) is not int or minimum < 0):
+                    raise ValueError("Minimum staffing must be a nonnegative whole number.")
         shift = effective.get("shift_constraints", {})
+        for key in ("start_increment_minutes", "pre_shift_buffer_minutes", "post_shift_buffer_minutes"):
+            if key in shift and type(shift[key]) is not int:
+                raise ValueError("Start increments and buffers must use whole minutes.")
         ShiftConstraints(bucket_minutes=bucket, minimum_hours=float(shift.get("minimum_hours", 2)),
                          maximum_hours=float(shift.get("maximum_hours", 8)),
                          start_increment_minutes=int(shift.get("start_increment_minutes", bucket)),
@@ -331,8 +396,8 @@ def inspect_config(payload: ConfigImport):
             roles, rules = load_role_config(path)
         forecast = pd.DataFrame([{"location_id": location, "bucket_start": pd.Timestamp("2026-01-05"), "prediction": 0.0}
                                  for location in {"validation", *map(str, overrides)}])
-        compile_requirements(forecast, roles, rules, effective.get("location_overrides"))
-        compile_fixed_coverage(forecast, effective.get("fixed_coverage_windows", []), roles)
+        compile_requirements(forecast, roles, rules, effective.get("location_overrides"), fixed_windows=fixed_windows)
+        compile_fixed_coverage(forecast, fixed_windows, roles, bucket_minutes=bucket)
     except (ValueError, TypeError, KeyError, AttributeError) as exc:
         raise HTTPException(422, f"Invalid configuration: {exc}") from exc
     return {"config": source, "effective_roles": effective["roles"], "effective_rules": effective["coverage_rules"],
@@ -340,8 +405,9 @@ def inspect_config(payload: ConfigImport):
 
 
 @app.post("/api/raw-datasets")
-async def upload_raw(workspace_id: str, file: UploadFile = File(...)):
-    replacement = begin_replacement(workspace_id)
+async def upload_raw(workspace_id: str, http: Request, file: UploadFile = File(...)):
+    access.require(actor(http), workspace_id)
+    replacement = replace_dataset(workspace_id)
     if Path(file.filename or "").suffix.lower() not in {".csv", ".xlsx"}:
         raise HTTPException(400, "Choose a CSV or XLSX file.")
     content = await file.read(25 * 1024 * 1024 + 1)
@@ -366,7 +432,8 @@ async def upload_raw(workspace_id: str, file: UploadFile = File(...)):
 
 
 @app.post("/api/datasets/map")
-def map_dataset(request: MappingRequest):
+def map_dataset(request: MappingRequest, http: Request):
+    access.require(actor(http), request.workspace_id)
     with lock:
         raw = raw_datasets.get(request.raw_id)
         workspace = workspaces.get(request.workspace_id)
@@ -376,9 +443,11 @@ def map_dataset(request: MappingRequest):
         raise HTTPException(404, "Raw dataset not found; upload it again.")
     try:
         values = raw[request.timestamp_column] if not request.time_column else combine_date_and_time(raw[request.timestamp_column], raw[request.time_column])
-        _, ambiguous = detect_datetime_format(values)
+        detected, ambiguous = detect_datetime_format(values)
         if ambiguous and not request.date_order_confirmed:
             raise ValueError("Ambiguous slash dates: confirm the date order before preparing demand.")
+        if not ambiguous and request.datetime_format == "Auto-detect mixed formats":
+            request = request.model_copy(update={"datetime_format": detected})
         result = build_demand(raw, request.timestamp_column, int(request.config["bucket_minutes"]), request.config,
                               request.location_column, request.quantity_column, request.default_location,
                               request.datetime_format, request.day_first, request.time_column)
@@ -400,7 +469,7 @@ def map_dataset(request: MappingRequest):
         if workspaces[request.workspace_id]["candidate_revision"] != request.candidate_revision:
             raise HTTPException(409, "Candidate settings changed during validation.")
         datasets[identifier] = demand
-        dataset_meta[identifier] = {"source": "raw", "workspace_id": request.workspace_id, "candidate_revision": request.candidate_revision, "fingerprint": preparation_fingerprint(request.config, "raw")}
+        dataset_meta[identifier] = {"source": "raw", "workspace_id": request.workspace_id, "candidate_revision": request.candidate_revision, "fingerprint": preparation_fingerprint(request.config, "raw"), "content_fingerprint": fingerprint(demand)}
     return {"id": identifier, "rows": len(demand), "locations": sorted(demand.location_id.unique().tolist()),
             "preview": records(demand.head(20)), "issues": [], "invalid_rows": result["invalid_rows"],
             "total_rows": len(raw), "accepted_rows": len(raw) - len(rejected), "rejected_preview": rejected[:100]}
@@ -424,30 +493,34 @@ def report_rows(raw_id: str, workspace_id: str, candidate_revision: int, reason:
 
 
 @app.get("/api/raw-datasets/{raw_id}/rejections")
-def get_rejections(raw_id: str, workspace_id: str, candidate_revision: int, reason: str = "", search: str = "", page: int = 1, page_size: int = 50):
+def get_rejections(raw_id: str, workspace_id: str, candidate_revision: int, http: Request, reason: str = "", search: str = "", page: int = 1, page_size: int = 50):
     if page < 1 or not 1 <= page_size <= 100:
         raise HTTPException(422, "Page must be positive and page size must be between 1 and 100.")
+    access.require(actor(http), workspace_id)
     rows = report_rows(raw_id, workspace_id, candidate_revision, reason, search)
     return {"total": len(rows), "page": page, "page_size": page_size, "items": rows[(page-1)*page_size:page*page_size]}
 
 
 @app.get("/api/raw-datasets/{raw_id}/rejections.csv")
-def download_rejections(raw_id: str, workspace_id: str, candidate_revision: int):
+def download_rejections(raw_id: str, workspace_id: str, candidate_revision: int, http: Request):
+    access.require(actor(http), workspace_id)
     rows = report_rows(raw_id, workspace_id, candidate_revision, "", "")
     output = io.StringIO(newline="")
     writer = csv.DictWriter(output, fieldnames=["record_number", "column", "value", "reason", "category", "blocking"])
     writer.writeheader()
     for row in rows:
         safe = dict(row)
-        value = str(safe["value"])
-        if value.lstrip().startswith(("=", "+", "-", "@")):
-            safe["value"] = "'" + value
+        for key in ("column", "value"):
+            value = str(safe[key])
+            if value.lstrip().startswith(("=", "+", "-", "@")):
+                safe[key] = "'" + value
         writer.writerow(safe)
     return Response(output.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="rejected_records.csv"'})
 
 
 @app.post("/api/datasets/date-preview")
-def date_preview(request: MappingRequest):
+def date_preview(request: MappingRequest, http: Request):
+    access.require(actor(http), request.workspace_id)
     with lock:
         raw = raw_datasets.get(request.raw_id)
         workspace = workspaces.get(request.workspace_id)
@@ -456,7 +529,8 @@ def date_preview(request: MappingRequest):
     try:
         values = raw[request.timestamp_column] if not request.time_column else combine_date_and_time(raw[request.timestamp_column], raw[request.time_column])
         detected, ambiguous = detect_datetime_format(values)
-        parsed = parse_datetime(values.head(5), request.datetime_format, request.day_first)
+        selected = detected if not ambiguous and request.datetime_format == "Auto-detect mixed formats" else request.datetime_format
+        parsed = parse_datetime(values.head(5), selected, request.day_first)
         return {"detected_format": detected, "ambiguous": ambiguous, "formats": list(FORMAT_OPTIONS),
                 "preview": [{"source": str(source), "parsed": None if pd.isna(value) else str(value)}
                             for source, value in zip(values.head(5), parsed)]}
@@ -465,8 +539,9 @@ def date_preview(request: MappingRequest):
 
 
 @app.post("/api/datasets")
-async def upload(workspace_id: str, file: UploadFile = File(...), bucket_minutes: int = 30):
-    replacement = begin_replacement(workspace_id)
+async def upload(workspace_id: str, http: Request, file: UploadFile = File(...), bucket_minutes: int = 30):
+    access.require(actor(http), workspace_id)
+    replacement = replace_dataset(workspace_id)
     if Path(file.filename or "").suffix.lower() not in {".csv", ".xlsx"}:
         raise HTTPException(400, "Choose a CSV or XLSX file.")
     content = await file.read(25 * 1024 * 1024 + 1)
@@ -483,19 +558,104 @@ async def upload(workspace_id: str, file: UploadFile = File(...), bucket_minutes
         if workspaces[workspace_id]["candidate_revision"] != replacement["candidate_revision"]:
             raise HTTPException(409, "A newer import or settings change superseded this candidate.")
         datasets[identifier] = demand
-        dataset_meta[identifier] = {"source": "canonical", "workspace_id": workspace_id, "candidate_revision": replacement["candidate_revision"], "fingerprint": preparation_fingerprint({"bucket_minutes": bucket_minutes}, "canonical")}
+        dataset_meta[identifier] = {"source": "canonical", "workspace_id": workspace_id, "candidate_revision": replacement["candidate_revision"], "fingerprint": preparation_fingerprint({"bucket_minutes": bucket_minutes}, "canonical"), "content_fingerprint": fingerprint(demand)}
     return {"id": identifier, "rows": len(demand), "locations": sorted(demand.location_id.unique().tolist()), "preview": records(demand.head(20))}
 
 
-def run_job(identifier: str, demand: pd.DataFrame, request: PlanRequest):
-    def progress(_percent, label):
+def active_input(dataset_id, workspace_id, revision, config, session_token):
+    access.require(session_token, workspace_id)
+    with lock:
+        metadata = dataset_meta.get(dataset_id)
+        if metadata is None or metadata["workspace_id"] != workspace_id:
+            raise HTTPException(404, "Dataset not found; upload it again.")
+        workspace = workspaces[workspace_id]
+        if workspace["active"] != dataset_id or workspace["revision"] != revision or workspace["replacement_pending"]:
+            raise HTTPException(409, "Confirm the active dataset before planning.")
+        if metadata["fingerprint"] != preparation_fingerprint(config, metadata["source"]):
+            raise HTTPException(409, "Dataset preparation settings changed; rebuild or revalidate the dataset.")
+        return datasets[dataset_id], metadata["content_fingerprint"]
+
+
+def validate_inputs(demand, config, settings):
+    inspect_config(ConfigImport(config=config))
+    for model in settings["models"]:
+        reason = MODELS[model].ineligible_reason(demand)
+        if reason:
+            raise HTTPException(422, f"{MODELS[model].label}: {reason}")
+    if not outside_operating_hours(demand, config).empty:
+        raise HTTPException(422, "Historical demand includes intervals outside the configured operating hours.")
+
+
+def authorize_chat(workspace_id, dataset_id, revision, config, session_token):
+    access.require(session_token, workspace_id)
+    if not isinstance(config, dict):
+        raise HTTPException(422, "Set up the business configuration before asking about uploaded demand.")
+    inspect_config(ConfigImport(config=config))
+    demand, _ = active_input(dataset_id, workspace_id, revision, config, session_token)
+    return demand
+
+
+def read_run(identifier, token):
+    run = runs.get(identifier)
+    if run is None or (run.owner != token and not access.allows(token, run.owner)):
+        raise HTTPException(404, "Planning run not found.")
+    return run
+
+
+def resolve_plan(dataset_id, workspace_id, revision, config, settings, start, days, location, role=None,
+                 confidence=None, demand_change_pct=None, units_per_worker=None, role_cap=None, run_id=None,
+                 session_token=None, sample_demand=None):
+    guard = None
+    data_hash = None
+    owner = workspace_id or session_token
+    if dataset_id is None:
+        if sample_demand is None or workspace_id is not None:
+            raise HTTPException(422, "Choose an active dataset or the built-in synthetic sample.")
+        demand = sample_demand
+    else:
+        demand, data_hash = active_input(dataset_id, workspace_id, revision, config, session_token)
+        guard = lambda: active_input(dataset_id, workspace_id, revision, config, session_token)
+    settings = effective_settings(config, settings)
+    validate_inputs(demand, config, settings)
+    if run_id:
+        source = read_run(run_id, session_token)
+        manifest = source.manifest
+        if (source.owner != owner or manifest["kind"] != "basic" or manifest["dataset_id"] != dataset_id
+                or manifest["dataset_revision"] != revision
+                or source.result()["config"] != config):
+            raise HTTPException(409, "The selected run belongs to a different dataset or business configuration.")
+        previous = manifest["forecasting"]["settings"]
+        method_inputs = ("models", "model_parameters", "training_days", "evaluation_horizon_days", "folds", "metric")
+        if any(settings[key] != previous[key] for key in method_inputs):
+            raise HTTPException(409, "Forecast settings changed. Start a new plan or reselect the previous settings.")
+        if all(value is None for value in (start, days, location, role, confidence, demand_change_pct, units_per_worker, role_cap)):
+            return source.chat_result()
+    run = planner.execute(owner, demand, config, settings, dataset_id=dataset_id, revision=revision, start=start,
+                          days=days, location=location, role=role, confidence=confidence, demand_change_pct=demand_change_pct,
+                          units_per_worker=units_per_worker, role_cap=role_cap, parent=run_id,
+                          commit_guard=guard, dataset_fingerprint=data_hash, base_workflow=run_planning_workflow)
+    return run.chat_result()
+
+
+def queued_job(workspace_id, **details):
+    identifier = uuid4().hex
+    with lock:
+        jobs[identifier] = dict(id=identifier, workspace_id=workspace_id, status="queued", stage="Queued", error=None, **details)
+    return identifier
+
+
+def job_progress(identifier):
+    def update(_percent, label):
         with lock:
             jobs[identifier].update(status="running", stage=label)
+    return update
+
+
+def complete_job(identifier, compute):
     try:
-        selection, result = run_planning_workflow(demand, request.config, request.settings, progress)
+        result = compute(job_progress(identifier))
         with lock:
-            jobs[identifier].update(status="completed", stage="Complete", selection=selection, result=result,
-                                    demand=demand, config=request.config)
+            jobs[identifier].update(status="completed", stage="Complete", **result)
     except (ValueError, ImportError) as error:
         logger.info("Planning job validation failed: %s", error)
         with lock:
@@ -503,163 +663,150 @@ def run_job(identifier: str, demand: pd.DataFrame, request: PlanRequest):
     except Exception:
         logger.exception("Planning job failed")
         with lock:
-            jobs[identifier].update(status="failed", stage="Failed", error="Planning failed. Check the input and configuration; see server logs for details.")
+            jobs[identifier].update(status="failed", stage="Failed",
+                                    error="Planning failed. Check the input and configuration; see server logs for details.")
 
 
 @app.post("/api/jobs", response_model=JobStatus, status_code=202)
-def start_job(request: PlanRequest):
-    settings = request.settings
-    if settings.get("metric") not in {"mae", "wape"}:
-        raise HTTPException(422, "Choose MAE or WAPE for forecast evaluation.")
-    saved = request.config.get("backtest_settings", {})
-    if not isinstance(saved, dict):
-        raise HTTPException(422, "Forecast settings must be an object.")
-    selected = settings.setdefault("models", saved.get("models", default_models()))
-    if not isinstance(selected, list) or not selected or any(not isinstance(name, str) or name not in MODELS for name in selected):
-        raise HTTPException(422, "Choose at least one supported forecasting method.")
+def start_job(request: PlanRequest, http: Request):
+    demand, data_hash = active_input(request.dataset_id, request.workspace_id, request.revision, request.config, actor(http))
     try:
-        validate_parameters(settings.setdefault("model_parameters", saved.get("model_parameters", {})))
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    try:
-        if any(int(settings[key]) <= 0 for key in ("folds", "training_days", "evaluation_horizon_days", "forecast_days")):
-            raise ValueError()
-    except (KeyError, TypeError, ValueError):
-        raise HTTPException(422, "Forecast horizons, folds and training days must be positive whole numbers.")
-    if settings.get("confidence_label") not in {"Typical", "Cautious", "Conservative"}:
-        raise HTTPException(422, "Choose a supported planning protection level.")
-    with lock:
-        demand = datasets.get(request.dataset_id)
-        if demand is None:
-            raise HTTPException(404, "Dataset not found; upload it again.")
-        workspace = workspaces.get(request.workspace_id)
-        if workspace is None or workspace["active"] != request.dataset_id or workspace["revision"] != request.revision or workspace["replacement_pending"]:
-            raise HTTPException(409, "Confirm the active dataset before planning.")
-        for key in selected:
-            reason = MODELS[key].ineligible_reason(demand)
-            if reason:
-                raise HTTPException(422, f"{MODELS[key].label}: {reason}")
-        metadata = dataset_meta[request.dataset_id]
-        if metadata["fingerprint"] != preparation_fingerprint(request.config, metadata["source"]):
-            raise HTTPException(409, "Dataset preparation settings changed; rebuild or revalidate the dataset.")
-        identifier = uuid4().hex
-        jobs[identifier] = {"id": identifier, "status": "queued", "stage": "Queued", "error": None,
-                            "dataset_id": request.dataset_id, "workspace_id": request.workspace_id,
-                            "dataset_revision": request.revision}
-    executor.submit(run_job, identifier, demand.copy(), request)
-    return jobs[identifier]
+        settings = effective_settings(request.config, request.settings)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    validate_inputs(demand, request.config, settings)
+    identifier = queued_job(request.workspace_id)
+
+    def calculate(progress):
+        run = planner.execute(request.workspace_id, demand, request.config, settings, dataset_id=request.dataset_id,
+                              revision=request.revision, dataset_fingerprint=data_hash, progress=progress,
+                              base_workflow=run_planning_workflow)
+        return {"run_id": run.id}
+
+    executor.submit(complete_job, identifier, calculate)
+    return read_job(identifier, actor(http))
 
 
-@app.get("/api/jobs/{identifier}", response_model=JobStatus)
-def job_status(identifier: str):
+def read_job(identifier, token):
     with lock:
         job = jobs.get(identifier)
-        if job is None:
+        if job is None or not access.allows(token, job["workspace_id"]):
             raise HTTPException(404, "Job not found.")
         return dict(job)
 
 
+def job_run(identifier, token):
+    job = read_job(identifier, token)
+    if job["status"] != "completed" or "run_id" not in job:
+        raise HTTPException(409, "Results are not ready.")
+    return read_run(job["run_id"], token)
+
+
+def downloadable(run, filename="staffing_schedule.xlsx"):
+    return Response(run.workbook, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get("/api/runs/{identifier}")
+def canonical_result(identifier: str, http: Request):
+    return read_run(identifier, actor(http)).result()
+
+
+@app.get("/api/runs/{identifier}/workbook")
+def canonical_workbook(identifier: str, http: Request):
+    return downloadable(read_run(identifier, actor(http)))
+
+
+@app.get("/api/jobs/{identifier}", response_model=JobStatus)
+def job_status(identifier: str, http: Request):
+    return read_job(identifier, actor(http))
+
+
 @app.get("/api/jobs/{identifier}/results")
-def job_results(identifier: str):
-    with lock:
-        job = jobs.get(identifier)
-        if job is None:
-            raise HTTPException(404, "Job not found.")
-        if job["status"] != "completed":
-            raise HTTPException(409, "Results are not ready.")
-        selection, result = job["selection"], job["result"]
-    plan = result["plan"]
-    return {"model": selection["model_name"], "scorecard": records(selection["scorecard"]),
-            "forecast_diagnostics": selection["scorecard"].attrs.get("diagnostics", []), "forecast": records(result["forecast"]),
-            "dataset_id": job["dataset_id"], "dataset_revision": job["dataset_revision"], "config": job["config"],
-            "status": plan["status"], "weighted_shortage": plan["weighted_shortage"], "estimated_labor_cost": plan["estimated_labor_cost"],
-            "coverage": records(plan["coverage"]), "shifts": records(plan["shifts"])}
+def job_results(identifier: str, http: Request):
+    return job_run(identifier, actor(http)).result()
 
 
 @app.get("/api/jobs/{identifier}/workbook")
-def workbook(identifier: str):
-    with lock:
-        job = jobs.get(identifier)
-        if job is None:
-            raise HTTPException(404, "Job not found.")
-        if job["status"] != "completed":
-            raise HTTPException(409, "Workbook is not ready.")
-        content = job["result"]["workbook"]
-    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="staffing_schedule.xlsx"'})
+def workbook(identifier: str, http: Request):
+    return downloadable(job_run(identifier, actor(http)))
 
 
 @app.post("/api/jobs/{identifier}/comparison", response_model=JobStatus, status_code=202)
-def start_comparison(identifier: str):
-    with lock:
-        original = jobs.get(identifier)
-        if original is None:
-            raise HTTPException(404, "Job not found.")
-        if original["status"] != "completed" or "selection" not in original:
-            raise HTTPException(409, "Complete a planning run first.")
-        comparison_id = uuid4().hex
-        jobs[comparison_id] = {"id": comparison_id, "status": "queued", "stage": "Queued", "error": None,
-                               "parent_job_id": identifier}
-    def run():
-        def progress(_percent, label):
-            with lock:
-                jobs[comparison_id].update(status="running", stage=label)
-        try:
-            summary, scenarios = compare_planning_protection(original["demand"], original["config"], original["selection"], progress)
-            with lock:
-                jobs[comparison_id].update(status="completed", stage="Complete", summary=records(summary), scenarios=scenarios)
-        except Exception:
-            logger.exception("Comparison job failed")
-            with lock:
-                jobs[comparison_id].update(status="failed", stage="Failed", error="Comparison failed; see server logs for details.")
-    executor.submit(run)
-    return jobs[comparison_id]
+def start_comparison(identifier: str, http: Request):
+    token = actor(http)
+    return compare_run(job_run(identifier, token), token, identifier)
+
+
+@app.post("/api/runs/{identifier}/comparison", response_model=JobStatus, status_code=202)
+def start_run_comparison(identifier: str, http: Request):
+    token = actor(http)
+    return compare_run(read_run(identifier, token), token)
+
+
+def compare_run(original, token, job_id=None):
+    manifest = original.manifest
+    if manifest["kind"] != "basic" or manifest["dataset_id"] not in datasets:
+        raise HTTPException(422, "Compare protection on a basic run created from an uploaded dataset.")
+    scope = manifest["scope"]
+    assumptions = manifest["assumptions"]
+    result = original.result()
+    demand = datasets[manifest["dataset_id"]]
+    comparison_id = queued_job(original.owner, parent_job_id=job_id)
+
+    def calculate(progress):
+        scenarios, summary = {}, []
+        for label in ("Typical", "Cautious", "Conservative"):
+            run = planner.execute(original.owner, demand, result["config"], manifest["forecasting"]["settings"],
+                                  dataset_id=manifest["dataset_id"], revision=manifest["dataset_revision"],
+                                  dataset_fingerprint=manifest["dataset_fingerprint"], start=scope["start"], days=scope["days"],
+                                  location=scope["location"], role=scope["role"], confidence=label, parent=original.id,
+                                  demand_change_pct=assumptions["demand_change_pct"], role_cap=assumptions["role_cap"],
+                                  units_per_worker=assumptions["units_per_worker"], base_workflow=run_planning_workflow,
+                                  progress=progress)
+            facts = run.chat_result()
+            summary.append({**scenario_summary(label, facts["forecast"], facts["plan"]), "Run ID": run.id})
+            scenarios[label] = run.id
+        return {"summary": summary, "scenarios": scenarios}
+
+    executor.submit(complete_job, comparison_id, calculate)
+    return read_job(comparison_id, token)
 
 
 @app.get("/api/jobs/{identifier}/comparison")
-def comparison_results(identifier: str):
-    with lock:
-        job = jobs.get(identifier)
-        if job is None:
-            raise HTTPException(404, "Job not found.")
-        if job["status"] != "completed" or "summary" not in job:
-            raise HTTPException(409, "Comparison results are not ready.")
-        return {"summary": job["summary"]}
+def comparison_results(identifier: str, http: Request):
+    job = read_job(identifier, actor(http))
+    if job["status"] != "completed" or "summary" not in job:
+        raise HTTPException(409, "Comparison results are not ready.")
+    return {"summary": job["summary"]}
 
 
-def comparison_scenario(identifier: str, label: str):
-    with lock:
-        job = jobs.get(identifier)
-        if job is None:
-            raise HTTPException(404, "Comparison not found.")
-        if job["status"] != "completed" or "scenarios" not in job:
-            raise HTTPException(409, "Comparison results are not ready.")
-        scenario = job["scenarios"].get(label)
-        if scenario is None:
-            raise HTTPException(404, "Planning protection scenario not found.")
-        return job["parent_job_id"], scenario
+def comparison_scenario(identifier, label, token):
+    job = read_job(identifier, token)
+    if job["status"] != "completed" or "scenarios" not in job:
+        raise HTTPException(409, "Comparison results are not ready.")
+    if label not in job["scenarios"]:
+        raise HTTPException(404, "Planning protection scenario not found.")
+    return job["parent_job_id"], read_run(job["scenarios"][label], token)
 
 
 @app.get("/api/jobs/{identifier}/scenarios/{label}")
-def scenario_results(identifier: str, label: str):
-    parent_id, scenario = comparison_scenario(identifier, label)
-    plan = scenario["plan"]
-    return {"comparison_id": identifier, "parent_job_id": parent_id, "label": label,
-            "forecast": records(scenario["forecast"]), "status": plan["status"],
-            "weighted_shortage": plan["weighted_shortage"], "estimated_labor_cost": plan["estimated_labor_cost"],
-            "coverage": records(plan["coverage"]), "shifts": records(plan["shifts"])}
+def scenario_results(identifier: str, label: str, http: Request):
+    parent_id, run = comparison_scenario(identifier, label, actor(http))
+    return {**run.result(), "comparison_id": identifier, "parent_job_id": parent_id, "label": label}
 
 
 @app.get("/api/jobs/{identifier}/scenarios/{label}/workbook")
-def scenario_workbook(identifier: str, label: str):
-    _, scenario = comparison_scenario(identifier, label)
-    content = write_plan_workbook(scenario["forecast"], scenario["plan"])
-    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": f'attachment; filename="staffing_schedule_{label.lower()}.xlsx"'})
+def scenario_workbook(identifier: str, label: str, http: Request):
+    _, run = comparison_scenario(identifier, label, actor(http))
+    return downloadable(run, f"staffing_schedule_{label.lower()}.xlsx")
 
 
 from backend.chat import build_router as build_chat_router  # noqa: E402
 
-app.include_router(build_chat_router(dataset_lookup=datasets.get))
+operational_chat = install_operating_periods(app, lock, workspaces, raw_datasets, raw_owners, raw_generations, runs, access)
+app.include_router(build_chat_router(dataset_lookup=datasets.get, resolve_plan=resolve_plan, authorize=authorize_chat,
+                                     operational=operational_chat))
 
 
 # Serve the built React app (frontend/dist) from this server, so one command runs everything:

@@ -144,6 +144,10 @@ def hgb_forecast(training: pd.DataFrame, future_calendar: pd.DataFrame) -> pd.Da
     except ImportError as error:  # pragma: no cover - exercised only without optional package
         raise ImportError("HGB requires scikit-learn. Install requirements.txt.") from error
 
+    if training["demand_units"].eq(0).all():
+        # The Poisson objective rejects an all-zero target. A zero forecast is
+        # its limiting mean and keeps zero-volume backtests comparable.
+        return _future_calendar(future_calendar).assign(prediction=0.0)
     train_features = _hgb_features(training, training)
     train_features["demand_units"] = training["demand_units"].to_numpy()
     feature_columns = ["weekday", "minute_of_day", "week_of_year", "lag_1d", "lag_7d", "lag_14d"]
@@ -324,7 +328,9 @@ def build_future_calendar(demand: pd.DataFrame, config: dict, days: int,
             for bucket_start in pd.date_range(start, end - pd.Timedelta(minutes=bucket_minutes),
                                               freq=f"{bucket_minutes}min"):
                 rows.append({"location_id": location_id, "bucket_start": bucket_start})
-    return pd.DataFrame(rows).drop_duplicates(["location_id", "bucket_start"]).sort_values(["location_id", "bucket_start"]).reset_index(drop=True)
+    calendar = pd.DataFrame(rows, columns=["location_id", "bucket_start"])
+    calendar["bucket_start"] = pd.to_datetime(calendar["bucket_start"])
+    return calendar.drop_duplicates(["location_id", "bucket_start"]).sort_values(["location_id", "bucket_start"]).reset_index(drop=True)
 
 
 def score_forecast(demand: pd.DataFrame, config: dict, model_name: str,
@@ -333,6 +339,8 @@ def score_forecast(demand: pd.DataFrame, config: dict, model_name: str,
     if model_name not in MODELS:
         raise ValueError(f"Unknown forecasting model: {model_name}")
     calendar = build_future_calendar(demand, config, days, start_date)
+    if calendar.empty:
+        return calendar.assign(prediction=pd.Series(dtype=float), model_name=pd.Series(dtype=str))
     parameters = config.get("backtest_settings", {}).get("model_parameters", {}) if model_parameters is None else model_parameters
     validate_parameters(parameters)
     forecast = MODELS[model_name].forecast(demand, calendar, parameters.get(model_name, {}))

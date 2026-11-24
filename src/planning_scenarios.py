@@ -9,13 +9,13 @@ def scenario_summary(label: str, forecast: pd.DataFrame, plan: dict) -> dict:
     shifts = plan["shifts"]
     coverage = plan["coverage"]
     paid_hours = 0.0 if shifts.empty else float((shifts["paid_hours"] * shifts["headcount"]).sum())
-    shortage = 0.0 if coverage.empty else float(coverage["shortage_headcount"].sum())
+    shortage = plan.get("uncovered_worker_slots", float(coverage["shortage_headcount"].sum()))
     return {
         "Planning protection": label,
-        "Forecast demand": round(float(forecast["prediction"].sum()), 1),
-        "Paid labor hours": round(paid_hours, 1),
-        "Estimated labor cost": round(float(plan["estimated_labor_cost"]), 2),
-        "Uncovered worker-slots": round(shortage, 1),
+        "Forecast demand": float(forecast["prediction"].sum()),
+        "Paid labor hours": paid_hours,
+        "Estimated labor cost": float(plan["estimated_labor_cost"]),
+        "Uncovered worker-slots": shortage,
         "Plan status": plan["status"],
         "Forecast source": str(forecast["confidence_source"].iloc[0]),
     }

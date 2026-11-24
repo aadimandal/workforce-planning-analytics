@@ -4,22 +4,24 @@
 
 ## Try the React and FastAPI planner locally
 
-From the repository root, install the Python dependencies and start the API.
+Use Python 3.12 and Node.js 24 to match CI. From the repository root, run `python -m venv .venv`. Activate it with `.\.venv\Scripts\Activate.ps1` (PowerShell) or `source .venv/bin/activate` (macOS/Linux). Then install the analytical and API packages and start the server.
 
 ```powershell
 python -m pip install -r requirements.txt -r backend/requirements.txt
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-In a second PowerShell window at the repository root, start the interface.
+In a second terminal at the repository root, start the interface. On Windows PowerShell, use `npm.cmd` and `npx.cmd` if script execution is restricted.
 
 ```powershell
 cd frontend
-npm.cmd ci
-npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
+npm ci
+npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
 Open [the local planner](http://127.0.0.1:5173). The Planning guide walks through importing demand, configuring roles, generating a plan, and comparing scenario workbooks. The API holds uploads, jobs, and mapping profiles in memory. Download configuration and mapping JSON to reuse them after a restart.
+
+To run the Coffee Shop example in React, apply `configs/coffee_shop_demo.json` in **Team & rules**. In **Data**, upload `data/sample/coffee_shop_sales.xlsx` as a raw export. Choose `transaction_date`, `transaction_time`, `store_location` and `transaction_qty` for the four mapping fields, then select **Year-month-day with seconds**. Choose **Build demand**, **Use this dataset**, then **Run plan**. The preset forecasts three days for North and South. Ask for total demand, labor cost and paid hours for the next three days to review the same scope in chat.
 
 See the [forecast candidate guide](docs/forecast-candidates.md) for model configuration, eligibility, and instructions for adding a forecasting method.
 
@@ -37,20 +39,20 @@ The [results explorer guide](docs/operational-inference/RESULTS_EXPLORER.md) cov
 
 ### Run acceptance tests
 
-Use a Python environment with the dependencies above, writable temporary storage, and a Node version with native TypeScript support (Node 24 works). From the repository root run the following commands.
+With the virtual environment active, run the same suites as CI from the repository root.
 
 ```powershell
-python -m pip install httpx
-python -m unittest discover -s tests -q
+python -m pip install -r requirements.txt -r backend/requirements.txt pytest
+python -m pytest -q
 cd frontend
-npm.cmd ci
-npx.cmd playwright install chromium
-npm.cmd test
-npm.cmd run build
-npm.cmd run test:e2e
+npm ci
+npm run build
+npm test
+npx playwright install --only-shell chromium
+npm run test:e2e
 ```
 
-The original demo-config test requires the restricted Coffee Shop workbook at `data/sample/coffee_shop_sales.xlsx`. A fresh checkout without that file will fail that one fixture check. The browser suite creates its own synthetic demand and uses an isolated FastAPI process on port 18000 and a Vite server on port 15173. Leave both ports available. Playwright waits for API health, the UI, and completed planning results. Failed runs retain a screenshot and trace under `frontend/test-results/`. From `frontend`, open a trace with `npx.cmd playwright show-trace <path-to-trace.zip>`.
+The synthetic Coffee Shop workbook ships in `data/sample/coffee_shop_sales.xlsx`. To regenerate its transactions, run `python src/generate_coffee_demo.py` from the repository root. The browser suite creates its own synthetic demand and starts FastAPI and Vite on loopback ports 18000 and 15173. Leave both ports available. On a fresh Linux host, use `npx playwright install --with-deps --only-shell chromium` to include the browser system libraries. Failed runs retain a screenshot and trace under `frontend/test-results/`. From `frontend`, open a trace with `npx playwright show-trace <path-to-trace.zip>`.
 
 See the [feature tracker](docs/refactor/FEATURE_PARITY_TRACKER.md) for evidence by feature and remaining differences from Streamlit.
 
@@ -108,7 +110,7 @@ Bookings and staffing are aligned to a 30-minute planning grid, so demand, staff
 
 Preparing the data taught two lessons. In a two-week sample from one site, about a third of recorded staff time was not spent training, so counting all staff time would have overstated trainer coverage. And using the facility's actual opening hours, rather than hours inferred from booking history, explained most of the periods that had looked unstaffed.
 
-So that anyone can run the code, [`data/sample/`](data/README.md) holds synthetic examples and a de-identified Coffee Shop demonstration workbook; neither contains real partner records.
+The files in [`data/sample/`](data/README.md) are synthetic, including the Coffee Shop demonstration workbook.
 
 ![Diagram of the project's data. Bookings and attendance, and staffing with pay rates, are aligned to a 30-minute planning grid holding demand, staff on shift, and labor hours and cost. Memberships and finance are kept monthly, as a forecast input and for cost checks. Both feed forecasting, scheduling, and checking schedules against what actually happened. Real records are not stored on GitHub; a synthetic sample with the same structure is provided.](reports/figures/data_overview.svg)
 
@@ -160,16 +162,15 @@ For me, the most valuable part of this work has been connecting analytical resul
 
 ## How to Reproduce
 
-Everything below uses the synthetic files in `data/sample/`. No real data is needed or included. Python 3.11 or 3.12 is recommended.
+Everything below uses the synthetic files in `data/sample/`. CI uses Python 3.12.
 
 ### 1. Set up (about 2 minutes)
 
 ```bash
-git clone <repository-url>
-cd workforce-planning-analytics
+# From the repository root
 python -m venv .venv
 # Windows: .venv\Scripts\activate     macOS/Linux: source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -r backend/requirements.txt
 ```
 
 ### 2. Run the app
@@ -212,7 +213,7 @@ python -m pip install pytest
 python -m pytest
 ```
 
-GitHub Actions runs the same tests, plus the four sample commands above, on every push and pull request (`.github/workflows/tests.yml`).
+GitHub Actions runs the Python suite, React production build, JavaScript tests, Chromium suite and four sample commands on pull requests and pushes to main. The complete local commands appear under [Run acceptance tests](#run-acceptance-tests).
 
 ## Repository Structure
 

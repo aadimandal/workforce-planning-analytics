@@ -1,27 +1,29 @@
 """Chat API: a manager asks in plain words, the planning engine answers."""
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 from threading import Lock
 from typing import Any, Callable
+from functools import partial
+import re
 from uuid import uuid4
 
+import httpx
 import pandas as pd
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from planning_engine.workflow import write_plan_workbook
+from backend.planning_runs import fingerprint
 from .answers import answer, day_label
 import os
 
-from .agent import run_agent
-from .answers import Reply, resolve_window
-from .parser import parse
+from .agent import rules_reply, run_agent
+from .answers import Reply, money, number
+from .parser import Query, parse
 from .providers import Provider, provider_from_env
-from .planner import Planner, fingerprint
+from .planner import Planner
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLE = ROOT / "data" / "sample" / "synthetic_demand_16_weeks.csv"
@@ -36,27 +38,26 @@ DEMO_CONFIG = {
     "fixed_coverage_windows": [], "location_overrides": {},
     "shift_constraints": {"minimum_hours": 2.0, "maximum_hours": 8.0, "start_increment_minutes": 30,
                           "pre_shift_buffer_minutes": 15, "post_shift_buffer_minutes": 15},
-    "backtest_settings": {"metric": "wape", "training_days": 56, "models": ["seasonal_median", "seasonal_ewma", "holt_winters"]},
+    "backtest_settings": {"metric": "wape", "training_days": 56, "folds": 2, "evaluation_horizon_days": 7, "forecast_days": 7, "models": ["seasonal_median", "seasonal_ewma", "holt_winters"]},
 }
 logger = logging.getLogger(__name__)
 
 
-class ChatRequest(BaseModel):
-    message: str
-    conversation_id: str | None = None
+class ChatContext(BaseModel):
     dataset_id: str | None = None
+    workspace_id: str | None = None
+    revision: int | None = None
     dataset_name: str | None = None
     config: dict | None = None
+    settings: dict | None = None
+    run_id: str | None = None
+    operational_workspace_id: str | None = None
+    operational_run_id: str | None = None
 
 
-FOLLOW_UPS = {
-    "staffing_plan": ["Show me the schedule for the busiest day", "What if bookings go up 15%?"],
-    "shift_schedule": ["Where are the gaps?", "How much will this cost?"],
-    "demand_forecast": ["How many staff do I need for that?", "How does that compare with last month?"],
-    "labor_cost": ["How could I lower the cost?", "Compare typical vs a busy week"],
-    "coverage_gaps": ["How can I fill the quiet hours?", "Show the schedule for the quietest day"],
-    "booking_history": ["What should I expect next week?", "Which weekday is usually busiest?"],
-}
+class ChatRequest(ChatContext):
+    message: str
+    conversation_id: str | None = None
 
 
 def ai_allowed(provider: Provider | None, own_data: bool) -> tuple[bool, str]:
@@ -69,107 +70,230 @@ def ai_allowed(provider: Provider | None, own_data: bool) -> tuple[bool, str]:
     return True, ""
 
 
-def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callable[[], Provider | None] = provider_from_env) -> APIRouter:
+def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callable[[], Provider | None] = provider_from_env,
+                 *, resolve_plan=None, authorize=None, operational=None) -> APIRouter:
     router = APIRouter(prefix="/api/chat", tags=["chat"])
-    planners: dict[str, Planner] = {}
-    conversations: dict[str, dict] = {}
+    planners, conversations, local_books = {}, {}, {}
     lock = Lock()
     provider = provider_factory()
+    sample = pd.read_csv(SAMPLE, parse_dates=["bucket_start"])
 
-    def planner_for(dataset_id: str | None, config: dict | None, name: str | None) -> Planner:
-        if dataset_id:
-            frame = dataset_lookup(dataset_id)
-            if frame is None:
-                raise HTTPException(404, "That dataset is no longer loaded. Import it again on Import data.")
-            if not config or not config.get("roles"):
+    def owner(request: Request, response: Response):
+        token = getattr(request.state, "session_token", None) or request.cookies.get("wpa_session")
+        if not token:  # Standalone router hosts without the app's workspace middleware.
+            token = uuid4().hex
+            response.set_cookie("wpa_session", token, httponly=True, samesite="lax")
+        return token
+
+    def planner_for(ctx, token):
+        if ctx.dataset_id:
+            if ctx.config is not None and not ctx.config.get("roles"):
                 raise HTTPException(422, "Set up roles in Business configuration first.")
-            key, label = fingerprint(dataset_id, config), f"your data ({name or 'imported dataset'})"
+            frame = (authorize(ctx.workspace_id, ctx.dataset_id, ctx.revision, ctx.config, token)
+                     if authorize else dataset_lookup(ctx.dataset_id))
+            if frame is None:
+                raise HTTPException(404, "That dataset is unavailable. Activate it on Import data.")
+            if not ctx.config or not ctx.config.get("roles"):
+                raise HTTPException(422, "Set up roles in Business configuration first.")
+            config, label = ctx.config, f"your data ({ctx.dataset_name or 'imported dataset'})"
         else:
-            frame, config, key, label = None, DEMO_CONFIG, "sample", "the built-in sample gym data (two sites, made-up numbers)"
+            if ctx.run_id:
+                raise HTTPException(422, "Select the dataset for the requested run.")
+            frame, config, label = sample, DEMO_CONFIG, "the built-in sample gym data (two sites, made-up numbers)"
+        key = fingerprint([token, ctx.dataset_id, ctx.workspace_id, ctx.revision, config, ctx.settings, ctx.run_id, label])
         with lock:
-            if key not in planners:
-                if frame is None:
-                    frame = pd.read_csv(SAMPLE, parse_dates=["bucket_start"])
-                planners[key] = Planner(frame, config, label)
-                if len(planners) > 8:
-                    planners.pop(next(iter(planners)))
-            return planners[key]
+            if key in planners:
+                return planners[key], key
+        resolver = None
+        if resolve_plan:
+            resolver = partial(resolve_plan, dataset_id=ctx.dataset_id, workspace_id=ctx.workspace_id,
+                               revision=ctx.revision, config=config, settings=ctx.settings if ctx.dataset_id else config["backtest_settings"],
+                               session_token=token, run_id=ctx.run_id, sample_demand=None if ctx.dataset_id else frame)
+        try:
+            planner = Planner(frame, config, label, resolve=resolver, settings=ctx.settings if ctx.dataset_id else None)
+            if ctx.run_id and resolver:
+                source = resolver(start=None, days=None, location=None)
+                scope, assumptions = source["scope"], source["run"]["assumptions"]
+                planner.initial_query = Query(intent="summary", date=scope["start"], days=scope["days"],
+                                              location=scope["location"], role=scope["role"], confidence=assumptions["confidence"],
+                                              demand_change_pct=assumptions.get("demand_change_pct"),
+                                              units_per_worker=assumptions.get("units_per_worker"), role_cap=assumptions.get("role_cap"))
+            else:
+                planner.initial_query = Query(intent="summary", start_offset=0, days=planner.settings["forecast_days"])
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        with lock:
+            planners[key] = planner
+            if len(planners) > 20:
+                planners.pop(next(iter(planners)))
+        return planner, key
 
-    def describe(planner: Planner) -> dict:
+    def describe(planner):
         return {"label": planner.label, "history_end": str(planner.history_end.date()), "plan_start": str(planner.plan_start.date()),
                 "plan_start_label": day_label(planner.plan_start), "locations": planner.locations, "roles": planner.roles}
 
-    @router.post("")
-    def chat(request: ChatRequest):
-        message = request.message.strip()
-        if not message:
-            raise HTTPException(422, "Type a question.")
-        if len(message) > 1000:
-            raise HTTPException(422, "Please keep questions under 1,000 characters.")
-        planner = planner_for(request.dataset_id, request.config, request.dataset_name)
-        with lock:
-            conversation = conversations.setdefault(request.conversation_id or uuid4().hex[:12], {"previous": None, "download": None})
-            conversation_id = next(k for k, v in conversations.items() if v is conversation)
-        same = conversation.get("planner") is planner
-        previous = conversation["previous"] if same else None
-        history = conversation.get("history", []) if same else []
-        use_ai, note = ai_allowed(provider, bool(request.dataset_id))
-        engine, suggestions, download, understood = "rules", [], None, []
-        text, blocks = None, []
-        if use_ai:
-            try:
-                result = run_agent(provider, planner, history, message)
-                text, blocks, engine, understood = result.text, result.blocks, "ai", result.tools_used
-                if result.download:
-                    conversation["download"] = (planner, *result.download)
-                    download = f"/api/chat/{conversation_id}/workbook"
-                suggestions = FOLLOW_UPS.get(result.tools_used[-1] if result.tools_used else "", [])
-            except Exception as exc:  # network, key, quota or format problems: answer with the rules instead
-                logger.warning("AI chat unavailable, using rules: %s", exc)
-                note = "Note: the AI service didn't respond, so I answered with the built-in question rules."
-        if text is None:
-            q = parse(message, planner.locations, planner.roles, previous)
-            try:
-                reply = answer(planner, q)
-            except ValueError as exc:
-                reply = Reply(f"I couldn't work that out: {exc}", suggestions=["How many staff do I need next week?"])
-            text, blocks, suggestions, understood = reply.text, reply.blocks, reply.suggestions, q.understood
-            conversation["previous"] = q
-            if reply.downloadable:
-                start, days, problem = resolve_window(planner, q)
-                if not problem:
-                    conversation["download"] = (planner, start, days, q.confidence or "Typical", q.location, q.demand_change_pct, q.units_per_worker, q.role)
-                    download = f"/api/chat/{conversation_id}/workbook"
-            if note:
-                text += "\n\n" + note
-        conversation["planner"] = planner
-        conversation["history"] = (history + [{"role": "user", "text": message}, {"role": "assistant", "text": text}])[-16:]
-        return {"conversation_id": conversation_id, "reply": text, "blocks": blocks, "suggestions": suggestions,
-                "download_url": download, "data": describe(planner), "understood": understood, "engine": engine,
-                "ai": provider.describe() if provider and engine == "ai" else None}
+    def op_target(ctx):
+        if bool(ctx.operational_workspace_id) != bool(ctx.operational_run_id):
+            raise HTTPException(422, "Select an operational workspace and a completed run together.")
+        if ctx.operational_run_id and (ctx.dataset_id or ctx.run_id):
+            raise HTTPException(422, "Select one planning source for this question.")
+        if ctx.operational_run_id and operational is None:
+            raise HTTPException(422, "Operational planning queries are unavailable on this server.")
+        return bool(ctx.operational_run_id)
 
-    @router.get("/intro")
-    def intro(dataset_id: str | None = None, dataset_name: str | None = None, config: str | None = None):
-        planner = planner_for(dataset_id, json.loads(config) if config else None, dataset_name)
-        q = parse("help", planner.locations, planner.roles)
-        reply = answer(planner, q)
-        use_ai, _ = ai_allowed(provider, bool(dataset_id))
-        text = reply.text
-        if use_ai:
-            text = text.replace("Ask me in your own words, for example:", "Ask me anything about staffing, schedules, costs or bookings, in your own words. For example:")
-        return {"reply": text, "suggestions": reply.suggestions, "data": describe(planner),
+    def op_describe(result):
+        scope = result.get("scope", {})
+        return {"label": "the selected operational planning run", "history_end": scope.get("start") or "",
+                "plan_start": scope.get("start") or "", "plan_start_label": scope.get("start") or "",
+                "locations": [scope["location"]] if scope.get("location") else [], "roles": []}
+
+    def intro(ctx, token):
+        if op_target(ctx):
+            result = operational(ctx.operational_workspace_id, ctx.operational_run_id, token, "summary")
+            return {"reply": "Ask about this operational plan.", "suggestions": [], "ai": None, "data": op_describe(result)}
+        planner, _ = planner_for(ctx, token)
+        reply = answer(planner, parse("help", planner.locations, planner.roles))
+        use_ai, _ = ai_allowed(provider, bool(ctx.dataset_id))
+        return {"reply": reply.text, "suggestions": reply.suggestions, "data": describe(planner),
                 "ai": provider.describe() if use_ai else None}
 
-    @router.get("/{conversation_id}/workbook")
-    def workbook(conversation_id: str):
-        conversation = conversations.get(conversation_id)
-        if not conversation or not conversation.get("download"):
-            raise HTTPException(404, "Ask for a plan first, then download it.")
-        planner, start, days, *rest = conversation["download"]
-        result = planner.plan(start, days, *rest)
-        content = write_plan_workbook(result["forecast"], result["plan"])
-        name = f"staffing_plan_{start.date()}_{days}d.xlsx"
-        return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    @router.post("/intro")
+    def post_intro(ctx: ChatContext, request: Request, response: Response):
+        return intro(ctx, owner(request, response))
+
+    @router.get("/intro")
+    def get_intro(request: Request, response: Response):
+        if request.query_params:
+            raise HTTPException(422, "Use POST /api/chat/intro for uploaded dataset context.")
+        return intro(ChatContext(), owner(request, response))
+
+    @router.post("")
+    def chat(payload: ChatRequest, request: Request, response: Response):
+        message = payload.message.strip()
+        if not message or len(message) > 1000:
+            raise HTTPException(422, "Type a question of up to 1,000 characters.")
+        token = owner(request, response)
+        op = op_target(payload)
+        if op:
+            key = fingerprint([token, payload.operational_workspace_id, payload.operational_run_id])
+        else:
+            planner, key = planner_for(payload, token)
+        with lock:
+            cid = payload.conversation_id or uuid4().hex
+            if payload.conversation_id:
+                conv = conversations.get(cid)
+                if conv is None or conv["owner"] != token:
+                    raise HTTPException(404, "Conversation unavailable.")
+                if conv["source"] != key:
+                    raise HTTPException(409, "The selected source has changed. Start a new conversation.")
+            else:
+                conv = {"owner": token, "source": key, "lock": Lock(), "previous": None, "history": []}
+                conversations[cid] = conv
+
+        with conv["lock"]:
+            engine = "rules"
+            if op:
+                selected = conv.get("op_run", payload.operational_run_id)
+                reply, meta = operational_answer(operational, payload.operational_workspace_id, selected, token, message)
+                if reply.run_id:
+                    conv["op_run"] = reply.run_id
+                data = op_describe(meta)
+            else:
+                planner = planner.with_parent(conv.get("last_run_id"))
+                previous = conv["previous"] or planner.initial_query
+                q = parse(message, planner.locations, planner.roles, previous)
+                use_ai, note = ai_allowed(provider, bool(payload.dataset_id))
+                try:
+                    if use_ai:
+                        try:
+                            reply = run_agent(provider, planner, conv["history"], message, q)
+                            engine = "ai" if reply.model_routed else "rules"
+                            if reply.rejected_proposal and q.recognized and not q.problem:
+                                # Discard the invalid proposal. Only the separate,
+                                # user-scoped rules operation can provide evidence.
+                                rejected = reply.text
+                                reply = rules_reply(planner, q)
+                                note = rejected + " I used the built-in question rules for your stated scope."
+                        except (ConnectionError, TimeoutError, OSError, httpx.HTTPError) as exc:
+                            logger.info("Planning intent service unavailable: %s", type(exc).__name__)
+                            note = "The AI service didn't respond. I used the built-in question rules."
+                            reply = rules_reply(planner, q)
+                    else:
+                        reply = rules_reply(planner, q)
+                except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
+                    reply = Reply(f"I couldn't complete the requested planning operation. {exc}")
+                except HTTPException:
+                    raise
+                except Exception:
+                    logger.exception("Planning operation failed")
+                    reply = Reply("The planning operation failed. No verified result is available for this question.")
+                if note:
+                    reply.text += "\n\n" + note
+                if reply.query:
+                    conv["previous"] = reply.query
+                if reply.run_id:
+                    conv["last_run_id"] = reply.run_id
+                if reply.run_id in planner.local_runs:
+                    run = planner.local_runs[reply.run_id]
+                    local_books[run.id] = (token, run.workbook)
+                    reply.download_url = f"/api/chat/workbooks/{run.id}"
+                data = describe(planner)
+            conv["history"] = (conv["history"] + [{"role": "user", "text": message}, {"role": "assistant", "text": reply.text}])[-12:]
+        return {"conversation_id": cid, "reply": reply.text, "blocks": reply.blocks, "suggestions": reply.suggestions,
+                "download_url": reply.download_url if reply.downloadable else None, "data": data,
+                "understood": reply.tools_used, "engine": engine, "run_id": reply.run_id, "facts": reply.facts,
+                "scope": reply.scope, "assumptions": reply.assumptions, "source_evidence": reply.source_evidence, "ai": provider.describe() if engine == "ai" else None}
+
+    @router.get("/workbooks/{run_id}")
+    def workbook(run_id: str, request: Request, response: Response):
+        token = owner(request, response)
+        entry = local_books.get(run_id)
+        if not entry or entry[0] != token:
+            raise HTTPException(404, "Workbook unavailable.")
+        return Response(entry[1], media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": 'attachment; filename="staffing_plan.xlsx"'})
 
     return router
+
+
+def operational_answer(resolver, workspace, run_id, token, message):
+    """Route supported operating-policy questions without guessing a changed scope."""
+    text = message.lower()
+    cap = None
+    if re.search(r"\b(saturday|sunday|monday|tuesday|wednesday|thursday|friday|tomorrow|location|north|south|days?|weeks?|months?|percent)\b|%|\d{4}-\d\d", text):
+        return Reply("This operational preview has a fixed date range, location and demand assumption. Select or create a preview for the requested scope."), {}
+    if re.search(r"reduce|set|cap|restrict|limit", text):
+        m = re.search(r"checkout(?: staff(?:ing)?| workers?| servers?)?(?: down)? (?:to|at) (one|two|three|zero|\d+)\b", text)
+        if not m:
+            return Reply("Which whole-number checkout staffing cap should the operational preview use?"), {}
+        word = m[1]
+        cap = int(word) if word.isdigit() else {"zero": 0, "one": 1, "two": 2, "three": 3}[word]
+        operation = "checkout_cap"
+    elif "cheapest" in text or "lowest cost" in text:
+        operation = "cheapest"
+    elif re.search(r"short|missing|gaps|coverage", text):
+        operation = "shortage"
+    elif re.search(r"summary|cost|wages|wait|hours|staff|demand|schedule", text):
+        operation = "summary"
+    else:
+        return Reply("Ask about the selected run’s cost, modeled wait, coverage shortage, or checkout staffing cap."), {}
+    try:
+        result = resolver(workspace, run_id, token, operation, cap=cap)
+    except ValueError as exc:
+        return Reply(str(exc)), {}
+    facts = [{**f, "run_id": result["run_id"], "scope": result["scope"]} for f in result["facts"]]
+    values = {f["metric"]: f["value"] for f in facts}
+    lines = [result["summary"]]
+    if "estimated_labor_cost" in values and "paid_hours" in values:
+        lines.append(f"Estimated wages are {money(values['estimated_labor_cost'])} for {number(values['paid_hours'])} paid hours.")
+    if "uncovered_worker_slots" in values:
+        lines.append(f"Coverage has {number(values['uncovered_worker_slots'])} uncovered worker-slots.")
+    if "mean_wait_started_seconds" in values:
+        lines.append(f"Under this run’s queue assumptions, modeled mean wait among customers who start service is "
+                     f"{number(values['mean_wait_started_seconds'])} seconds.")
+    if result.get("service_target_status"):
+        lines.append(f"Modeled service target status: {result['service_target_status']}.")
+    reply = Reply(" ".join(lines), run_id=result["run_id"], scope=result["scope"], facts=facts,
+                  assumptions=result.get("assumptions", {}), downloadable=bool(result.get("download_url")),
+                  download_url=result.get("download_url"), tools_used=[operation])
+    return reply, result

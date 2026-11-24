@@ -8,7 +8,7 @@ Start the API from the repository root using the installation instructions in th
 python examples/preview_restaurant.py
 ```
 
-The example creates a fresh workspace, submits the [restaurant configuration](../../configs/examples/restaurant_periods.json) as a proposal and previews it without applying it. It prints the local workbook download address. Use `--api http://127.0.0.1:PORT` to select another running server.
+The example creates a fresh workspace, submits the [restaurant configuration](../../configs/examples/restaurant_periods.json) as a proposal and previews it without applying it. It downloads the schedule using its workspace session and prints the local file path. Use `--workbook FILE.xlsx` to choose the output path and `--api http://127.0.0.1:PORT` to select another running server.
 
 The supplied hypothetical lunch quantities are 80 sandwiches and 40 salads. Each has an exact product-code group. Bottled drinks contribute to packing and are excluded from the prep rule by its choice of measures. The two prep terms reference the same-date Lunch Service after Morning Prep. Their volumes sum to 120 before the ratio is applied. At 60 items per cook, each of the four prep buckets needs two cooks. Core counts toward that total. The solve yields four paid hours, $80 labor cost and zero shortage. It returns the actual number of full-span shifts, which may exceed the mandatory one under equal-cost solutions.
 

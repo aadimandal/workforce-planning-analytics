@@ -78,12 +78,21 @@ for (const schema of ['current', 'legacy']) {
     await page.getByRole('button',{name:'Compare planning protection'}).click();
     const selector = page.getByLabel('Review a protection scenario');
     for (const label of ['Typical','Cautious','Conservative']) {
+      const response = page.waitForResponse(r => r.url().endsWith('/scenarios/' + label) && r.ok());
       await selector.selectOption(label);
+      const scenario = await (await response).json();
+      expect(scenario.label).toBe(label);
+      expect(scenario.run_id).toBeTruthy();
+      expect(scenario.download_url).toBe('/api/runs/' + scenario.run_id + '/workbook');
       const link = page.getByRole('link',{name:'Download '+label+' scenario workbook'});
-      await expect(link).toHaveAttribute('href',new RegExp('/scenarios/'+label+'/workbook$'));
+      await expect(link).toHaveAttribute('href',scenario.download_url);
       const event = page.waitForEvent('download');
       await link.click();
-      expect((await readFile((await (await event).path())!)).subarray(0,2).toString()).toBe('PK');
+      const bytes = await readFile((await (await event).path())!);
+      expect(bytes.subarray(0,2).toString()).toBe('PK');
+      const fromRun = await page.request.get(scenario.download_url);
+      expect(fromRun.ok()).toBe(true);
+      expect(bytes.equals(await fromRun.body())).toBe(true);
     }
     await nav(page,'Business configuration');
     await cost.fill('28');
@@ -205,14 +214,22 @@ test('location rules, fixed windows and calendar settings survive export', async
   expect(reset.location_overrides.East.closed_date_ranges).toEqual(config.location_overrides.East.closed_date_ranges);
   await nav(page,'Demand & risk');
   const risk=page.getByRole('combobox',{name:'Demand risk'});
-  await risk.focus();
-  await page.keyboard.press('End');
+  const days=page.getByRole('spinbutton',{name:'Future days'});
+  await days.focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(risk).toBeFocused();
+  // Native select type-ahead works on macOS, where End can leave a closed select unchanged.
+  await page.keyboard.type('con');
   await expect(risk).toHaveValue('Conservative');
+  await page.keyboard.press('Tab');
+  await expect(days).toBeFocused();
   for(const width of [1200,390]){
     await page.setViewportSize({width,height:780});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({path:info.outputPath('planning-'+width+'.png')});
   }
+  await nav(page,'Generate plan');
+  await expect(page.getByText(/for conservative demand/i)).toBeVisible();
   await nav(page,'Planning guide');
   await expect(page.getByRole('heading',{name:'Manager tutorial'})).toBeVisible();
   await expect(page.getByRole('link',{name:'Download the full methodology'})).toHaveAttribute('download','planning-methodology.md');

@@ -4,7 +4,6 @@ import { promisify } from 'node:util';
 const exec = promisify(execFile);
 test('review operational evidence and approve only a validated, compared policy', async ({
   page,
-  request,
 }) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
@@ -14,15 +13,19 @@ test('review operational evidence and approve only a validated, compared policy'
     ['examples/inference_workflows.py', '--api', 'http://127.0.0.1:18000', '--explorer'],
     { cwd: '..', timeout: 120_000 },
   );
-  const link = stdout.match(/\?workspace=(\w+)&preview=(\w+)/)!;
-  const api = '/api/operations/v1/workspaces/' + link[1];
-  const active = async () => (await request.get(api + '/configuration')).json();
-  const baseline = (await request.get(api + '/previews/' + link[2])).json();
-  await page.goto('/' + link[0]);
+  const link = new URL(stdout.split('\n').find(line => line.startsWith('http://'))!);
+  const api = '/api/operations/v1/workspaces/' + link.searchParams.get('workspace');
+  const preview = api + '/previews/' + link.searchParams.get('preview');
+  const active = async () => (await page.request.get(api + '/configuration')).json();
+  await page.goto('/' + link.search + link.hash);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const table = (name: string) => page.getByRole('table', { name, exact: true });
   const inspect = async (name: string) => button('Inspect ' + name + ' row 1').click();
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+  await expect.poll(() => new URL(page.url()).hash).toBe('');
+  const original = await page.request.get(preview);
+  expect(original.ok()).toBe(true);
+  const baseline = await original.json();
   await button('Demand Forecasts').click();
   await inspect('Demand by planning bucket');
   await expect(page.getByRole('complementary', { name: 'Result inspector' })).toContainText(
@@ -95,8 +98,8 @@ test('review operational evidence and approve only a validated, compared policy'
   expect(
     approved.configuration.period_types.lunch.policy.stations.checkout.assumptions.service_seconds,
   ).toBe(60);
-  expect(await (await request.get(api + '/previews/' + link[2])).json()).toEqual(await baseline);
-  await page.goto('/' + link[0]);
+  expect(await (await page.request.get(preview)).json()).toEqual(baseline);
+  await page.goto('/' + link.search);
   await button('Staffing Requirements').click();
   await inspect('Required and scheduled slots');
   await inspector

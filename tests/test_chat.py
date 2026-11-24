@@ -113,11 +113,19 @@ class ChatApiTest(unittest.TestCase):
                   "roles": [{"role_id": "coach", "hourly_cost": 20, "maximum_headcount": 5}],
                   "coverage_rules": [{"role_id": "coach", "type": "ratio", "demand_units_per_worker": 5}],
                   "shift_constraints": {"minimum_hours": 1, "maximum_hours": 2, "start_increment_minutes": 30}}
-        reply = self.ask("how many coaches do I need next week?", dataset_id=dataset["id"], dataset_name="demand.csv", config=config)
+        config["backtest_settings"] = {"models": ["seasonal_median"], "training_days": 28, "folds": 1, "metric": "mae"}
+        unauthorized = self.client.post("/api/chat", json={"message": "how many coaches?", "workspace_id": workspace,
+                                          "revision": 0, "dataset_id": dataset["id"], "config": config})
+        self.assertEqual(unauthorized.status_code, 409)
+        active = self.client.post(f"/api/workspaces/{workspace}/activate", json={"dataset_id": dataset["id"], "config": config})
+        self.assertEqual(active.status_code, 200, active.text)
+        revision = active.json()["revision"]
+        reply = self.ask("how many coaches do I need next week?", workspace_id=workspace, revision=revision,
+                         dataset_id=dataset["id"], dataset_name="demand.csv", config=config)
         self.assertIn("your data (demand.csv)", reply["data"]["label"])
         self.assertEqual(reply["data"]["roles"], ["coach"])
         self.assertIn("coach", reply["reply"])
-        missing_roles = self.client.post("/api/chat", json={"message": "hi", "dataset_id": dataset["id"], "config": {}})
+        missing_roles = self.client.post("/api/chat", json={"message": "hi", "dataset_id": dataset["id"], "workspace_id": workspace, "revision": revision, "config": {}})
         self.assertEqual(missing_roles.status_code, 422)
 
     def test_bad_requests(self):

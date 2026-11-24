@@ -21,13 +21,19 @@ type Config = {bucket_minutes:number; operating_hours:Record<string,string>; rol
 type Rule = {role_id:string; type:string; minimum_headcount?:number; demand_units_per_worker?:number; threshold?:number};
 type Settings = ModelSelection & { metric:string; folds:number; training_days:number; evaluation_horizon_days:number; forecast_days:number; confidence_label:string};
 type Dataset = {id:string; rows:number; locations:string[]; preview:Row[]};
-type Result = {model:string; status:string; weighted_shortage:number; estimated_labor_cost:number; forecast:Row[]; coverage:CoverageRow[]; shifts:Row[]; scorecard:Row[]; forecast_diagnostics:Row[]};
-type Scenario = Pick<Result,'status'|'weighted_shortage'|'estimated_labor_cost'|'forecast'|'coverage'|'shifts'> & {label:string;comparison_id:string;parent_job_id:string};
-// In development the Vite server (port 5173) calls the API on port 8000. In the built app the backend serves
-// this page itself, so requests go to the same address the page came from.
-const base = import.meta.env.VITE_API_BASE ?? (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '');
+type PlanSummary = {demand_units:number; paid_hours:number; active_hours:number; estimated_labor_cost:number;
+  ordinary_shortage_slots:number; fixed_shortage_slots:number; uncovered_worker_slots:number;
+  weighted_shortage:number; coverage_status:string; solver_status:string};
+type Result = {run_id:string; dataset_id:string|null; dataset_revision:number|null; download_url:string;
+  scope:{start:string;end:string;location:string|null;role:string|null}; model:string; status:string; weighted_shortage:number;
+  estimated_labor_cost:number; summary:PlanSummary; forecast:Row[]; coverage:CoverageRow[];
+  fixed_coverage:Row[]; shortages:Row[]; shifts:Row[]; scorecard:Row[]; forecast_diagnostics:Row[]};
+type Scenario = Result & {label:string;comparison_id:string;parent_job_id:string};
+// Vite proxies API calls locally. The production build and API share an origin.
+const base = import.meta.env.VITE_API_BASE ?? '';
+const currency = (amount:number) => amount.toLocaleString(undefined, {style:'currency',currency:'USD'});
 class ApiError extends Error { constructor(public status:number, message:string){super(message);} }
-async function api<T>(path:string, init?:RequestInit):Promise<T> { const r=await fetch(base+path,init); if(!r.ok){const body=await r.json().catch(()=>({})); throw new ApiError(r.status,typeof body.detail==='string'?body.detail:'Request failed');} return r.json(); }
+async function api<T>(path:string, init?:RequestInit):Promise<T> { const r=await fetch(base+path,{credentials:'include',...init}); if(!r.ok){const body=await r.json().catch(()=>({})); throw new ApiError(r.status,typeof body.detail==='string'?body.detail:'Request failed');} return r.json(); }
 const json=(data:unknown):RequestInit=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
 async function importApi<T>(path:string, init:RequestInit):Promise<T>{
   try {return await api<T>(path,{...init,signal:AbortSignal.timeout(180_000)})}
@@ -41,10 +47,10 @@ const ISO_TIME=/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
 function cell(value:unknown){if(value===null||value===undefined)return '';if(typeof value==='string'&&ISO_TIME.test(value)){const d=new Date(value.replace(' ','T'));if(!Number.isNaN(d.getTime()))return d.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});}if(typeof value==='number'&&!Number.isInteger(value))return value.toLocaleString('en-US',{maximumFractionDigits:2});return String(value)}
 function Grid({rows}:{rows:Row[]}) {if(!rows.length)return <p>No records.</p>; const columns=Object.keys(rows[0]);return <div className="table"><table><thead><tr>{columns.map(c=><th key={c}>{c.replaceAll('_',' ')}</th>)}</tr></thead><tbody>{rows.slice(0,250).map((row,i)=><tr key={i}>{columns.map(c=><td key={c} className={typeof row[c]==='number'?'num':undefined}>{cell(row[c])}</td>)}</tr>)}</tbody></table></div>}
 function Sheet({title,help,children}:{title:string;help?:React.ReactNode;children:React.ReactNode}){return <section className="sheet"><div className="sheet-head"><h2>{title}</h2>{help&&<p>{help}</p>}</div><div className="sheet-body">{children}</div></section>}
-function App(){
+function App({workspace, startupError}:{workspace:string;startupError:string}){
  const [catalog,setCatalog]=useState<ModelInfo[]>([]);
- const [page,setPage]=useState(new URLSearchParams(location.search).has('workspace')?'Results & Analysis':'Ask the planner'),[cfg,setCfg]=useState<Config|null>(null),[dataset,setDataset]=useState<Dataset|null>(null),[raw,setRaw]=useState<{id:string;columns:string[];rows:number;preview:Row[]}|null>(null),[mapping,setMapping]=useState({timestamp_column:'',time_column:'',location_column:'',quantity_column:'',default_location:'main_location'}),[result,setResult]=useState<Result|null>(null),[job,setJob]=useState(''),[status,setStatus]=useState('Ready'),[error,setError]=useState(''),[comparison,setComparison]=useState<Row[]>([]);
- const [workspace,setWorkspace]=useState(''),[revision,setRevision]=useState(0),[candidate,setCandidate]=useState<Dataset|null>(null),[pending,setPending]=useState(false),[activeName,setActiveName]=useState(''),[candidateName,setCandidateName]=useState('');
+ const [page,setPage]=useState(new URLSearchParams(location.search).has('workspace')?'Results & Analysis':'Ask the planner'),[cfg,setCfg]=useState<Config|null>(null),[dataset,setDataset]=useState<Dataset|null>(null),[raw,setRaw]=useState<{id:string;columns:string[];rows:number;preview:Row[]}|null>(null),[mapping,setMapping]=useState({timestamp_column:'',time_column:'',location_column:'',quantity_column:'',default_location:'main_location'}),[result,setResult]=useState<Result|null>(null),[status,setStatus]=useState('Ready'),[error,setError]=useState(startupError),[comparison,setComparison]=useState<Row[]>([]);
+ const [revision,setRevision]=useState(0),[candidate,setCandidate]=useState<Dataset|null>(null),[pending,setPending]=useState(false),[activeName,setActiveName]=useState(''),[candidateName,setCandidateName]=useState('');
  const [dateFormat,setDateFormat]=useState('Auto-detect mixed formats'),[dayFirst,setDayFirst]=useState(false),[dateConfirmed,setDateConfirmed]=useState(false),[datePreview,setDatePreview]=useState<{ambiguous:boolean;formats:string[];preview:Row[]}|null>(null);
  const [importIssues,setImportIssues]=useState<Row[]>([]);
  const [rejections,setRejections]=useState<Row[]>([]),[importCounts,setImportCounts]=useState('');
@@ -55,6 +61,7 @@ function App(){
  const [resultSnapshot,setResultSnapshot]=useState('');
  const [comparisonId,setComparisonId]=useState(''),[scenario,setScenario]=useState<Scenario|null>(null);
  const scenarioRequest=useRef(0);
+ const [operationalChat,setOperationalChat]=useState<{workspaceId:string;runId:string}|null>(null);
  const [configCandidate,setConfigCandidate]=useState<{config:Config;legacy:boolean;source:Partial<Config>}|null>(null),[legacyConfig,setLegacyConfig]=useState(false);
  const [legacySource,setLegacySource]=useState<Partial<Config>>({});
  const [operation,setOperation]=useState<Operation|null>(null);
@@ -92,7 +99,6 @@ function App(){
      .then(models=>{if(current)setCatalog(models)}).catch(e=>{if(current)setError(e.message)});
    return ()=>{current=false};
  },[dataset?.id]);
- useEffect(()=>{api<{id:string}>('/api/workspaces',{method:'POST'}).then(w=>setWorkspace(w.id)).catch(e=>setError(e.message))},[]);
  useEffect(()=>{
    setDateConfirmed(false);
    setDatePreview(null);
@@ -218,9 +224,46 @@ function App(){
  }
  async function wait(id:string){for(;;){const j=await api<{status:string;stage:string;error:string|null}>('/api/jobs/'+id);setStatus(j.stage);if(j.status==='failed')throw new Error(j.error??'Calculation failed');if(j.status==='completed')return;await new Promise(r=>setTimeout(r,700))}}
  const [busy,setBusy]=useState(false);
- const inputSnapshot=JSON.stringify({dataset:dataset?.id,revision,config:cfg});
- async function run(){if(!cfg||!dataset||busy||pending)return;const snapshot=inputSnapshot;setBusy(true);setError('');setResult(null);setComparison([]);setScenario(null);setComparisonId('');scenarioRequest.current++;try{await api('/api/config/inspect',json({config:cfg}));const j=await api<{id:string}>('/api/jobs',json({dataset_id:dataset.id,workspace_id:workspace,revision,config:cfg,settings:cfg.backtest_settings}));setJob(j.id);await wait(j.id);setResult(await api<Result>('/api/jobs/'+j.id+'/results'));setResultSnapshot(snapshot);setPage('Results')}catch(e){setError(String(e))}finally{setBusy(false)}}
- async function compare(){setScenario(null);setComparison([]);setComparisonId('');const request=++scenarioRequest.current;try{const j=await api<{id:string}>('/api/jobs/'+job+'/comparison',{method:'POST'});await wait(j.id);if(request!==scenarioRequest.current)return;const c=await api<{summary:Row[]}>('/api/jobs/'+j.id+'/comparison');if(request===scenarioRequest.current){setComparison(c.summary);setComparisonId(j.id)}}catch(e){if(request===scenarioRequest.current)setError(String(e))}}
+ const inputSnapshot=JSON.stringify({dataset:dataset?.id,revision,config:cfg,pending});
+ const currentSnapshot=useRef(inputSnapshot);
+ currentSnapshot.current=inputSnapshot;
+ async function run(){
+   if(!cfg||!dataset||busy||pending)return;
+   const snapshot=inputSnapshot;
+   setBusy(true);setError('');setResult(null);setComparison([]);setScenario(null);setComparisonId('');
+   scenarioRequest.current++;
+   try{
+     const j=await api<{id:string}>('/api/jobs',json({dataset_id:dataset.id,workspace_id:workspace,revision,config:cfg,settings:cfg.backtest_settings}));
+     await wait(j.id);
+     const completed=await api<Result>('/api/jobs/'+j.id+'/results');
+     if(snapshot!==currentSnapshot.current)return;
+     setResult(completed);setResultSnapshot(snapshot);setPage('Results');
+   }catch(e){if(snapshot===currentSnapshot.current)setError(String(e))}
+   finally{setBusy(false)}
+ }
+ async function openRun(runId:string){
+   const request=++scenarioRequest.current;
+   const snapshot=inputSnapshot;
+   try{
+     const completed=await api<Result>('/api/runs/'+encodeURIComponent(runId));
+     if(request!==scenarioRequest.current||snapshot!==currentSnapshot.current)return;
+     setComparison([]);setComparisonId('');setScenario(null);
+     setResult(completed);setResultSnapshot(snapshot);setPage('Results');
+   }catch(e){if(request===scenarioRequest.current)setError(String(e))}
+ }
+ async function compare(){
+   if(!result?.dataset_id||stale)return;
+   setScenario(null);setComparison([]);setComparisonId('');
+   const request=++scenarioRequest.current;
+   const snapshot=inputSnapshot;
+   try{
+     const j=await api<{id:string}>('/api/runs/'+result.run_id+'/comparison',{method:'POST'});
+     await wait(j.id);
+     if(request!==scenarioRequest.current||snapshot!==currentSnapshot.current)return;
+     const c=await api<{summary:Row[]}>('/api/jobs/'+j.id+'/comparison');
+     if(request===scenarioRequest.current&&snapshot===currentSnapshot.current){setComparison(c.summary);setComparisonId(j.id)}
+   }catch(e){if(request===scenarioRequest.current&&snapshot===currentSnapshot.current)setError(String(e))}
+ }
  async function chooseScenario(label:string){const request=++scenarioRequest.current;setScenario(null);if(!label||!comparisonId)return;try{const value=await api<Scenario>('/api/jobs/'+comparisonId+'/scenarios/'+encodeURIComponent(label));if(request===scenarioRequest.current)setScenario(value)}catch(e){if(request===scenarioRequest.current)setError(String(e))}}
  async function inspectConfig(text:string){try{const source=JSON.parse(text);const checked=await api<{config:Config;effective_roles:Role[];effective_rules:Rule[];legacy_role_definitions:boolean}>('/api/config/inspect',json({config:source}));const settings=forecastSettings(source.backtest_settings??{},catalog.filter(m=>m.default_enabled).map(m=>m.id));setConfigCandidate({config:{...checked.config,roles:checked.effective_roles,coverage_rules:checked.effective_rules,shift_constraints:source.shift_constraints??{},backtest_settings:settings},legacy:checked.legacy_role_definitions,source:checked.config});setError('')}catch(e){setError(String(e));setConfigCandidate(null)}}
  function exportConfig(){
@@ -248,11 +291,11 @@ function App(){
   'Import data':['Booking data','Bring in your bookings so the forecast has history to learn from.'],
   'Business configuration':['Team and rules','Who you staff, what they cost, when you are open and how many people each role needs.'],
   'Demand & risk':['Forecast settings','How far ahead to plan, and how much cushion to keep for busier days.'],
-  'Generate plan':['Run the plan','Forecast demand, then build the lowest-cost set of shifts that covers it.'],
+  'Generate plan':['Run the plan','Forecast demand, then minimize uncovered staffing requirements and estimated wages.'],
   'Results':['Results','Shifts, coverage and cost from the latest run.'],
   'Results & Analysis':['Results and analysis','Open saved planning runs and explore them by period, product and measure.'],
   'Planning guide':['Guide','How the planner works and how to get a reliable schedule.']};
- const stale=result&&resultSnapshot!==inputSnapshot;
+ const stale=!!result&&resultSnapshot!==inputSnapshot;
  return <main className={page==='Ask the planner'?'app is-chat':'app'}>
  <header className="topbar"><div className="brand" aria-label="Workforce Planning"><span className="brand-mark" aria-hidden="true"><i/><i/><i/></span><span className="brand-name">Workforce Planning</span></div>
  <nav aria-label="Sections">{sections.map(s=><button key={s} aria-label={s} aria-current={page===s?'page':undefined} disabled={importBusy&&s==='Business configuration'} className={page===s?'tab active':'tab'} onClick={()=>setPage(s)}><span>{LABEL[s]}</span></button>)}</nav>
@@ -263,7 +306,7 @@ function App(){
  {page==='Dashboard'&&<ol className="checklist">
   <li className={dataset&&!pending?'done':'todo'}><div><h2>Booking data</h2><p>{dataset?`${activeName}: ${dataset.rows.toLocaleString()} half-hour intervals for ${dataset.locations.join(', ')}.`:'No bookings loaded yet. Until you add yours, the planner chat answers from sample data.'}{pending?' A replacement file is waiting for review, so planning is paused.':''}</p></div><button onClick={()=>setPage('Import data')}>{dataset?'Review data':'Add bookings'}</button></li>
   <li className={cfg?'done':'todo'}><div><h2>Team and rules</h2><p>{cfg?`${cfg.roles.length} ${cfg.roles.length===1?'role':'roles'} (${cfg.roles.map(r=>r.role_id).join(', ')}) and ${cfg.coverage_rules.length} coverage ${cfg.coverage_rules.length===1?'rule':'rules'}.`:'Loading settings.'}</p></div><button onClick={()=>setPage('Business configuration')}>Edit team and rules</button></li>
-  <li className={result?(stale?'stale':'done'):'todo'}><div><h2>Staffing plan</h2><p>{result?`${stale?'Built from earlier inputs. ':''}Estimated labor $${result.estimated_labor_cost.toLocaleString(undefined,{maximumFractionDigits:0})}, weighted shortage ${result.weighted_shortage}.`:'No plan yet.'}</p></div><button className="primary" onClick={()=>setPage(dataset&&!pending?'Generate plan':'Import data')}>{dataset&&!pending?'Generate staffing plan':'Import data'}</button></li>
+  <li className={result?(stale?'stale':'done'):'todo'}><div><h2>Staffing plan</h2><p>{result?`${stale?'Built from earlier inputs. ':''}Estimated labor ${currency(result.summary.estimated_labor_cost)}, uncovered worker-intervals ${result.summary.uncovered_worker_slots}.`:'No plan yet.'}</p></div><button className="primary" onClick={()=>setPage(dataset&&!pending?'Generate plan':'Import data')}>{dataset&&!pending?'Generate staffing plan':'Import data'}</button></li>
  </ol>}
  {page==='Dashboard'&&<p className="aside-note">Prefer to just ask? <button className="link" onClick={()=>setPage('Ask the planner')}>Ask the planner</button> how many people you need, when, and what it costs.</p>}
  {page==='Import data'&&<fieldset className="import-controls" disabled={importBusy}>
@@ -318,23 +361,50 @@ function App(){
  {page==='Results'&&(!result?<div className="empty"><p>No plan yet. Generate one and the shifts, coverage and cost appear here.</p><button className="primary" onClick={()=>setPage('Generate plan')}>Run the plan</button></div>:<>
   {stale&&<p role="alert" className="error">These results use earlier data or settings. Generate a new plan to reflect the current inputs.</p>}
   <section className="ledger" aria-label="Plan summary"><h2 className="visually-hidden">Plan summary</h2>
-   <div><span>Estimated labor</span><strong>${result.estimated_labor_cost.toLocaleString(undefined,{maximumFractionDigits:0})}</strong></div>
-   <div><span>Weighted shortage</span><strong className={result.weighted_shortage>0?'bad':'good'}>{result.weighted_shortage}</strong></div>
+   <div><span>Estimated labor</span><strong>{currency(result.summary.estimated_labor_cost)}</strong></div>
+   <div><span>Uncovered worker-intervals</span><strong className={result.summary.uncovered_worker_slots>0?'bad':'good'}>{result.summary.uncovered_worker_slots}</strong></div>
    <div><span>Forecast method</span><strong className="small">{catalog.find(m=>m.id===result.model)?.label??result.model.replaceAll('_',' ')}</strong></div>
-   <div><span>Plan status</span><strong className="small">{/^OPTIMAL/.test(result.status)?'Best possible plan found':/INFEASIBLE/.test(result.status)?'No plan meets every rule':result.status.replaceAll('_',' ').toLowerCase()}</strong></div>
+   <div><span>Coverage status</span><strong className="small">{result.summary.coverage_status==='covered'?'Covered':'Coverage shortfall'}</strong></div>
   </section>
-  <div className="actions"><a className="button primary" href={base+'/api/jobs/'+job+'/workbook'}>Download Excel schedule</a><button onClick={compare}>Compare planning protection</button></div>
+  <p className="hint">Run <code>{result.run_id}</code> · {result.scope.start} through {result.scope.end} · {result.scope.location??'All locations'} · {result.scope.role??'All roles'} · Demand {result.summary.demand_units.toLocaleString()} · Paid hours {result.summary.paid_hours.toLocaleString()} · Active hours {result.summary.active_hours.toLocaleString()} · Solver {result.summary.solver_status.replaceAll('_',' ')}</p>
+  <div className="actions"><a className="button primary" href={base+result.download_url}>Download Excel schedule</a><button disabled={stale||!result.dataset_id} onClick={compare}>Compare planning protection</button></div>
   <p className="hint">Shifts are role slots, not named employees.</p>
-  {comparison.length>0&&<Sheet title="Protection comparison" help="The same forecast planned for a typical, busier and very busy week."><Grid rows={comparison}/><div className="fields"><label>Review a protection scenario <select value={scenario?.label??''} onChange={e=>chooseScenario(e.target.value)}><option value="">Select a scenario</option><option>Typical</option><option>Cautious</option><option>Conservative</option></select></label></div>{scenario&&<div className="scenario"><h3>{scenario.label} scenario</h3><p>Estimated labor ${scenario.estimated_labor_cost.toLocaleString(undefined,{maximumFractionDigits:0})}, weighted shortage {scenario.weighted_shortage}.</p><a className="button" href={base+'/api/jobs/'+comparisonId+'/scenarios/'+encodeURIComponent(scenario.label)+'/workbook'}>Download {scenario.label} scenario workbook</a><ScheduleView coverage={scenario.coverage}/><h3>Scenario shifts</h3><Grid rows={scenario.shifts}/><details><summary>Scenario forecast</summary><Grid rows={scenario.forecast}/></details></div>}</Sheet>}
+  {comparison.length>0&&<Sheet title="Protection comparison" help="The same forecast planned for a typical, busier and very busy week."><Grid rows={comparison}/><div className="fields"><label>Review a protection scenario <select value={scenario?.label??''} onChange={e=>chooseScenario(e.target.value)}><option value="">Select a scenario</option><option>Typical</option><option>Cautious</option><option>Conservative</option></select></label></div>{scenario&&<div className="scenario"><h3>{scenario.label} scenario</h3><p>Estimated labor {currency(scenario.summary.estimated_labor_cost)}, uncovered worker-intervals {scenario.summary.uncovered_worker_slots}.</p><a className="button" href={base+scenario.download_url}>Download {scenario.label} scenario workbook</a><ScheduleView coverage={scenario.coverage}/><h3>Scenario shifts</h3><Grid rows={scenario.shifts}/><h3>Scenario fixed coverage</h3><Grid rows={scenario.fixed_coverage}/><details><summary>Scenario forecast</summary><Grid rows={scenario.forecast}/></details></div>}</Sheet>}
   <ScheduleView coverage={result.coverage}/>
   <Sheet title="Proposed shifts"><Grid rows={result.shifts}/></Sheet>
-  <Sheet title="Coverage and shortages"><Grid rows={result.coverage}/></Sheet>
+  <Sheet title="Ordinary coverage"><Grid rows={result.coverage}/></Sheet>
+  <Sheet title="Fixed-window coverage"><Grid rows={result.fixed_coverage}/></Sheet>
+  <Sheet title="Uncovered worker-intervals"><Grid rows={result.shortages.filter(row=>Number(row.uncovered_worker_slots)>0)}/></Sheet>
   <details className="sheet-details"><summary>Forecast and diagnostics</summary><Grid rows={result.forecast}/><Grid rows={result.scorecard}/><details><summary>Model fit by evaluation period</summary>{result.forecast_diagnostics.map(row=><p key={String(row.model)+String(row.fold)}>{Object.entries(row).map(([key,value])=>key.replaceAll('_',' ')+': '+value).join(', ')}</p>)}</details></details>
  </>)}
  {page==='Planning guide'&&<PlanningGuide/>}
  {page==='Results & Analysis'&&result&&<p className="aside-note"><button className="link" onClick={()=>setPage('Results')}>Open current single-measure plan</button></p>}
- <div hidden={page!=='Results & Analysis'}><ResultsExplorer base={base} workspace={page==='Results & Analysis'?workspace:''}/></div>
- <div className="chat-host" hidden={page!=='Ask the planner'}><ChatPanel apiBase={base} datasetId={dataset&&!pending?dataset.id:undefined} datasetName={activeName} config={cfg??undefined} onUseOwnData={()=>setPage('Import data')}/></div>
+ <div hidden={page!=='Results & Analysis'}><ResultsExplorer base={base} workspace={page==='Results & Analysis'?workspace:''}
+   onAsk={(workspaceId,runId)=>{setOperationalChat({workspaceId,runId});setPage('Ask the planner')}}/></div>
+ <div className="chat-host" hidden={page!=='Ask the planner'}>
+   {operationalChat&&<p><button className="link" onClick={()=>setOperationalChat(null)}>Switch to the basic planner</button></p>}
+   {pending&&!operationalChat?<p>Confirm your replacement dataset before asking about it.</p>:
+   <ChatPanel apiBase={base} datasetId={operationalChat?undefined:dataset?.id} datasetName={activeName}
+     config={cfg??undefined} workspaceId={workspace} datasetRevision={revision} settings={cfg?.backtest_settings}
+     runId={result&&!stale&&result.dataset_id===dataset?.id&&result.dataset_revision===revision?result.run_id:undefined}
+     onOpenRun={openRun} operationalWorkspaceId={operationalChat?.workspaceId}
+     operationalRunId={operationalChat?.runId} onUseOwnData={()=>setPage('Import data')}/>}
+ </div>
  </article><footer role="status" className="statusline">{status}</footer></main>
 }
-createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);
+async function start(){
+ const root=createRoot(document.getElementById('root')!);
+ let workspace='', error='';
+ const url=new URL(location.href);
+ const accessCode=new URLSearchParams(url.hash.slice(1)).get('access');
+ const linkedWorkspace=url.searchParams.get('workspace');
+ if(accessCode&&linkedWorkspace){
+   history.replaceState(null,'',url.pathname+url.search);
+   try{await api('/api/workspace-access/claim',json({workspace_id:linkedWorkspace,code:accessCode}));}
+   catch(e){error=String(e);}
+ }
+ try{workspace=(await api<{id:string}>('/api/workspaces',{method:'POST'})).id;}
+ catch(e){error=String(e);}
+ root.render(<React.StrictMode><App workspace={workspace} startupError={error}/></React.StrictMode>);
+}
+void start();

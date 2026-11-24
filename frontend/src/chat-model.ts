@@ -5,8 +5,10 @@ export type TimelineBlock = {type:'timeline'; title:string; items:{label:string;
 export type NoteBlock = {type:'note'; text:string};
 export type Block = BarsBlock | TableBlock | TimelineBlock | NoteBlock;
 export type DataInfo = {label:string; history_end:string; plan_start:string; plan_start_label:string; locations:string[]; roles:string[]};
-export type ChatReply = {conversation_id:string; reply:string; blocks:Block[]; suggestions:string[]; download_url:string|null; data:DataInfo; understood:string[]; engine:'ai'|'rules'; ai:{provider:string; model:string; local:boolean}|null};
-export type Message = {id:number; from:'manager'|'planner'; text:string; blocks?:Block[]; suggestions?:string[]; download?:string|null; error?:boolean; time:string; engine?:'ai'|'rules'};
+export type RunFact = {run_id:string; metric:string; value:number; unit:string; scope:Record<string,unknown>; comparison?:string};
+export type Provenance = {source_evidence?:{kind?:string;fingerprint?:string}; run_id?:string|null; facts?:RunFact[]; scope?:Record<string,unknown>; assumptions?:Record<string,unknown>};
+export type ChatReply = Provenance & {conversation_id:string; reply:string; blocks:Block[]; suggestions:string[]; download_url:string|null; data:DataInfo; understood:string[]; engine:'ai'|'rules'; ai:{provider:string; model:string; local:boolean}|null};
+export type Message = Provenance & {id:number; from:'manager'|'planner'; text:string; blocks?:Block[]; suggestions?:string[]; download?:string|null; error?:boolean; time:string; engine?:'ai'|'rules'};
 
 /** Round a maximum up to a tidy axis value (1, 2, 2.5, 5 × 10^n). */
 export function niceMax(value:number):number {

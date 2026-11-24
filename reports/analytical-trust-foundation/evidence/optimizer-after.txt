@@ -1,0 +1,4 @@
+python -m pytest -q tests/test_optimizer_trust.py tests/test_optimizer_oracle.py tests/test_staffing_optimizer.py tests/test_coverage_rules.py tests/test_plan_staffing.py tests/test_planning_scenarios.py tests/test_planning_engine_workflow.py tests/test_operating_periods.py tests/test_operational_inference.py tests/test_period_api.py --disable-warnings
+
+.................................................................................................................                              [100%]
+113 passed, 374 warnings, 2 subtests passed in 9.21s

@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {aiLabel, clockNow, emphasis, formatValue, hourLabel, niceMax, paragraphs, timelineRange, type AiInfo,
   type BarsBlock, type Block, type ChatReply, type DataInfo, type Message, type TableBlock, type TimelineBlock} from './chat-model';
 
-type Props = {apiBase:string; datasetId?:string; datasetName?:string; config?:unknown; onUseOwnData:()=>void};
+type Props = {apiBase:string; datasetId?:string; datasetName?:string; config?:unknown; workspaceId?:string; datasetRevision?:number; settings?:unknown; runId?:string; operationalWorkspaceId?:string; operationalRunId?:string; onOpenRun?:(id:string)=>void; onUseOwnData:()=>void};
 const COLORS = ['#2A4BD7', '#E8772E', '#17885B', '#8A4FBF'];
 const NEUTRAL = '#B7C1CE';
 const seriesColor = (name:string, j:number) => /average|usual|recent|last/i.test(name) ? NEUTRAL : COLORS[j % COLORS.length];
@@ -68,7 +68,7 @@ function BlockView({block}:{block:Block}){
   return <p className="chat-note">{block.text}</p>;
 }
 
-export function ChatPanel({apiBase, datasetId, datasetName, config, onUseOwnData}:Props){
+export function ChatPanel({apiBase, datasetId, datasetName, config, workspaceId, datasetRevision, settings, runId, operationalWorkspaceId, operationalRunId, onOpenRun, onUseOwnData}:Props){
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -77,20 +77,36 @@ export function ChatPanel({apiBase, datasetId, datasetName, config, onUseOwnData
   const conversation = useRef<string|null>(null);
   const counter = useRef(0);
   const log = useRef<HTMLDivElement>(null);
-  const source = datasetId ? `dataset:${datasetId}` : 'sample';
+  const source = JSON.stringify(operationalRunId
+    ? {operational_workspace_id: operationalWorkspaceId, operational_run_id: operationalRunId}
+    : datasetId ? {dataset_id: datasetId, dataset_name: datasetName, workspace_id: workspaceId, revision: datasetRevision,
+      config, settings, run_id: runId} : {});
+  const generation = useRef(0);
+  const pending = useRef<AbortController|null>(null);
 
   useEffect(() => {
+    const version = ++generation.current;
+    const controller = new AbortController();
     conversation.current = null;
-    const params = new URLSearchParams();
-    if (datasetId) { params.set('dataset_id', datasetId); params.set('dataset_name', datasetName ?? ''); params.set('config', JSON.stringify(config ?? {})); }
-    fetch(`${apiBase}/api/chat/intro?${params}`).then(r => r.ok ? r.json() : r.json().then(b => Promise.reject(new Error(b.detail ?? 'The planner is not available.'))))
+    pending.current?.abort();
+    setMessages([]);
+    setData(null);
+    setAi(null);
+    setBusy(false);
+    fetch(`${apiBase}/api/chat/intro`, {method:'POST', credentials:'include', headers:{'Content-Type':'application/json'},
+      body:source, signal:controller.signal})
+      .then(r => r.ok ? r.json() : r.json().then(b => Promise.reject(new Error(b.detail ?? 'The planner is unavailable.'))))
       .then((intro:{reply:string; suggestions:string[]; data:DataInfo; ai:AiInfo}) => {
+        if (generation.current !== version || controller.signal.aborted) return;
         setData(intro.data);
         setAi(intro.ai);
-        setMessages([]);
       })
-      .catch((e:Error) => setMessages([{id: counter.current++, from: 'planner', text: e.message.includes('fetch') ? 'I cannot reach the planning server. Start it with: python -m uvicorn backend.main:app --port 8000' : e.message, error: true, time: clockNow()}]));
-  }, [source]);
+      .catch((e:Error) => {
+        if (generation.current === version && !controller.signal.aborted)
+          setMessages([{id: counter.current++, from:'planner', text:e.message, error:true, time:clockNow()}]);
+      });
+    return () => { controller.abort(); pending.current?.abort(); };
+  }, [source, apiBase]);
 
   // Keep the latest question in view: answers can be long, so scroll to where the question starts, not to the bottom.
   useEffect(() => {
@@ -103,40 +119,48 @@ export function ChatPanel({apiBase, datasetId, datasetName, config, onUseOwnData
   async function send(text:string){
     const message = text.trim();
     if (!message || busy) return;
+    const version = generation.current;
+    const controller = new AbortController();
+    pending.current = controller;
     setInput('');
     setMessages(m => [...m, {id: counter.current++, from: 'manager', text: message, time: clockNow()}]);
     setBusy(true);
     try {
-      const response = await fetch(`${apiBase}/api/chat`, {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({message, conversation_id: conversation.current, dataset_id: datasetId ?? null, dataset_name: datasetName ?? null, config: datasetId ? config : null})});
+      const response = await fetch(`${apiBase}/api/chat`, {method: 'POST', credentials:'include', signal:controller.signal, headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({...JSON.parse(source), message, conversation_id: conversation.current})});
       const body = await response.json();
       if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Something went wrong.');
+      if (controller.signal.aborted || version !== generation.current) return;
       const reply = body as ChatReply;
       conversation.current = reply.conversation_id;
       setData(reply.data);
       setMessages(m => [...m, {id: counter.current++, from: 'planner', text: reply.reply, blocks: reply.blocks, suggestions: reply.suggestions,
+        run_id:reply.run_id, source_evidence:reply.source_evidence, facts:reply.facts, scope:reply.scope, assumptions:reply.assumptions,
         download: reply.download_url ? apiBase + reply.download_url : null, time: clockNow(), engine: reply.engine}]);
       if (reply.engine === 'ai') setAi(reply.ai);
     } catch (e) {
+      if (controller.signal.aborted || version !== generation.current) return;
       const text = e instanceof TypeError ? 'I cannot reach the planning server. Check that it is running and try again.' : (e as Error).message;
       setMessages(m => [...m, {id: counter.current++, from: 'planner', text, error: true, time: clockNow()}]);
-    } finally { setBusy(false); }
+    } finally { if (!controller.signal.aborted && version === generation.current) setBusy(false); }
   }
 
   const last = messages[messages.length - 1];
   const started = messages.some(m => m.from === 'manager');
   const role = data?.roles[data.roles.length - 1] ?? 'staff';
-  const week = data ? new Date(data.plan_start + 'T12:00').toLocaleDateString('en-US', {month:'long', day:'numeric'}) : '';
-  const starters:[string, string[]][] = [
+  const week = data?.plan_start ? new Date(data.plan_start + 'T12:00').toLocaleDateString('en-US', {month:'long', day:'numeric'}) : '';
+  const starters:[string, string[]][] = operationalRunId ? [
+    ['Selected operational plan', ['Show the cost and modeled waiting time', 'What if I reduce checkout staffing to one?', 'Show the cheapest feasible alternative']],
+  ] : [
     ['Who you need', [`How many ${role}s do I need next week?`, 'What will Saturday look like?', 'When is the busiest time next week?']],
     ['Shifts and cost', ["Show me Monday's schedule", 'How much will next week cost?', 'How were bookings last month?']],
     ['Risks and what-ifs', ['Where are the gaps next week?', 'What if bookings go up 20%?', 'Compare a typical week with a busy one']],
   ];
-  const until = data ? new Date(data.history_end + 'T12:00').toLocaleDateString('en-US', {month:'short', day:'numeric'}) : '';
+  const until = data?.history_end ? new Date(data.history_end + 'T12:00').toLocaleDateString('en-US', {month:'short', day:'numeric'}) : '';
   const badge = <span className={ai ? 'chat-ai on' : 'chat-ai'} title={ai ? 'An AI model reads your question; every number comes from the planner.' : 'Common questions work. Connect an AI model to ask anything.'}>{aiLabel(ai)}</span>;
-  const own = !datasetId && <button className="link" onClick={onUseOwnData}>Use my own bookings</button>;
+  const own = !datasetId && !operationalRunId && <button className="link" onClick={onUseOwnData}>Use my own bookings</button>;
   const sourceLine = data && <p className="chat-source">
-    Answers use {data.label}, with bookings up to <span className="nowrap">{until}</span>. {badge} {own}
+    Answers use {data.label}{!operationalRunId && <>, with bookings up to <span className="nowrap">{until}</span></>}. {badge} {own}
   </p>;
   return <section className={started ? 'chat-window started' : 'chat-window'} aria-label="Ask the planner">
     {!started && <div className="chat-empty">
@@ -147,13 +171,21 @@ export function ChatPanel({apiBase, datasetId, datasetName, config, onUseOwnData
         <ul>{questions.map(q => <li key={q}><button className="starter" disabled={busy} onClick={() => send(q)}>{q}</button></li>)}</ul>
       </div>)}</div>
     </div>}
-    {started && <div className="chat-head"><h1>Ask the planner</h1><p className="chat-source">{datasetId ? (datasetName || 'Your bookings') : 'Sample data'}, up to <span className="nowrap">{until}</span></p>{badge}{own}</div>}
+    {started && <div className="chat-head"><h1>Ask the planner</h1><p className="chat-source">{operationalRunId ? 'Selected operational plan' : <>{datasetId ? (datasetName || 'Your bookings') : 'Sample data'}, up to <span className="nowrap">{until}</span></>}</p>{badge}{own}</div>}
     <div className="chat-log" ref={log} aria-live="polite" hidden={!messages.length && !busy}>
       {messages.map(m => <div key={m.id} className={`chat-msg ${m.from}${m.error ? ' failed' : ''}`}>
         <div className="chat-meta"><span className="visually-hidden">{m.from === 'manager' ? 'You asked' : 'Planner replied'} at </span>{m.time}{m.engine === 'rules' && ai ? ', answered with built-in rules' : ''}</div>
         <div className="chat-bubble">
           {m.from === 'manager' ? <p>{m.text}</p> : paragraphs(m.text).map((p, i) => <React.Fragment key={i}>{p.lead && <p><Rich text={p.lead}/></p>}{p.items.length > 0 && <ul>{p.items.map((item, j) => <li key={j}><Rich text={item}/></li>)}</ul>}</React.Fragment>)}
           {m.blocks?.map((b, i) => <BlockView key={i} block={b}/>)}
+          {m.source_evidence?.fingerprint && <details className="chat-note"><summary>Source evidence</summary><p>{m.source_evidence.kind} · {m.source_evidence.fingerprint}</p></details>}
+          {m.run_id && <details className="chat-note"><summary>Planning run {m.run_id}</summary>
+            {m.scope?.start != null && <p>{String(m.scope.start)} through {String(m.scope.end)}, {String(m.scope.location || 'all locations')}, {String(m.scope.role || 'all roles')}.</p>}
+            {!!Object.keys(m.assumptions || {}).length && <p>Assumptions: {Object.entries(m.assumptions!).map(([key,v]) => `${key.replace(/_/g,' ')} = ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ')}</p>}
+            {!!m.facts?.length && <Table block={{type:'table', title:'Verified plan metrics', columns:['Metric','Value','Unit','Run'],
+              rows:m.facts.map(f => [f.metric.replace(/_/g,' '), f.value, f.unit, f.run_id])}}/>}
+          </details>}
+          {m.run_id && !operationalRunId && onOpenRun && <button className="link" onClick={() => onOpenRun(m.run_id!)}>Open planning result</button>}
           {m.download && <a className="button chat-download" href={m.download}>Download this schedule (Excel)</a>}
         </div>
       </div>)}

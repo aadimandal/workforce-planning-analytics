@@ -30,7 +30,8 @@ def solver_config(config: dict) -> dict:
         if not name:
             continue
         roles.append({"role_id": name, "hourly_cost": definition.get("hourly_cost"),
-                      "maximum_headcount": definition.get("maximum_headcount")})
+                      "maximum_headcount": definition.get("maximum_headcount"),
+                      "shortage_weight": definition.get("shortage_weight", 1)})
         rules.append({"role_id": name, "type": definition.get("rule_type", "static"),
                       "minimum_headcount": definition.get("minimum_headcount"),
                       "demand_units_per_worker": definition.get("demand_units_per_worker"),
@@ -57,19 +58,18 @@ def make_plan(forecast: pd.DataFrame, config: dict, progress: ProgressCallback |
         config_path = Path(temp) / "config.json"
         config_path.write_text(json.dumps(config), encoding="utf-8")
         roles, rules = load_role_config(config_path)
-        requirements = compile_requirements(forecast, roles, rules, config.get("location_overrides"))
-        fixed_coverage = compile_fixed_coverage(forecast, config.get("fixed_coverage_windows", []), roles)
+        requirements = compile_requirements(forecast, roles, rules, config.get("location_overrides"),
+                                            fixed_windows=config.get("fixed_coverage_windows", []))
+        fixed_coverage = compile_fixed_coverage(forecast, config.get("fixed_coverage_windows", []), roles,
+                                                bucket_minutes=int(config["bucket_minutes"]))
         if progress:
             progress(40, "Solving the staffing plan")
         shift = config.get("shift_constraints", {})
-        result = optimize(requirements, ShiftConstraints(
+        plan = optimize(requirements, ShiftConstraints(
             bucket_minutes=int(config["bucket_minutes"]), minimum_hours=float(shift.get("minimum_hours", 2)),
             maximum_hours=float(shift.get("maximum_hours", 8)), start_increment_minutes=int(shift.get("start_increment_minutes", config["bucket_minutes"])),
             pre_shift_buffer_minutes=int(shift.get("pre_shift_buffer_minutes", 0)), post_shift_buffer_minutes=int(shift.get("post_shift_buffer_minutes", 0)),
         ), fixed_coverage)
-        plan = {"status": result["status"], "weighted_shortage": result["weighted_shortage"],
-                "estimated_labor_cost": float(result["shifts"].get("estimated_labor_cost", pd.Series(dtype=float)).sum()),
-                "coverage": result["coverage"], "shifts": result["shifts"]}
         if not include_workbook:
             if progress:
                 progress(100, "Staffing plan ready")

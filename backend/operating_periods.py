@@ -2,6 +2,7 @@
 import hashlib
 import json
 from datetime import date, datetime, timezone
+from copy import deepcopy
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -19,6 +20,8 @@ from planning_engine.inference_contract import Method
 from planning_engine.operational_inference import allocated_forecast, protected_workloads, queue_requirements, check_schedule
 from planning_engine.product_mix import ESTIMATORS
 from planning_engine.transaction_timing import timing_evidence
+from backend.planning_runs import METRIC_UNITS, PlanningRun, dumps, fingerprint, run_manifest
+from planning_engine.run_export import with_run_metadata
 from backend.inference_api import TimingRequest, TimingResult, MixReport, QueueMetrics, QueueRecommendation, calibrate_timing
 
 
@@ -128,6 +131,14 @@ class ContinuityResult(Contract):
 
 
 class PlanResult(Contract):
+    run_id: str | None = None
+    active_hours: float = 0
+    ordinary_shortage_slots: int = 0
+    fixed_shortage_slots: int = 0
+    uncovered_worker_slots: int = 0
+    continuity_shortage: int = 0
+    shortages: list[dict] = []
+    period_solver_status: list[dict] = []
     service_target_status: Literal["met","failed"] | None = None
     queue_validation: dict[str,QueueMetrics] = {}
     status: Literal["covered", "shortage"]
@@ -143,6 +154,7 @@ class PlanResult(Contract):
 
 
 class PreviewResult(Contract):
+    run_id: str
     product_mix: list[MixReport] = []
     queue_recommendations: dict[str,QueueRecommendation] = {}
     id: str
@@ -235,7 +247,23 @@ def diff(old, new, path=()):
     return [] if old == new else [dict(path=list(path), before=old, after=new)]
 
 
-def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations):
+def operational_run(owner, result, config, source_hash, scope, forecasting, assumptions, dataset_id, parent):
+    run_id = result["run_id"]
+    plan = result["plan"]
+    summary = {metric: plan[metric] for metric in ("paid_hours", "active_hours", "ordinary_shortage_slots",
+               "fixed_shortage_slots", "uncovered_worker_slots", "continuity_shortage", "weighted_shortage")}
+    summary.update(estimated_labor_cost=plan["labor_cost"], coverage_status=plan["status"],
+                   service_target_status=plan["service_target_status"], solver_status=plan["period_solver_status"])
+    manifest = run_manifest(run_id, "operational", source_hash, config, scope, forecasting, assumptions,
+                            dataset_id=dataset_id, revision=result["dataset_revision"], parent=parent,
+                            warnings=[*result["warnings"], *plan["warnings"]])
+    payload = {**result, "run": manifest, "scope": scope, "summary": summary,
+               "download_url": f"/api/runs/{run_id}/workbook"}
+    content = with_run_metadata(workbook(result), manifest, summary, {"Shortages": plan["shortages"]})
+    return PlanningRun(run_id, owner, dumps(manifest), dumps(payload), content)
+
+
+def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations, run_store, access):
     router = APIRouter(prefix="/api/operations/v1")
     proposals, candidates, results = {}, {}, {}
 
@@ -447,8 +475,16 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations):
 
     @router.post(base + "/preview", response_model=PreviewResult)
     def preview(wid: str, payload: Preview):
+        return calculate_preview(wid, payload)
+
+    def calculate_preview(wid, payload, *, role_override=None, parent=None):
         with lock:
             cfg, candidate = snapshot(wid, payload)
+        if role_override:
+            role, cap = role_override
+            cfg = cfg.model_copy(deep=True)
+            cfg.roles[role].maximum_headcount = cap
+            validate_config(cfg)
         data = None
         if candidate is not None:
             data, prepared, signature = candidate
@@ -500,21 +536,47 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations):
             for mode in ("flexible", "core_full_period", "everyone_full_period"):
                 comparisons[mode] = run_plan({(c.period_id, c.role): mode})
         identifier = uuid4().hex
-        result = dict(id=identifier, revision=payload.revision, dataset_revision=payload.dataset_revision, origin=payload.origin,
+        plan["run_id"] = identifier
+        for alternate in comparisons.values():
+            alternate["run_id"] = uuid4().hex
+        result = dict(id=identifier, run_id=identifier, revision=payload.revision, dataset_revision=payload.dataset_revision, origin=payload.origin,
                       workbook_measure=payload.workbook_measure, plan=plan, comparisons=comparisons, resolved=describe(resolved),
                       warnings=warnings, demand=records(forecast), scorecard=records(scores),product_mix=reports,queue_recommendations=queues)
         response = PreviewResult.model_validate(result)
         serialized = response.model_dump(mode="json")
+        inputs = payload.model_dump(mode="json", exclude_none=True)
+        configured = cfg.model_dump(mode="json", exclude_unset=True)
+        source = None
+        if candidate is not None:
+            source = dict(raw_id=prepared.raw_id, candidate_revision=prepared.candidate_revision,
+                          columns=prepared.columns.model_dump(mode="json"),
+                          observations=[s.model_dump(mode="json") for s in prepared.complete_observations])
+        source_hash = fingerprint({"source": source, "records": records(raw_datasets[prepared.raw_id])}
+                                  if source else inputs.get("values", []))
+        scope = {"start": str(payload.start), "end": str(payload.end), "days": (payload.end - payload.start).days + 1,
+                 "locations": sorted({p.location for p in resolved[0]}), "period_ids": list(serialized["resolved"]["destinations"]),
+                 "source_period_ids": [p.id for p in resolved[1]], "location": None, "role": None}
+        algorithms = {"settings_by_measure": {name: measure.forecast.model_dump(mode="json")
+                                             for name, measure in cfg.measures.items()},
+                      "selected_models": sorted(set(forecast["model_name"].dropna())) if "model_name" in forecast else [],
+                      "scorecard": serialized["scorecard"]}
+        assumptions = {"origin": payload.origin, "policy_revision": payload.revision,
+                       "joint_workload_quantile": payload.joint_workload_quantile,
+                       "role_cap": {"role": role_override[0], "maximum": role_override[1]} if role_override else None,
+                       "service_metrics": "Conditional simulation under the configured arrival and service assumptions."}
+        canonical = [operational_run(wid, serialized, configured, source_hash, scope, algorithms, assumptions,
+                                     payload.dataset_id, parent)]
+        for mode, alternate in serialized["comparisons"].items():
+            revised = {**serialized, "id": alternate["run_id"], "run_id": alternate["run_id"], "plan": alternate,
+                       "comparisons": {}}
+            canonical.append(operational_run(wid, revised, configured, source_hash, scope, algorithms,
+                                             {**assumptions, "continuity_scenario": mode}, payload.dataset_id, identifier))
         with lock:
             snapshot(wid, payload)
-            source = None
-            if candidate is not None:
-                source = dict(raw_id=prepared.raw_id, candidate_revision=prepared.candidate_revision,
-                              columns=prepared.columns.model_dump(mode="json"),
-                              observations=[s.model_dump(mode="json") for s in prepared.complete_observations])
-            results[wid, identifier] = dict(result=serialized, request=payload.model_dump(mode="json", exclude_none=True),
-                configuration=cfg.model_dump(mode="json", exclude_unset=True), source=source,
-                created_at=datetime.now(timezone.utc).isoformat())
+            for item in canonical:
+                run_store.publish(item)
+            results[wid, identifier] = dict(result=serialized, request=inputs, configuration=configured, source=source,
+                created_at=canonical[0].manifest["created_at"])
         return response
 
     @router.get(base + "/previews", response_model=list[PreviewSummary])
@@ -547,11 +609,62 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations):
     @router.get(base + "/previews/{identifier}/workbook")
     def download(wid: str, identifier: str, scenario: Mode | None = None):
         result = reopen(wid, identifier)["result"]
-        if scenario:
-            if scenario not in result["comparisons"]:
-                raise HTTPException(404, "Unknown comparison.")
-            result = {**result, "plan": result["comparisons"][scenario]}
-        return Response(workbook(result), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        if scenario and scenario not in result["comparisons"]:
+            raise HTTPException(404, "Unknown comparison.")
+        run_id = result["comparisons"][scenario]["run_id"] if scenario else result["run_id"]
+        return Response(run_store.get(run_id).workbook,
+                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": 'attachment; filename="operating-period-plan.xlsx"'})
 
+    def chat_operation(workspace_id, run_id, session_token, operation, cap=None):
+        access.require(session_token, workspace_id)
+        run = run_store.get(run_id)
+        if run is None or run.owner != workspace_id or run.manifest["kind"] != "operational":
+            raise HTTPException(404, "Operational planning run not found.")
+        original = run.result()
+        if operation == "checkout_cap":
+            if type(cap) is not int or cap < 0:
+                raise ValueError("Use a nonnegative whole-number cap for checkout staffing.")
+            stations = list(original["queue_recommendations"].values())
+            selected = [item for item in stations if item["station"].casefold() == "checkout"] or stations
+            roles = {item["role"] for item in selected}
+            if len(roles) != 1 or len({item["station"] for item in selected}) != 1:
+                raise ValueError("Open an operational run with one identifiable checkout station.")
+            role = roles.pop()
+            policy = run.manifest["configuration"]["roles"][role]
+            if policy.get("maximum_headcount") is not None and cap > policy["maximum_headcount"]:
+                raise ValueError("The requested cap exceeds the configured maximum.")
+            saved = reopen(workspace_id, run_id)
+            revised = calculate_preview(workspace_id, Preview.model_validate(saved["request"]),
+                                        role_override=(role, cap), parent=run_id)
+            run = run_store.get(revised.id)
+        elif operation == "cheapest":
+            evaluated = [run, *(run_store.get(plan["run_id"]) for plan in original["comparisons"].values())]
+            parent_id = run.manifest["parent_run_id"]
+            if parent_id:
+                parent = run_store.get(parent_id)
+                if parent and parent.owner == workspace_id:
+                    evaluated.append(parent)
+            feasible = [candidate for candidate in evaluated if candidate.result()["plan"]["status"] == "covered"
+                        and candidate.result()["plan"]["service_target_status"] != "failed"]
+            if not feasible:
+                raise ValueError("None of the evaluated alternatives meets all staffing and service requirements.")
+            run = min(feasible, key=lambda candidate: candidate.result()["summary"]["estimated_labor_cost"])
+        elif operation not in {"summary", "shortage"}:
+            raise ValueError("Choose an operational summary, shortages, checkout scenario or an alternative comparison.")
+        result, manifest = run.result(), run.manifest
+        facts = [{"metric": key, "value": value, "unit": METRIC_UNITS[key]}
+                 for key, value in result["summary"].items() if key in METRIC_UNITS]
+        if len(result["plan"]["queue_validation"]) == 1:
+            queue = next(iter(result["plan"]["queue_validation"].values()))
+            if queue["mean_wait_started_seconds"] is not None:
+                facts.append({"metric": "mean_wait_started_seconds", "value": queue["mean_wait_started_seconds"], "unit": "seconds"})
+        notes = {"checkout_cap": "Checkout scenario under the stated staffing cap.",
+                 "cheapest": "Lowest estimated wage cost among evaluated alternatives that met staffing and modeled service targets."}
+        return {"run_id": run.id, "scope": manifest["scope"], "facts": facts,
+                "summary": notes.get(operation, "Operational planning results for the selected run."),
+                "coverage_status": result["plan"]["status"], "service_target_status": result["plan"]["service_target_status"],
+                "download_url": run.download_url, "assumptions": manifest["assumptions"]}
+
     app.include_router(router)
+    return chat_operation

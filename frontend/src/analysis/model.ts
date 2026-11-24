@@ -46,6 +46,7 @@ export type Plan = {
   weighted_shortage: number;
   coverage: Row[];
   shifts: Row[];
+  run_id?: string;
   fixed_coverage: Row[];
   trace: Row[];
   continuity: Row[];

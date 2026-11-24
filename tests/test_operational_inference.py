@@ -1,11 +1,13 @@
 """Acceptance checks for empirical allocation, timing evidence and queue-aware staffing."""
 
 from datetime import timedelta
+from io import BytesIO
 from types import SimpleNamespace
 import unittest
 
 import numpy as np
 import pandas as pd
+from openpyxl import load_workbook
 from pydantic import ValidationError
 from fastapi.testclient import TestClient
 
@@ -326,6 +328,32 @@ class InferenceAPI(unittest.TestCase):
         limited = self.post("/preview", {**self.query, "proposal_id": draft["id"]})
         self.assertFalse(limited["plan"]["queue_validation"][key]["target_met"])
         self.assertEqual(limited["plan"]["weighted_shortage"], 12)
+        for preview, cost, wait in ((result, 255, 60), (limited, 165, 300)):
+            plan = preview["plan"]
+            self.assertEqual(plan["labor_cost"], cost)
+            self.assertEqual(plan["queue_validation"][key]["mean_wait_started_seconds"], wait)
+            download = self.client.get(self.base + "/previews/" + preview["id"] + "/workbook")
+            self.assertEqual(download.status_code, 200)
+            with BytesIO(download.content) as stream:
+                book = load_workbook(stream, read_only=True, data_only=True)
+                try:
+                    def rows(sheet):
+                        values = iter(book[sheet].values)
+                        columns = next(values)
+                        return [dict(zip(columns, row)) for row in values]
+                    shifts = rows("Role shifts")
+                    paid = sum((pd.Timestamp(s["shift_end"]) - pd.Timestamp(s["shift_start"])).total_seconds()
+                               * s["headcount"] / 3600 for s in shifts)
+                    active = sum((pd.Timestamp(s["coverage_end"]) - pd.Timestamp(s["coverage_start"])).total_seconds()
+                                 * s["headcount"] / 3600 for s in shifts)
+                    wages = sum(s["headcount"] * s["paid_hours"] * self.cfg["roles"][s["role_id"]]["hourly_cost"]
+                                for s in shifts)
+                    self.assertEqual((paid, active, wages), (plan["paid_hours"], plan["active_hours"], cost))
+                    self.assertEqual(sum(s["estimated_labor_cost"] for s in shifts), cost)
+                    self.assertEqual(rows("Queue service targets")[0]["conditional_mean_wait_started_seconds"], wait)
+                    self.assertEqual(dict(book["Planning run"].values)["Run ID"], preview["run_id"])
+                finally:
+                    book.close()
         self.assertEqual(self.client.get(self.base + "/configuration").json()["revision"], 1)
         self.assertEqual(self.client.get(self.base + "/previews/" + result["id"] + "/workbook").status_code, 200)
         listing = self.client.get(self.base + "/previews").json()

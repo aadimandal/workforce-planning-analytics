@@ -129,8 +129,8 @@ class OpenAICompatibleProvider(Provider):
             try:
                 args = json.loads(raw) if isinstance(raw, str) else raw
             except json.JSONDecodeError:
-                args = {}
-            calls.append({"id": call.get("id") or f"call_{i}", "name": call["function"]["name"], "args": args or {}})
+                args = None  # Fail validation; malformed JSON cannot mean all sites.
+            calls.append({"id": call.get("id") or f"call_{i}", "name": call["function"]["name"], "args": args})
         return {"text": message.get("content") or "", "tool_calls": calls}
 
 

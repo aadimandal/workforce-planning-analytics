@@ -6,11 +6,13 @@ the compact JSON result; the manager sees the charts and tables.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import replace
 
 import pandas as pd
 
-from .answers import Reply, answer, bars, clock, day_label, resolve_window, table
+from backend.planning_runs import fingerprint
+from .answers import Reply, answer, bars, clock, day_label, number, resolve_window, table
 from .parser import Query, parse
 from .planner import Planner
 
@@ -25,7 +27,7 @@ RATIO = {"type": "number", "description": "What-if: how many customers/athletes 
 
 
 def _schema(**props):
-    return {"type": "object", "properties": props, "required": []}
+    return {"type": "object", "properties": props, "required": [], "additionalProperties": False}
 
 
 TOOLS = [
@@ -59,7 +61,15 @@ TOOLS = [
      "input_schema": _schema()},
 ]
 
-INTENT = {"staffing_plan": "staffing", "shift_schedule": "schedule", "demand_forecast": "forecast", "labor_cost": "cost",
+TOOLS.extend([
+    {"name": "plan_summary", "description": "Expected demand, direct wages and paid hours for one plan.",
+     "input_schema": _schema(when=WHEN, location=LOCATION, role=ROLE, protection=PROTECTION, demand_change_pct=CHANGE, units_per_worker=RATIO)},
+    {"name": "cheapest_feasible", "description": "Compare fully covered alternatives at the supported protection levels.",
+     "input_schema": _schema(when=WHEN, location=LOCATION)},
+])
+SCHEMAS = {tool["name"]: tool["input_schema"]["properties"] for tool in TOOLS}
+
+INTENT = {"plan_summary": "summary", "cheapest_feasible": "cheapest", "staffing_plan": "staffing", "shift_schedule": "schedule", "demand_forecast": "forecast", "labor_cost": "cost",
           "coverage_gaps": "gaps", "busiest_times": "peak", "compare_protection_levels": "compare", "forecast_accuracy": "accuracy"}
 
 
@@ -67,14 +77,18 @@ class ToolError(ValueError):
     pass
 
 
+class ProposalFormatError(ToolError):
+    """Malformed model proposal; a separately resolved user request may still be valid."""
+
+
 def _match(value, options, kind):
-    if not value:
+    if not value or str(value).strip().lower() in ("all", "all locations" if kind == "location" else "all roles"):
         return None
     norm = lambda s: str(s).lower().replace("_", " ").replace("-", " ").strip()
     for option in options:
         if norm(option) == norm(value) or norm(option).rstrip("s") == norm(value).rstrip("s"):
             return option
-    raise ToolError(f"Unknown {kind} '{value}'. Valid: {', '.join(options)}.")
+    raise ToolError(f"Unknown {kind}. Available choices are {', '.join(options)}.")
 
 
 def _for_model(reply: Reply) -> dict:
@@ -89,32 +103,84 @@ def _for_model(reply: Reply) -> dict:
     return out
 
 
-def run_tool(planner: Planner, name: str, args: dict) -> tuple[dict, list[dict], tuple | None]:
-    args = {k: v for k, v in (args or {}).items() if v is not None and v != ""}
+def validate_call(planner, name, args):
+    if name not in SCHEMAS:
+        raise ToolError("That analytical operation is unavailable.")
+    if not isinstance(args, dict):
+        raise ProposalFormatError("The model supplied malformed tool arguments.")
+    schema = SCHEMAS[name]
+    if set(args) - schema.keys():
+        raise ProposalFormatError("The requested tool has unsupported arguments.")
+    for key, value in args.items():
+        if schema[key]["type"] == "number":
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ToolError(f"{key} must be a finite number.")
+        elif not isinstance(value, str) or not value.strip():
+            raise ProposalFormatError(f"{key} must be a nonempty string.")
+        if "enum" in schema[key] and value not in schema[key]["enum"]:
+            raise ToolError(f"Unknown {key}.")
+    if "units_per_worker" in args and args["units_per_worker"] <= 0:
+        raise ToolError("Units per worker must be positive.")
+    if "demand_change_pct" in args and args["demand_change_pct"] < -100:
+        raise ToolError("Demand cannot decrease below zero.")
+    if "location" in args:
+        _match(args["location"], planner.locations, "location")
+    if "role" in args:
+        _match(args["role"], planner.roles, "role")
+    if "when" in args:
+        time = parse(args["when"], planner.locations, planner.roles)
+        if not time.explicit_time or time.problem:
+            raise ToolError(time.problem or "Which future date or period do you mean?")
+        _, _, problem = resolve_window(planner, time)
+        if problem:
+            raise ToolError(problem)
+
+
+def execute_tool(planner, name, args, context=None):
+    validate_call(planner, name, args)
     if name == "booking_history":
-        return booking_history(planner, **args)
+        result, blocks, _ = booking_history(planner, **args)
+        if "error" in result:
+            raise ToolError(result["error"])
+        reply = Reply(f"Observed demand at {result['location']} from {result['range']} totaled "
+                      f"{number(result['total_bookings'])} units across {result['days']} observed days.", blocks)
+        reply.source_evidence = {"kind": "observed booking history", "fingerprint": planner.dataset_fingerprint,
+                                 "scope": {"location": result["location"], "period": result["range"]},
+                                 "metric": "observed_demand", "value": result["total_bookings"], "unit": "demand units"}
+        return reply, result
     if name == "planning_settings":
-        return planning_settings(planner), [], None
-    if name not in INTENT:
-        raise ToolError(f"Unknown tool {name}.")
-    when = str(args.get("when") or "next week")
-    q = parse(when, planner.locations, planner.roles)
-    q = replace(q, intent=INTENT[name], raw=when,
-                location=_match(args.get("location"), planner.locations, "location"),
-                role=_match(args.get("role"), planner.roles, "role"),
-                confidence=args.get("protection") if args.get("protection") in ("Typical", "Cautious", "Conservative") else None,
-                demand_change_pct=float(args["demand_change_pct"]) if args.get("demand_change_pct") else None,
-                units_per_worker=float(args["units_per_worker"]) if args.get("units_per_worker") else None)
-    if q.days is None or (q.date is None and q.weekday is None and q.start_offset is None):
-        q = replace(q, start_offset=0, days=7)
+        result = planning_settings(planner)
+        reply = Reply("These are the configured wage rates and role limits.",
+                     [table("Configured roles", ["Role", "Hourly wage (USD)", "Maximum workers"],
+                            [[r["role_id"], r["hourly_cost"], r.get("maximum_headcount", "No limit")] for r in result["roles"]])])
+        reply.source_evidence = {"kind": "business configuration", "fingerprint": fingerprint(planner.config),
+                                 "scope": {"roles": planner.roles}}
+        return reply, result
+    # The manager's words/state authorize all planning scope and scenario changes.
+    # Direct tool callers use the same checked schema to construct a new scope.
+    if context is None:
+        q = parse(args.get("when", "next week"), planner.locations, planner.roles)
+        q = replace(q, intent=INTENT[name], location=_match(args.get("location"), planner.locations, "location"),
+                    role=_match(args.get("role"), planner.roles, "role"), confidence=args.get("protection"),
+                    demand_change_pct=args.get("demand_change_pct"), units_per_worker=args.get("units_per_worker"))
+    else:
+        q = replace(context, intent=INTENT[name])
     reply = answer(planner, q)
+    if not reply.run_id:
+        raise ToolError(reply.text)
     result = _for_model(reply)
-    start, days, problem = resolve_window(planner, q)
-    if problem:
-        return {"error": problem}, [], None
-    result["period"] = {"start": str(start.date()), "days": days}
-    download = (start, days, q.confidence or "Typical", q.location, q.demand_change_pct, q.units_per_worker, q.role) if reply.downloadable else None
-    return result, reply.blocks, download
+    result.update(run_id=reply.run_id, period={"start": reply.scope["start"], "days": reply.scope["days"]})
+    return reply, result
+
+
+def run_tool(planner: Planner, name: str, args: dict):
+    try:
+        reply, result = execute_tool(planner, name, args)
+    except ToolError as exc:
+        if "four weeks" in str(exc):
+            return {"error": str(exc)}, [], None
+        raise
+    return result, reply.blocks, reply.download_url if reply.downloadable else None
 
 
 def booking_history(planner: Planner, start_date=None, end_date=None, location=None, group_by="day"):
@@ -132,6 +198,7 @@ def booking_history(planner: Planner, start_date=None, end_date=None, location=N
         d = d[d["location_id"].astype(str) == loc]
     if d.empty:
         return {"error": "No bookings in that range."}, [], None
+    start, end = max(start, first), min(end, planner.history_end)
     units = d["demand_units"]
     daily = units.groupby(d["bucket_start"].dt.normalize()).sum()
     slot = units.groupby(d["bucket_start"]).sum()
@@ -157,7 +224,7 @@ def booking_history(planner: Planner, start_date=None, end_date=None, location=N
         label, value_name = str, "Bookings"
     rows = [[label(k), round(float(v), 1)] for k, v in series.items()]
     summary = {"range": f"{start.date()} to {min(end, planner.history_end).date()}", "location": loc or "all",
-               "total_bookings": round(float(units.sum()), 1), "days": int(len(daily)),
+               "total_bookings": float(units.sum()), "days": int(len(daily)),
                "average_per_day": round(float(daily.mean()), 1),
                "busiest_day": f"{day_label(daily.idxmax())} ({daily.max():.0f})",
                "quietest_day": f"{day_label(daily.idxmin())} ({daily.min():.0f})",

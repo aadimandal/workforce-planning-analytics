@@ -179,26 +179,32 @@ def configuration_summary(config: dict) -> str:
     return summary
 
 
-def daily_grid(forecast: pd.DataFrame, coverage: pd.DataFrame, shifts: pd.DataFrame, location_id: str, day: pd.Timestamp) -> pd.DataFrame:
-    """Build the same time-row/worker-slot representation shown in Excel."""
+def daily_grid(forecast: pd.DataFrame, coverage: pd.DataFrame, shifts: pd.DataFrame,
+               location_id: str, day: pd.Timestamp, shortages: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Display active workers and the solved coverage ledger for a location and day."""
+    keys = ["location_id", "bucket_start"]
     detail = coverage[(coverage["location_id"].eq(location_id)) & (coverage["bucket_start"].dt.normalize().eq(day))]
     slots, counts = [], defaultdict(int)
-    subset = shifts[(shifts["location_id"].eq(location_id)) & (shifts["shift_start"].dt.normalize().eq(day))]
-    for shift in subset.sort_values(["shift_start", "role_id"]).itertuples(index=False):
+    subset = shifts[(shifts["location_id"].eq(location_id)) & (shifts["coverage_start"].dt.normalize().eq(day))]
+    for shift in subset.sort_values(["coverage_start", "role_id"]).itertuples(index=False):
         for _ in range(int(shift.headcount)):
             counts[shift.role_id] += 1
-            slots.append((f"{shift.role_id} {counts[shift.role_id]}", shift.role_id, shift.shift_start, shift.shift_end))
-    stats = detail.groupby("bucket_start", as_index=False).agg(
+            slots.append((f"{shift.role_id} {counts[shift.role_id]}", shift.role_id, shift.coverage_start, shift.coverage_end))
+    stats = detail.groupby(keys, as_index=False).agg(
         required=("required_headcount", "sum"), scheduled=("scheduled_headcount", "sum"), shortage=("shortage_headcount", "sum")
-    ).merge(forecast[["location_id", "bucket_start", "prediction"]], on="bucket_start", how="left")
-    stats = stats[stats["location_id"].eq(location_id)]
+    ).merge(forecast[keys + ["prediction"]], on=keys, how="left", validate="one_to_one")
+    if shortages is not None:
+        stats = stats.merge(shortages[keys + ["fixed_shortage_slots", "uncovered_worker_slots"]], on=keys, validate="one_to_one")
     rows = []
     for item in stats.sort_values("bucket_start").itertuples(index=False):
         row = {"Time": item.bucket_start.strftime("%I:%M %p").lstrip("0")}
         for label, role, start, end in slots:
             row[label] = role if start <= item.bucket_start < end else ""
-        row.update({"Required workers": item.required, "Scheduled workers": item.scheduled,
-                    "Shortage": item.shortage, "Raw forecast": round(item.prediction, 1)})
+        row.update({"Ordinary required workers": item.required, "Scheduled workers": item.scheduled,
+                    "Ordinary shortage": item.shortage})
+        if shortages is not None:
+            row.update({"Fixed-window shortage slots": item.fixed_shortage_slots, "Uncovered worker-slots": item.uncovered_worker_slots})
+        row["Raw forecast"] = item.prediction
         rows.append(row)
     return pd.DataFrame(rows)
 
@@ -662,12 +668,21 @@ elif page == "Staffing plan":
         st.subheader("Weekly staffing plan")
         if run.get("protection_label"):
             st.caption(f"Selected planning protection: {run['protection_label']}.")
-        metrics = st.columns(3)
-        metrics[0].metric("Plan status", run["plan"]["status"])
-        metrics[1].metric("Weighted shortage", f"{run['plan']['weighted_shortage']:.0f}")
-        metrics[2].metric("Estimated labor cost", f"${run['plan']['estimated_labor_cost']:,.0f}")
-        forecast = run["forecast"].copy(); coverage = run["plan"]["coverage"].copy(); shifts = run["plan"]["shifts"].copy()
-        for frame, column in ((forecast, "bucket_start"), (coverage, "bucket_start"), (shifts, "shift_start")):
+        plan = run["plan"]
+        shortages = plan.get("shortages")
+        metrics = st.columns(4)
+        metrics[0].metric("Coverage status", plan.get("coverage_status", plan["status"]))
+        metrics[1].metric("Weighted shortage", f"{plan['weighted_shortage']:g}")
+        if shortages is not None:
+            metrics[2].metric("Uncovered worker-slots", plan["uncovered_worker_slots"])
+        else:
+            st.info("Generate the plan again to see fixed-window and physical shortages for this saved session.")
+        metrics[3].metric("Estimated labor cost", f"${plan['estimated_labor_cost']:,.2f}")
+        forecast = run["forecast"].copy()
+        coverage = plan["coverage"].copy()
+        shifts = plan["shifts"].copy()
+        for frame, column in ((forecast, "bucket_start"), (coverage, "bucket_start"),
+                              (shifts, "coverage_start"), (shifts, "coverage_end")):
             frame[column] = pd.to_datetime(frame[column])
         weeks = sorted(forecast["bucket_start"].dt.to_period("W-SUN").unique())
         selected_week = st.selectbox("Week", weeks, format_func=lambda value: f"Week of {value.start_time:%B %d, %Y}")
@@ -676,7 +691,7 @@ elif page == "Staffing plan":
             st.markdown(f"### {pd.Timestamp(day):%A, %B %d}")
             for location_id in sorted(forecast[forecast["bucket_start"].dt.normalize().eq(day)]["location_id"].unique()):
                 st.markdown(f"**{location_id}**")
-                st.dataframe(daily_grid(forecast, coverage, shifts, location_id, pd.Timestamp(day)), use_container_width=True, hide_index=True)
+                st.dataframe(daily_grid(forecast, coverage, shifts, location_id, pd.Timestamp(day), shortages), use_container_width=True, hide_index=True)
         st.download_button("Download Excel staffing schedule", run["workbook"], "staffing_schedule.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 elif page == "Forecast review":
