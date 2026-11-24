@@ -660,3 +660,13 @@ def scenario_workbook(identifier: str, label: str):
 from backend.chat import build_router as build_chat_router  # noqa: E402
 
 app.include_router(build_chat_router(dataset_lookup=datasets.get))
+
+
+# Serve the built React app (frontend/dist) from this server, so one command runs everything:
+#   python -m uvicorn backend.main:app --port 8000   ->   http://localhost:8000
+# API routes above are matched first; the mount only answers other paths.
+_FRONTEND = ROOT / "frontend" / "dist"
+if (_FRONTEND / "index.html").is_file():
+    from fastapi.staticfiles import StaticFiles  # noqa: E402
+
+    app.mount("/", StaticFiles(directory=_FRONTEND, html=True), name="frontend")

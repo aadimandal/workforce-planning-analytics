@@ -262,3 +262,11 @@ It stays private until written approval is received for public release.
 ## Ask the planner (chat)
 
 The React app opens on a chat page. Managers ask questions such as "How many trainers do I need next week?", "Show me Saturday's schedule", "Where are the gaps?" or "What if bookings go up 20%?". The backend runs the forecast and shift optimizer and answers with charts, tables and an Excel download. See [docs/chat_planner.md](docs/chat_planner.md).
+
+## Run it with one command (Windows)
+
+Double-click **Start Planner.bat**, or run `.\start.ps1` in the project folder. The first run creates the Python environment, installs packages and builds the website (a few minutes). Later runs start in seconds. The app opens at http://localhost:8000; keep the window open while you use it.
+
+Needs Python 3.12 or 3.13 and Node.js LTS. For the AI chat, install Ollama, run `ollama pull qwen2.5:7b` and copy `.env.example` to `.env`.
+
+For development with live reload you can still run the two-terminal setup: `python -m uvicorn backend.main:app --port 8000` and `npm.cmd run dev` in `frontend` (http://localhost:5173).

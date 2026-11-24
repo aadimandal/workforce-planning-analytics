@@ -23,7 +23,9 @@ type Settings = ModelSelection & { metric:string; folds:number; training_days:nu
 type Dataset = {id:string; rows:number; locations:string[]; preview:Row[]};
 type Result = {model:string; status:string; weighted_shortage:number; estimated_labor_cost:number; forecast:Row[]; coverage:CoverageRow[]; shifts:Row[]; scorecard:Row[]; forecast_diagnostics:Row[]};
 type Scenario = Pick<Result,'status'|'weighted_shortage'|'estimated_labor_cost'|'forecast'|'coverage'|'shifts'> & {label:string;comparison_id:string;parent_job_id:string};
-const base = import.meta.env.VITE_API_BASE ?? 'http://127.0.0.1:8000';
+// In development the Vite server (port 5173) calls the API on port 8000. In the built app the backend serves
+// this page itself, so requests go to the same address the page came from.
+const base = import.meta.env.VITE_API_BASE ?? (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '');
 class ApiError extends Error { constructor(public status:number, message:string){super(message);} }
 async function api<T>(path:string, init?:RequestInit):Promise<T> { const r=await fetch(base+path,init); if(!r.ok){const body=await r.json().catch(()=>({})); throw new ApiError(r.status,typeof body.detail==='string'?body.detail:'Request failed');} return r.json(); }
 const json=(data:unknown):RequestInit=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
