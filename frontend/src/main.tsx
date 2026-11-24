@@ -2,6 +2,11 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import '@fontsource-variable/archivo/wdth.css';
 import './style.css';
+import './studio.css';
+import {api,base,json,ApiError,type Workspace} from './studio-api';
+import {StudioShell} from './studio-shell';
+import {Icon} from './studio-icons';
+import {BusinessRecord,FileLibrary,type Columns} from './intake-review';
 import {uploadFile} from './upload-file';
 import {OperationStatus, type Operation} from './operation-status';
 import {addRole, addRule, editRole, editRule, forecastSettings, preparationSettings, removeRole, removeRule, shiftValue} from './config-model';
@@ -20,7 +25,7 @@ type Role = {role_id:string; hourly_cost:number; maximum_headcount:number|null};
 type Config = {bucket_minutes:number; operating_hours:Record<string,string>; roles:Role[]; coverage_rules:Rule[]; shift_constraints:Record<string,number>; backtest_settings:Settings};
 type Rule = {role_id:string; type:string; minimum_headcount?:number; demand_units_per_worker?:number; threshold?:number};
 type Settings = ModelSelection & { metric:string; folds:number; training_days:number; evaluation_horizon_days:number; forecast_days:number; confidence_label:string};
-type Dataset = {id:string; rows:number; locations:string[]; preview:Row[]};
+type Dataset = {id:string;filename?:string; rows:number; locations:string[]; preview:Row[]};
 type PlanSummary = {demand_units:number; paid_hours:number; active_hours:number; estimated_labor_cost:number;
   ordinary_shortage_slots:number; fixed_shortage_slots:number; uncovered_worker_slots:number;
   weighted_shortage:number; coverage_status:string; solver_status:string};
@@ -29,12 +34,9 @@ type Result = {run_id:string; dataset_id:string|null; dataset_revision:number|nu
   estimated_labor_cost:number; summary:PlanSummary; forecast:Row[]; coverage:CoverageRow[];
   fixed_coverage:Row[]; shortages:Row[]; shifts:Row[]; scorecard:Row[]; forecast_diagnostics:Row[]};
 type Scenario = Result & {label:string;comparison_id:string;parent_job_id:string};
-// Vite proxies API calls locally. The production build and API share an origin.
-const base = import.meta.env.VITE_API_BASE ?? '';
+type WorkspaceDetail = Workspace & {dataset:Dataset|null;config:Config|null;config_version:number;revision:number;replacement_pending:boolean;candidate_revision:number};
+type SavedPlan = {id:string;kind:string;created_at:string;scope:{start?:string;end?:string;location?:string};parent_run_id?:string|null};
 const currency = (amount:number) => amount.toLocaleString(undefined, {style:'currency',currency:'USD'});
-class ApiError extends Error { constructor(public status:number, message:string){super(message);} }
-async function api<T>(path:string, init?:RequestInit):Promise<T> { const r=await fetch(base+path,{credentials:'include',...init}); if(!r.ok){const body=await r.json().catch(()=>({})); throw new ApiError(r.status,typeof body.detail==='string'?body.detail:'Request failed');} return r.json(); }
-const json=(data:unknown):RequestInit=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
 async function importApi<T>(path:string, init:RequestInit):Promise<T>{
   try {return await api<T>(path,{...init,signal:AbortSignal.timeout(180_000)})}
   catch(error){
@@ -47,10 +49,22 @@ const ISO_TIME=/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
 function cell(value:unknown){if(value===null||value===undefined)return '';if(typeof value==='string'&&ISO_TIME.test(value)){const d=new Date(value.replace(' ','T'));if(!Number.isNaN(d.getTime()))return d.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});}if(typeof value==='number'&&!Number.isInteger(value))return value.toLocaleString('en-US',{maximumFractionDigits:2});return String(value)}
 function Grid({rows}:{rows:Row[]}) {if(!rows.length)return <p>No records.</p>; const columns=Object.keys(rows[0]);return <div className="table"><table><thead><tr>{columns.map(c=><th key={c}>{c.replaceAll('_',' ')}</th>)}</tr></thead><tbody>{rows.slice(0,250).map((row,i)=><tr key={i}>{columns.map(c=><td key={c} className={typeof row[c]==='number'?'num':undefined}>{cell(row[c])}</td>)}</tr>)}</tbody></table></div>}
 function Sheet({title,help,children}:{title:string;help?:React.ReactNode;children:React.ReactNode}){return <section className="sheet"><div className="sheet-head"><h2>{title}</h2>{help&&<p>{help}</p>}</div><div className="sheet-body">{children}</div></section>}
-function App({workspace, startupError}:{workspace:string;startupError:string}){
+type AppProps={detail:WorkspaceDetail;workspaces:Workspace[];onSelect:(id:string)=>void;onWorkspaceAction:(action:'create'|'rename'|'delete',name?:string)=>Promise<void>;startupError:string};
+function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProps){
+ const workspace=detail.id;
+ const [thread,setThread]=useState<string|null>(null),[selection,setSelection]=useState<{id:string|null;key:number}>({id:null,key:0});
+ const [historyVersion,setHistoryVersion]=useState(0),[configVersion,setConfigVersion]=useState(detail.config_version??0);
+ const [operationalArtifact,setOperationalArtifact]=useState<{run_id:string;download_url:string;summary:Row;plan:{shifts:Row[]}}|null>(null);
+ const [savedPlans,setSavedPlans]=useState<SavedPlan[]>([]),[planListError,setPlanListError]=useState('');
+ const [configNotice,setConfigNotice]=useState(''),[savingConfig,setSavingConfig]=useState(false);
+ function chooseThread(id:string|null){
+   setThread(id);setSelection(old=>({id,key:old.key+1}));setPage('Ask the planner');
+   setOperationalChat(null);
+ }
+
  const [catalog,setCatalog]=useState<ModelInfo[]>([]);
- const [page,setPage]=useState(new URLSearchParams(location.search).has('workspace')?'Results & Analysis':'Ask the planner'),[cfg,setCfg]=useState<Config|null>(null),[dataset,setDataset]=useState<Dataset|null>(null),[raw,setRaw]=useState<{id:string;columns:string[];rows:number;preview:Row[]}|null>(null),[mapping,setMapping]=useState({timestamp_column:'',time_column:'',location_column:'',quantity_column:'',default_location:'main_location'}),[result,setResult]=useState<Result|null>(null),[status,setStatus]=useState('Ready'),[error,setError]=useState(startupError),[comparison,setComparison]=useState<Row[]>([]);
- const [revision,setRevision]=useState(0),[candidate,setCandidate]=useState<Dataset|null>(null),[pending,setPending]=useState(false),[activeName,setActiveName]=useState(''),[candidateName,setCandidateName]=useState('');
+ const [page,setPage]=useState(new URLSearchParams(location.search).has('workspace')?'Results & Analysis':'Ask the planner'),[cfg,setCfg]=useState<Config|null>(null),[dataset,setDataset]=useState<Dataset|null>(detail.dataset),[raw,setRaw]=useState<{id:string;columns:string[];rows:number;preview:Row[]}|null>(null),[mapping,setMapping]=useState({timestamp_column:'',time_column:'',location_column:'',quantity_column:'',default_location:'main_location'}),[result,setResult]=useState<Result|null>(null),[status,setStatus]=useState('Ready'),[error,setError]=useState(startupError),[comparison,setComparison]=useState<Row[]>([]);
+ const [revision,setRevision]=useState(detail.revision),[candidate,setCandidate]=useState<Dataset|null>(null),[pending,setPending]=useState(detail.replacement_pending),[activeName,setActiveName]=useState(detail.dataset?.filename||'Active demand'),[candidateName,setCandidateName]=useState('');
  const [dateFormat,setDateFormat]=useState('Auto-detect mixed formats'),[dayFirst,setDayFirst]=useState(false),[dateConfirmed,setDateConfirmed]=useState(false),[datePreview,setDatePreview]=useState<{ambiguous:boolean;formats:string[];preview:Row[]}|null>(null);
  const [importIssues,setImportIssues]=useState<Row[]>([]);
  const [rejections,setRejections]=useState<Row[]>([]),[importCounts,setImportCounts]=useState('');
@@ -87,10 +101,20 @@ function App({workspace, startupError}:{workspace:string;startupError:string}){
    setOperation(old=>old && {...old,state,operation,message,transfer:undefined,finished:Date.now()});
    if(state==='failure')setError(message);
  }
- const candidateRevision=useRef<Promise<number>>(Promise.resolve(0));
+ const candidateRevision=useRef<Promise<number>>(Promise.resolve(detail.candidate_revision));
  useEffect(()=>{
-   Promise.all([api<Config>('/api/config/default'),api<ModelInfo[]>('/api/forecast/models')])
-     .then(([config,models])=>{setCatalog(models);setCfg(config)}).catch(e=>setError(e.message));
+   let current=true;
+   Promise.all([detail.config?Promise.resolve(detail.config):api<Config>('/api/config/default'),api<ModelInfo[]>('/api/forecast/models')])
+     .then(async ([config,models])=>{
+       if(!current)return;
+       setCatalog(models);
+       if('role_definitions' in config){
+         const checked=await api<{effective_roles:Role[];effective_rules:Rule[];legacy_role_definitions:boolean}>('/api/config/inspect',json({config}));
+         if(!current)return;setLegacyConfig(checked.legacy_role_definitions);setLegacySource(config);
+         setCfg({...config,roles:checked.effective_roles,coverage_rules:checked.effective_rules});
+       }else setCfg(config);
+     }).catch(e=>{if(current)setError(e.message)});
+   return ()=>{current=false};
  },[]);
  useEffect(()=>{
    if(!dataset)return;
@@ -154,7 +178,7 @@ function App({workspace, startupError}:{workspace:string;startupError:string}){
      .then(r=>{if(current){setRejections(r.items);setReportTotal(r.total)}}).catch(e=>{if(current)setError(String(e))});
    return ()=>{current=false};
  },[raw,workspace,reportRevision,reportPage,reportSearch,reportReason]);
- async function upload(file:File,mode:'canonical'|'raw'){
+ async function upload(file:File,mode:'canonical'|'raw',sheet:string|null=null,suggested:Columns={}){
    if(importLock.current||!cfg||!workspace)return;
    selectedSize.current=file.size;
    beginImport(file.name,'File selected','Preparing the upload request.');
@@ -165,14 +189,15 @@ function App({workspace, startupError}:{workspace:string;startupError:string}){
      await candidateRevision.current;
      setOperation(old=>old&&{...old,operation:'Uploading file',message:'Sending the selected file to the planning server.'});
      const canonical=mode==='canonical';
-     const route=canonical?'/api/datasets?workspace_id='+workspace+'&bucket_minutes='+cfg.bucket_minutes:'/api/raw-datasets?workspace_id='+workspace;
+     const route=canonical?'/api/datasets?workspace_id='+workspace+'&bucket_minutes='+cfg.bucket_minutes:'/api/raw-datasets?workspace_id='+workspace+(sheet?'&sheet='+encodeURIComponent(sheet):'');
      type RawFile={id:string;columns:string[];preview:Row[];rows:number};
      const reply=await uploadFile<Dataset|RawFile>(base+route,file,
        transfer=>setOperation(old=>old&&{...old,transfer}),
        ()=>setOperation(old=>old&&{...old,transfer:undefined,operation:canonical?'Reading and validating records':'Reading file and identifying columns',
          message:'Upload complete. Waiting for the server to finish.'}));
      if('columns' in reply){
-       setRaw(reply);setMapping({...mapping,timestamp_column:reply.columns[0]??''});
+       const chosen=(key:keyof Columns,fallback='')=>suggested[key]&&reply.columns.includes(suggested[key]!)?suggested[key]!:fallback;
+       setRaw(reply);setMapping({timestamp_column:chosen('timestamp_column',reply.columns[0]??''),time_column:chosen('time_column'),location_column:chosen('location_column'),quantity_column:chosen('quantity_column'),default_location:'main_location'});
        finishImport('success','File ready for mapping',reply.rows.toLocaleString()+' source records read. Review the column mapping.');
      }else{
        setCandidate(reply);
@@ -187,8 +212,8 @@ function App({workspace, startupError}:{workspace:string;startupError:string}){
    try{
      if(d.id===dataset?.id)await candidateRevision.current.catch(()=>0);
      else await candidateRevision.current;
-     const w=await importApi<{revision:number}>('/api/workspaces/'+workspace+'/activate',json({dataset_id:d.id,config:cfg}));
-     setRevision(w.revision);setDataset(d);setActiveName(name);setCandidate(null);setRaw(null);setPending(false);setResult(null);
+     const w=await importApi<{revision:number;config_version?:number}>('/api/workspaces/'+workspace+'/activate',json({dataset_id:d.id,config:cfg,expected_config_version:configVersion}));
+     if(w.config_version!==undefined)setConfigVersion(w.config_version);setRevision(w.revision);setDataset(d);setActiveName(name);setCandidate(null);setRaw(null);setPending(false);setResult(null);
      setImportCounts('');setImportIssues([]);setReportRevision(null);setRejections([]);
      finishImport('success','Dataset active',d.rows.toLocaleString()+' demand intervals available for planning.');
    }catch(e){finishImport('failure','Activation was not confirmed',String(e)+' Review the dataset before continuing.')}
@@ -237,18 +262,23 @@ function App({workspace, startupError}:{workspace:string;startupError:string}){
      await wait(j.id);
      const completed=await api<Result>('/api/jobs/'+j.id+'/results');
      if(snapshot!==currentSnapshot.current)return;
-     setResult(completed);setResultSnapshot(snapshot);setPage('Results');
+     setOperationalArtifact(null);setResult(completed);setResultSnapshot(snapshot);setPage('Results');
    }catch(e){if(snapshot===currentSnapshot.current)setError(String(e))}
    finally{setBusy(false)}
  }
- async function openRun(runId:string){
+ async function openRun(runId:string,kind='basic'){
    const request=++scenarioRequest.current;
    const snapshot=inputSnapshot;
    try{
+     if(kind==='operational'){
+       const artifact=await api<NonNullable<typeof operationalArtifact>>('/api/runs/'+encodeURIComponent(runId));
+       if(request!==scenarioRequest.current)return;
+       setOperationalArtifact(artifact);setPage('Results');return;
+     }
      const completed=await api<Result>('/api/runs/'+encodeURIComponent(runId));
      if(request!==scenarioRequest.current||snapshot!==currentSnapshot.current)return;
      setComparison([]);setComparisonId('');setScenario(null);
-     setResult(completed);setResultSnapshot(snapshot);setPage('Results');
+     setOperationalArtifact(null);setResult(completed);setResultSnapshot(snapshot);setPage('Results');
    }catch(e){if(request===scenarioRequest.current)setError(String(e))}
  }
  async function compare(){
@@ -266,8 +296,8 @@ function App({workspace, startupError}:{workspace:string;startupError:string}){
  }
  async function chooseScenario(label:string){const request=++scenarioRequest.current;setScenario(null);if(!label||!comparisonId)return;try{const value=await api<Scenario>('/api/jobs/'+comparisonId+'/scenarios/'+encodeURIComponent(label));if(request===scenarioRequest.current)setScenario(value)}catch(e){if(request===scenarioRequest.current)setError(String(e))}}
  async function inspectConfig(text:string){try{const source=JSON.parse(text);const checked=await api<{config:Config;effective_roles:Role[];effective_rules:Rule[];legacy_role_definitions:boolean}>('/api/config/inspect',json({config:source}));const settings=forecastSettings(source.backtest_settings??{},catalog.filter(m=>m.default_enabled).map(m=>m.id));setConfigCandidate({config:{...checked.config,roles:checked.effective_roles,coverage_rules:checked.effective_rules,shift_constraints:source.shift_constraints??{},backtest_settings:settings},legacy:checked.legacy_role_definitions,source:checked.config});setError('')}catch(e){setError(String(e));setConfigCandidate(null)}}
- function exportConfig(){
-   if(!cfg)return;
+ function exportableConfig(){
+   if(!cfg)return null;
    const documentConfig:Partial<Config> = {...cfg};
    if(legacyConfig){
      // The form displays effective rows, but legacy documents can also carry independent, shadowed arrays.
@@ -276,31 +306,50 @@ function App({workspace, startupError}:{workspace:string;startupError:string}){
        else delete documentConfig[key];
      }
    }
+   return documentConfig;
+ }
+ function exportConfig(){
+   const documentConfig=exportableConfig();
+   if(!documentConfig)return;
    const link=document.createElement('a');
    link.href=URL.createObjectURL(new Blob([JSON.stringify(documentConfig,null,2)],{type:'application/json'}));
    link.download='planning-configuration.json';
    link.click();
    URL.revokeObjectURL(link.href);
  }
- async function saveMapping(saveAsNew=false){const profile={version:1,name:mappingName,mapping,dateFormat,dayFirst};try{const response=savedMapping&&!saveAsNew?await api<{id:string;revision:number}>('/api/mappings/'+savedMapping.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:savedMapping.revision,profile})}):await api<{id:string;revision:number}>('/api/mappings',json(profile));setSavedMapping(response);localStorage.setItem('workforce-mapping-id',response.id);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(profile,null,2)],{type:'application/json'}));a.download='demand-mapping.json';a.click();URL.revokeObjectURL(a.href);setStatus('Mapping saved and exported.');setMappingConflict(false);setError('')}catch(e){if(e instanceof ApiError&&(e.status===409||e.status===404))setMappingConflict(true);setError(String(e))}}
+ async function saveMapping(saveAsNew=false){const profile={version:1,name:mappingName,mapping,dateFormat,dayFirst};try{const response=savedMapping&&!saveAsNew?await api<{id:string;revision:number}>('/api/mappings/'+savedMapping.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:savedMapping.revision,profile})}):await api<{id:string;revision:number}>('/api/mappings',json(profile));setSavedMapping(response);localStorage.setItem('workforce-mapping-id.'+workspace,response.id);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(profile,null,2)],{type:'application/json'}));a.download='demand-mapping.json';a.click();URL.revokeObjectURL(a.href);setStatus('Mapping saved and exported.');setMappingConflict(false);setError('')}catch(e){if(e instanceof ApiError&&(e.status===409||e.status===404))setMappingConflict(true);setError(String(e))}}
  function loadMapping(text:string){try{const profile=JSON.parse(text);if(profile.version!==1||!profile.mapping||typeof profile.mapping.timestamp_column!=='string')throw new Error('Unsupported mapping file.');const fields=['timestamp_column','time_column','location_column','quantity_column'] as const;const missing=raw?fields.map(k=>profile.mapping[k]).filter((v:unknown)=>typeof v==='string'&&v&&!raw.columns.includes(v)):[];if(missing.length)throw new Error('Missing source columns: '+missing.join(', '));setMapping(profile.mapping);setDateFormat(profile.dateFormat??'Auto-detect mixed formats');setDayFirst(Boolean(profile.dayFirst));setMappingName(String(profile.name??'My mapping'));setStatus('Mapping loaded; review and validate before use.');setError('');return true}catch(e){setError(String(e));return false}}
- const sections=['Ask the planner','Dashboard','Import data','Business configuration','Demand & risk','Generate plan','Results','Results & Analysis','Planning guide'];
- const LABEL:Record<string,string>={'Ask the planner':'Ask','Dashboard':'Overview','Import data':'Data','Business configuration':'Team & rules','Demand & risk':'Forecast','Generate plan':'Run plan','Results':'Results','Results & Analysis':'Analysis','Planning guide':'Guide'};
+ function mapAttachment(file:File,sheet:string|null,columns:Columns){setPage('Import data');void upload(file,'raw',sheet,columns)}
+ async function saveConfig(){
+   const config=exportableConfig();
+   if(!config||savingConfig)return;
+   setSavingConfig(true);setConfigNotice('');
+   try{
+     const r=await api<{config_version:number}>('/api/workspaces/'+workspace+'/configuration',json({config,expected_version:configVersion},'PUT'));
+     setConfigVersion(r.config_version);setConfigNotice('Settings saved to this workspace.');
+   }catch(e){setConfigNotice((e as Error).message)}
+   finally{setSavingConfig(false)}
+ }
+ useEffect(()=>{
+   if(page!=='Results')return;
+   const abort=new AbortController();
+   api<{runs:SavedPlan[]}>('/api/workspaces/'+workspace+'/runs',{signal:abort.signal}).then(x=>{setSavedPlans(x.runs);setPlanListError('')}).catch(e=>{if(!abort.signal.aborted)setPlanListError(e.message)});
+   return ()=>abort.abort();
+ },[page,workspace,result?.run_id]);
  const HEAD:Record<string,[string,string]>={
   'Dashboard':['Overview','Where your staffing plan stands, and what to do next.'],
-  'Import data':['Booking data','Bring in your bookings so the forecast has history to learn from.'],
+  'Import data':['Data library','Review spreadsheets, map source columns, and activate demand data for planning.'],
   'Business configuration':['Team and rules','Who you staff, what they cost, when you are open and how many people each role needs.'],
   'Demand & risk':['Forecast settings','How far ahead to plan, and how much cushion to keep for busier days.'],
   'Generate plan':['Run the plan','Forecast demand, then minimize uncovered staffing requirements and estimated wages.'],
-  'Results':['Results','Shifts, coverage and cost from the latest run.'],
+  'Results':['Saved plans','Reopen a completed plan to review shifts, coverage, costs, and its workbook.'],
   'Results & Analysis':['Results and analysis','Open saved planning runs and explore them by period, product and measure.'],
   'Planning guide':['Guide','How the planner works and how to get a reliable schedule.']};
  const stale=!!result&&resultSnapshot!==inputSnapshot;
- return <main className={page==='Ask the planner'?'app is-chat':'app'}>
- <header className="topbar"><div className="brand" aria-label="Workforce Planning"><span className="brand-mark" aria-hidden="true"><i/><i/><i/></span><span className="brand-name">Workforce Planning</span></div>
- <nav aria-label="Sections">{sections.map(s=><button key={s} aria-label={s} aria-current={page===s?'page':undefined} disabled={importBusy&&s==='Business configuration'} className={page===s?'tab active':'tab'} onClick={()=>setPage(s)}><span>{LABEL[s]}</span></button>)}</nav>
- <div className="source" title="Data the planner uses">{dataset&&!pending?activeName:'Sample data'}</div></header>
- <article className={'page page-'+(LABEL[page]??'x').toLowerCase().replace(/[^a-z]+/g,'-')}>
+ return <StudioShell workspace={{id:workspace,name:workspaces.find(w=>w.id===workspace)?.name||detail.name}} workspaces={workspaces} onSelect={onSelect}
+   onWorkspaceAction={onWorkspaceAction} page={page} setPage={setPage} source={pending?'Data under review':dataset?activeName:operationalChat?'Operational run':'Sample data'}
+   onThread={chooseThread} activeThread={thread} historyVersion={historyVersion} locked={importBusy}>
+ <article className={page==='Ask the planner'?'page page-ask':'page '+(page==='Planning guide'?'page-guide':'analytical-page')}>
  {page!=='Ask the planner'&&<div className="page-head"><h1>{HEAD[page]?.[0]??page}</h1><p>{HEAD[page]?.[1]}</p></div>}
  {operation&&(page==='Import data'||importBusy)&&<OperationStatus title="Dataset import" value={operation}/>}{error&&!(page==='Import data'&&operation?.state==='failure'&&operation.message===error)&&<div role="alert" className="error">{error}</div>}
  {page==='Dashboard'&&<ol className="checklist">
@@ -309,6 +358,7 @@ function App({workspace, startupError}:{workspace:string;startupError:string}){
   <li className={result?(stale?'stale':'done'):'todo'}><div><h2>Staffing plan</h2><p>{result?`${stale?'Built from earlier inputs. ':''}Estimated labor ${currency(result.summary.estimated_labor_cost)}, uncovered worker-intervals ${result.summary.uncovered_worker_slots}.`:'No plan yet.'}</p></div><button className="primary" onClick={()=>setPage(dataset&&!pending?'Generate plan':'Import data')}>{dataset&&!pending?'Generate staffing plan':'Import data'}</button></li>
  </ol>}
  {page==='Dashboard'&&<p className="aside-note">Prefer to just ask? <button className="link" onClick={()=>setPage('Ask the planner')}>Ask the planner</button> how many people you need, when, and what it costs.</p>}
+ {page==='Import data'&&<FileLibrary workspace={workspace} onMap={mapAttachment}/>}
  {page==='Import data'&&<fieldset className="import-controls" disabled={importBusy}>
   <Sheet title="Choose your data" help={<>Active: {dataset?`${activeName}, ${dataset.rows.toLocaleString()} intervals`:'none yet'}.{pending?' A replacement is pending, so planning is paused.':''}</>}>
    {pending&&dataset&&<button onClick={()=>activate(dataset,activeName)}>Continue with previous dataset</button>}
@@ -319,6 +369,7 @@ function App({workspace, startupError}:{workspace:string;startupError:string}){
    <div className="fields">{(['timestamp_column','time_column','location_column','quantity_column'] as const).map(k=><label key={k}>{k.replaceAll('_',' ')} <select value={mapping[k]} onChange={e=>setMapping({...mapping,[k]:e.target.value})}><option value="">{k==='timestamp_column'?'Choose':'None'}</option>{raw.columns.map(c=><option key={c}>{c}</option>)}</select></label>)}</div>
    {datePreview&&<><div className="fields"><label>Date format <select value={dateFormat} onChange={e=>setDateFormat(e.target.value)}>{datePreview.formats.map(x=><option key={x}>{x}</option>)}</select></label>{datePreview.ambiguous&&<label>Date order <select value={String(dayFirst)} onChange={e=>setDayFirst(e.target.value==='true')}><option value="false">Month / day / year</option><option value="true">Day / month / year</option></select></label>}</div>{datePreview.ambiguous&&<label className="check"><input type="checkbox" checked={dateConfirmed} onChange={e=>setDateConfirmed(e.target.checked)}/> I confirmed the date order</label>}<Grid rows={datePreview.preview}/></>}
    {previewFailed&&<button onClick={()=>setDateRetry(value=>value+1)}>Retry date preview</button>}
+   <p className="hint">Between each site's first and last accepted dates, open intervals with no records are treated as zero. Use periods with complete capture and review excluded rows before activating.</p>
    <div className="actions"><button className="primary" disabled={checkingDates||previewFailed} onClick={map}>Build demand</button></div>
    {importIssues.length>0&&<><h3>Outside operating hours</h3><Grid rows={importIssues}/></>}
    <h3>First rows of the file</h3><Grid rows={raw.preview}/>
@@ -328,13 +379,14 @@ function App({workspace, startupError}:{workspace:string;startupError:string}){
  </fieldset>}
  {page==='Import data'&&raw&&<fieldset className="import-controls" disabled={importBusy}><Sheet title="Reusable mapping" help="Save this column mapping to reuse with next month's export. Mappings match column names exactly.">
   <div className="fields"><label>Mapping name <input value={mappingName} onChange={e=>setMappingName(e.target.value)}/></label></div>
-  <div className="actions"><button onClick={()=>saveMapping()}>Save and export mapping</button><button onClick={async()=>{try{const id=savedMapping?.id??localStorage.getItem('workforce-mapping-id');if(!id)throw new Error('No saved mapping found.');const saved=await api<{id:string;revision:number;profile:unknown}>('/api/mappings/'+id);if(loadMapping(JSON.stringify(saved.profile)))(setSavedMapping({id:saved.id,revision:saved.revision}),setMappingConflict(false))}catch(e){setError(String(e))}}}>Reload saved mapping</button></div>
+  <div className="actions"><button onClick={()=>saveMapping()}>Save and export mapping</button><button onClick={async()=>{try{const id=savedMapping?.id??localStorage.getItem('workforce-mapping-id.'+workspace);if(!id)throw new Error('No saved mapping found.');const saved=await api<{id:string;revision:number;profile:unknown}>('/api/mappings/'+id);if(loadMapping(JSON.stringify(saved.profile)))(setSavedMapping({id:saved.id,revision:saved.revision}),setMappingConflict(false))}catch(e){setError(String(e))}}}>Reload saved mapping</button></div>
   {mappingConflict&&<div role="alert" className="error"><p>The saved mapping changed or is no longer available. Reload it to use the server version, or save your current edits as a new mapping.</p><button onClick={()=>saveMapping(true)}>Save current edits as new</button></div>}
   <label>Import mapping JSON <input type="file" accept=".json" onChange={e=>{const file=e.target.files?.[0];if(file)file.text().then(text=>{if(loadMapping(text)){setSavedMapping(null);setMappingConflict(false)}})}}/></label>
-  <p className="hint">Saved mappings last while the server runs. Export the JSON to keep one after a restart.</p>
+  <p className="hint">Export the mapping JSON to reuse these column names in another workspace.</p>
  </Sheet></fieldset>}
  {page==='Import data'&&importCounts&&<section className="sheet" aria-label="Import validation"><div className="sheet-head"><h2>Validation results</h2><p>{importCounts}</p></div><div className="sheet-body">{raw&&reportRevision!==null&&<><p className="hint">Excluded rows are warnings. Rows outside opening hours block preparation. Record numbers count from the first row after the header.</p><div className="fields"><label>Search <input value={reportSearch} onChange={e=>{setReportSearch(e.target.value);setReportPage(1)}}/></label><label>Reason <select value={reportReason} onChange={e=>{setReportReason(e.target.value);setReportPage(1)}}><option value="">All reasons</option><option>Invalid date or time</option><option>Missing location</option><option>Quantity must be a nonnegative number</option></select></label></div><Grid rows={rejections}/><div className="pager"><span>{reportTotal.toLocaleString()} matching rows, page {reportPage}</span><button disabled={reportPage<=1} onClick={()=>setReportPage(reportPage-1)}>Previous</button><button disabled={reportPage*50>=reportTotal} onClick={()=>setReportPage(reportPage+1)}>Next</button><a className="button" href={base+'/api/raw-datasets/'+raw.id+'/rejections.csv?'+new URLSearchParams({workspace_id:workspace,candidate_revision:String(reportRevision)})}>Download all rejections</a></div></>}</div></section>}
  {page==='Business configuration'&&cfg&&<>
+  <BusinessRecord workspace={workspace} config={cfg} onApply={next=>{setCfg(next);setConfigNotice('Confirmed changes applied to the draft. Save workspace settings to keep them.')}}/>
   <Sheet title="Opening hours" help="Hours as HH:MM-HH:MM. The planner only staffs time inside these hours."><CalendarEditor config={cfg} onChange={setCfg}/></Sheet>
   <Sheet title="Roles" help="Each role you schedule, its hourly cost and the most people of that role who can work at once.">
    {cfg.roles.map((r,i)=><div className="row-card role" key={i}><div className="fields"><label>Role <input value={r.role_id} onChange={e=>{try{setCfg(editRole(cfg,i,'role_id',e.target.value))}catch(error){setError(String(error))}}}/></label><label>Hourly cost <input type="number" min="0" value={r.hourly_cost} onChange={e=>{try{setCfg(editRole(cfg,i,'hourly_cost',Number(e.target.value)))}catch(error){setError(String(error))}}}/></label><label>Maximum concurrent staff <input type="number" min="0" value={r.maximum_headcount??''} onChange={e=>{try{setCfg(editRole(cfg,i,'maximum_headcount',e.target.value===''?null:Number(e.target.value)))}catch(error){setError(String(error))}}}/></label></div><button type="button" className="quiet" onClick={()=>{try{setCfg(removeRole(cfg,i))}catch(error){setError(String(error))}}}>Remove role</button></div>)}
@@ -357,8 +409,15 @@ function App({workspace, startupError}:{workspace:string;startupError:string}){
    <div className="fields"><label>Demand risk <select value={cfg.backtest_settings.confidence_label} onChange={e=>setCfg({...cfg,backtest_settings:{...cfg.backtest_settings,confidence_label:e.target.value}})}><option>Typical</option><option>Cautious</option><option>Conservative</option></select></label><label>Future days <input type="number" min="1" max="56" value={cfg.backtest_settings.forecast_days} onChange={e=>setCfg({...cfg,backtest_settings:{...cfg.backtest_settings,forecast_days:Number(e.target.value)}})}/></label></div>
   </Sheet>
   <Sheet title="Forecasting methods" help="Every selected method is tested on the same past weeks, and the one with the lowest error is used."><details><summary>Advanced forecasting settings</summary><ForecastOptions catalog={catalog} settings={cfg.backtest_settings} onChange={settings=>setCfg({...cfg,backtest_settings:settings})}/><div className="fields"><label>Evaluation metric <select value={cfg.backtest_settings.metric} onChange={e=>setCfg({...cfg,backtest_settings:{...cfg.backtest_settings,metric:e.target.value}})}><option value="wape">WAPE</option><option value="mae">MAE</option></select></label>{(['folds','training_days','evaluation_horizon_days'] as const).map(key=><label key={key}>{key.replaceAll('_',' ')} <input type="number" min="1" step="1" value={cfg.backtest_settings[key]} onChange={e=>setCfg({...cfg,backtest_settings:{...cfg.backtest_settings,[key]:Number(e.target.value)}})}/></label>)}</div></details></Sheet></>}
+ {(page==='Business configuration'||page==='Demand & risk')&&cfg&&<div className="save-settings"><button className="primary" disabled={savingConfig} onClick={saveConfig}>Save workspace settings</button>{configNotice&&<span role="status">{configNotice}</span>}</div>}
  {page==='Generate plan'&&<section className="run"><div className="run-copy"><p className="run-state">{pending?'A replacement dataset is waiting for review. Confirm it on the Data page before planning.':dataset?`${activeName}: ${dataset.rows.toLocaleString()} half-hour intervals ready.`:'Import booking data first.'}</p>{cfg&&<p className="hint">Plans {cfg.backtest_settings.forecast_days} days ahead for {cfg.backtest_settings.confidence_label.toLowerCase()} demand, with {cfg.roles.length} {cfg.roles.length===1?'role':'roles'}.</p>}</div><button className="primary big" disabled={!dataset||busy||pending} onClick={run}>Generate plan</button><p role="status" className="run-status">{status}</p></section>}
- {page==='Results'&&(!result?<div className="empty"><p>No plan yet. Generate one and the shifts, coverage and cost appear here.</p><button className="primary" onClick={()=>setPage('Generate plan')}>Run the plan</button></div>:<>
+ {page==='Results'&&savedPlans.length>0&&<section className="saved-plans"><h2>Planning runs</h2><div>{savedPlans.map(r=><button key={r.id} onClick={()=>openRun(r.id,r.kind)} aria-pressed={(operationalArtifact?.run_id??result?.run_id)===r.id}><Icon name="file"/><span><strong>{r.scope?.location||'All locations'} · {r.scope?.start||'Planning run'}</strong><small>{r.scope?.end?'Through '+r.scope.end+' · ':''}{r.id.slice(0,10)}</small></span><Icon name="next" size={15}/></button>)}</div></section>}
+ {page==='Results'&&planListError&&<p role="alert" className="error">{planListError}</p>}
+ {page==='Results'&&operationalArtifact&&<section className="review-box"><h2>Operational planning result</h2><p>Run <code>{operationalArtifact.run_id}</code></p>
+   <Grid rows={[operationalArtifact.summary]}/><div className="actions"><a className="button primary" href={base+operationalArtifact.download_url}>Download operational workbook</a>
+   <button onClick={()=>{chooseThread(null);setOperationalChat({workspaceId:workspace,runId:operationalArtifact.run_id})}}>Ask about this operational plan</button></div>
+   {!!operationalArtifact.plan.shifts?.length&&<><h3>Proposed shifts</h3><Grid rows={operationalArtifact.plan.shifts}/></>}</section>}
+ {page==='Results'&&!operationalArtifact&&(!result?<div className="empty"><p>{savedPlans.length?'Choose a saved run above to inspect its result.':'Generate a staffing plan to see shifts, coverage and estimated wages here.'}</p><button className="primary" onClick={()=>setPage('Generate plan')}>Run the plan</button></div>:<>
   {stale&&<p role="alert" className="error">These results use earlier data or settings. Generate a new plan to reflect the current inputs.</p>}
   <section className="ledger" aria-label="Plan summary"><h2 className="visually-hidden">Plan summary</h2>
    <div><span>Estimated labor</span><strong>{currency(result.summary.estimated_labor_cost)}</strong></div>
@@ -380,31 +439,54 @@ function App({workspace, startupError}:{workspace:string;startupError:string}){
  {page==='Planning guide'&&<PlanningGuide/>}
  {page==='Results & Analysis'&&result&&<p className="aside-note"><button className="link" onClick={()=>setPage('Results')}>Open current single-measure plan</button></p>}
  <div hidden={page!=='Results & Analysis'}><ResultsExplorer base={base} workspace={page==='Results & Analysis'?workspace:''}
-   onAsk={(workspaceId,runId)=>{setOperationalChat({workspaceId,runId});setPage('Ask the planner')}}/></div>
+   onAsk={(workspaceId,runId)=>{chooseThread(null);setOperationalChat({workspaceId,runId});setPage('Ask the planner')}}/></div>
  <div className="chat-host" hidden={page!=='Ask the planner'}>
-   {operationalChat&&<p><button className="link" onClick={()=>setOperationalChat(null)}>Switch to the basic planner</button></p>}
-   {pending&&!operationalChat?<p>Confirm your replacement dataset before asking about it.</p>:
-   <ChatPanel apiBase={base} datasetId={operationalChat?undefined:dataset?.id} datasetName={activeName}
-     config={cfg??undefined} workspaceId={workspace} datasetRevision={revision} settings={cfg?.backtest_settings}
-     runId={result&&!stale&&result.dataset_id===dataset?.id&&result.dataset_revision===revision?result.run_id:undefined}
-     onOpenRun={openRun} operationalWorkspaceId={operationalChat?.workspaceId}
-     operationalRunId={operationalChat?.runId} onUseOwnData={()=>setPage('Import data')}/>}
+   {operationalChat&&<p><button className="link" onClick={()=>chooseThread(null)}>Switch to the basic planner</button></p>}
+   <ChatPanel key={selection.key} selected={selection.id} paused={pending&&!operationalChat} context={operationalChat?{workspace_id:workspace,operational_workspace_id:operationalChat.workspaceId,operational_run_id:operationalChat.runId}:
+     dataset?{workspace_id:workspace,dataset_id:dataset.id,dataset_name:activeName,revision,config:cfg??undefined,settings:cfg?.backtest_settings,
+     run_id:result&&!stale&&result.dataset_id===dataset.id&&result.dataset_revision===revision?result.run_id:undefined}:{workspace_id:workspace}}
+     onReply={id=>{setThread(id);setHistoryVersion(n=>n+1)}} onOpenRun={openRun} onUseOwnData={()=>setPage('Import data')} onMapFile={mapAttachment} onBusinessSettings={()=>setPage('Business configuration')}/>
  </div>
- </article><footer role="status" className="statusline">{status}</footer></main>
+ </article>{page!=='Ask the planner'&&status!=='Ready'&&<footer role="status" className="statusline">{status}</footer>}</StudioShell>
 }
-async function start(){
- const root=createRoot(document.getElementById('root')!);
- let workspace='', error='';
- const url=new URL(location.href);
- const accessCode=new URLSearchParams(url.hash.slice(1)).get('access');
- const linkedWorkspace=url.searchParams.get('workspace');
- if(accessCode&&linkedWorkspace){
-   history.replaceState(null,'',url.pathname+url.search);
-   try{await api('/api/workspace-access/claim',json({workspace_id:linkedWorkspace,code:accessCode}));}
-   catch(e){error=String(e);}
+async function bootstrap(){
+ const url=new URL(location.href),code=new URLSearchParams(url.hash.slice(1)).get('access'),linked=url.searchParams.get('workspace');
+ if(code&&linked){history.replaceState(null,'',url.pathname+url.search);await api('/api/workspace-access/claim',json({workspace_id:linked,code}))}
+ const list=await api<{workspaces:Workspace[]}>('/api/workspaces');
+ if(!list.workspaces.length){const w=await api<Workspace>('/api/workspaces',json({name:'My workspace'}));list.workspaces.push(w)}
+ const selected=linked||localStorage.getItem('workforce.currentWorkspace');
+ const workspace=list.workspaces.find(w=>w.id===selected)??list.workspaces[0];
+ if(linked&&workspace.id!==linked)throw Error('This workspace is unavailable in this browser session.');
+ return {list:list.workspaces,detail:await api<WorkspaceDetail>('/api/workspaces/'+workspace.id)};
+}
+type Initial=Awaited<ReturnType<typeof bootstrap>>;
+function Studio({initial}:{initial:Initial}){
+ const [workspaces,setWorkspaces]=useState(initial.list),[detail,setDetail]=useState(initial.detail),[error,setError]=useState('');
+ const version=useRef(0);
+ async function select(id:string){
+   const token=++version.current;
+   try{
+     const next=await api<WorkspaceDetail>('/api/workspaces/'+encodeURIComponent(id));
+     if(token!==version.current)return;
+     if(new URL(location.href).searchParams.has('workspace')&&id!==detail.id)history.replaceState(null,'',location.pathname);
+     setDetail(next);setError('');localStorage.setItem('workforce.currentWorkspace',id);
+   }catch(e){if(token===version.current)setError((e as Error).message)}
  }
- try{workspace=(await api<{id:string}>('/api/workspaces',{method:'POST'})).id;}
- catch(e){error=String(e);}
- root.render(<React.StrictMode><App workspace={workspace} startupError={error}/></React.StrictMode>);
+ async function workspaceAction(action:'create'|'rename'|'delete',name?:string){
+   let next=detail.id;
+   if(action==='create'){next=(await api<Workspace>('/api/workspaces',json({name}))).id}
+   else if(action==='rename'){await api('/api/workspaces/'+detail.id,json({name},'PATCH'))}
+   else{await api('/api/workspaces/'+detail.id,{method:'DELETE'});next=''}
+   const list=await api<{workspaces:Workspace[]}>('/api/workspaces');
+   if(!list.workspaces.length){list.workspaces.push(await api<Workspace>('/api/workspaces',json({name:'My workspace'})))}
+   setWorkspaces(list.workspaces);
+   if(next!==detail.id)await select(next||list.workspaces[0].id);
+ }
+ return <>{error&&<p role="alert" className="error">{error}</p>}<App key={detail.id} detail={detail} workspaces={workspaces} onSelect={select} onWorkspaceAction={workspaceAction} startupError=""/></>;
+}
+const root=createRoot(document.getElementById('root')!);
+async function start(){
+ try{const initial=await bootstrap();root.render(<React.StrictMode><Studio initial={initial}/></React.StrictMode>)}
+ catch(e){root.render(<main className="boot"><h1>Workforce AI</h1><p role="alert">{(e as Error).message}</p><button onClick={start}>Retry connection</button></main>)}
 }
 void start();

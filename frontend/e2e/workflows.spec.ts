@@ -3,7 +3,13 @@ import { readFile } from 'node:fs/promises';
 
 const jsonFile = (value: unknown) => ({ name: 'settings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
 const csvFile = (name: string, text: string) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
-const nav = (page: Page, name: string) => page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
+const nav = async (page: Page, name: string) => {
+  const button = page.getByRole('navigation').getByRole('button', {name, exact:true});
+  if (await page.getByRole('button',{name:'Open sidebar'}).isVisible() && !await button.isVisible()) {
+    await page.getByRole('button',{name:'Open sidebar'}).click();
+  }
+  await button.click();
+};
 
 const history = ['location_id,bucket_start,demand_units'];
 for (let i = 0; i < 35; i++) {
@@ -127,6 +133,11 @@ test('portable mapping, changed columns, stale edit and candidate invalidation',
   await page.getByLabel('Mapping name').fill('Local edits');
   await page.getByRole('button',{name:'Save and export mapping'}).click();
   expect((await save(page,'Save current edits as new')).name).toBe('Local edits');
+  // Reloading in another tab restores the same workspace. Its replacement
+  // makes the first tab's raw candidate stale, while mapping JSON stays portable.
+  await page.getByRole('button',{name:'Build demand'}).click();
+  await expect(page.getByRole('alert')).toContainText('Candidate settings changed');
+  await raw(page);
   await page.getByLabel('Import mapping JSON').setInputFiles(jsonFile(original));
   await expect(page.getByLabel('Mapping name')).toHaveValue('Weekly sales');
   await page.getByRole('button',{name:'Build demand'}).click();

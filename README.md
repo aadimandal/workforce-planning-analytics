@@ -1,6 +1,8 @@
-# Workforce Planning Analytics
+# Workforce AI
 
-**Forecasting demand and scheduling staff, one half-hour at a time.**
+**Conversational demand forecasting and workforce planning.**
+
+The React application opens in the assistant. Use it to review business requirements, inspect a spreadsheet, or ask a planning question. Workspaces, chat history, and verified planning artifacts persist in a local SQLite database. See the [product handover](reports/workforce-ai-platform/README.md) for the manager walkthrough, architecture, validation, and supported operations.
 
 ## Try the React and FastAPI planner locally
 
@@ -19,7 +21,7 @@ npm ci
 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-Open [the local planner](http://127.0.0.1:5173). The Planning guide walks through importing demand, configuring roles, generating a plan, and comparing scenario workbooks. The API holds uploads, jobs, and mapping profiles in memory. Download configuration and mapping JSON to reuse them after a restart.
+Open [the local planner](http://127.0.0.1:5173). The Planning guide covers importing demand, configuring roles, generating a plan, and comparing scenario workbooks. Use the same browser profile and server hostname to reopen local workspaces. The default database is `outputs/local/workforce.sqlite`. Set `WORKFORCE_AI_DB` to use a different path. An interrupted job must be submitted again.
 
 To run the Coffee Shop example in React, apply `configs/coffee_shop_demo.json` in **Team & rules**. In **Data**, upload `data/sample/coffee_shop_sales.xlsx` as a raw export. Choose `transaction_date`, `transaction_time`, `store_location` and `transaction_qty` for the four mapping fields, then select **Year-month-day with seconds**. Choose **Build demand**, **Use this dataset**, then **Run plan**. The preset forecasts three days for North and South. Ask for total demand, labor cost and paid hours for the next three days to review the same scope in chat.
 

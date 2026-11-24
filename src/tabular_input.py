@@ -18,8 +18,11 @@ MAX_EXPANDED_BYTES = 64 * 1024 * 1024
 MAX_ROWS = 100_001  # Header plus at most 100,000 records.
 MAX_COLUMNS = 256
 MAX_CELLS = 1_000_000
-MAX_TEXT = 32_767
 MAX_SHEETS = 24
+MAX_CSV_FIELD_CHARS = 1_048_576
+# Long CSV notes must survive the shared reader. The file byte limit also
+# bounds the total text, and the column preflight bounds each row's width.
+csv.field_size_limit(MAX_CSV_FIELD_CHARS)
 
 
 def _safe_name(name: str) -> None:
@@ -96,11 +99,13 @@ def _csv_table(content, dtype):
             if len(row) != len(headers):
                 raise ValueError(f"CSV record on line {reader.line_num} has a different number of fields than the header.")
             _dimensions(len(rows) + 2, len(headers))
-            if any(len(cell) > MAX_TEXT for cell in row):
-                raise ValueError("A CSV field exceeds the cell text limit.")
             rows.append([value if value != '' else None for value in row])
         return _frame(headers, rows, dtype)
-    except (csv.Error, UnicodeError) as exc:
+    except csv.Error as exc:
+        if str(exc).startswith('field larger than field limit'):
+            raise ValueError(f"A CSV field exceeds {MAX_CSV_FIELD_CHARS:,} characters.") from exc
+        raise ValueError("Invalid CSV. Use UTF-8, comma-separated fields and consistent quoting.") from exc
+    except UnicodeError as exc:
         raise ValueError("Invalid CSV. Use UTF-8, comma-separated fields and consistent quoting.") from exc
 
 

@@ -2,8 +2,17 @@ import React, {useEffect, useRef, useState} from 'react';
 import {aiLabel, clockNow, emphasis, formatValue, hourLabel, niceMax, paragraphs, timelineRange, type AiInfo,
   type BarsBlock, type Block, type ChatReply, type DataInfo, type Message, type TableBlock, type TimelineBlock} from './chat-model';
 
-type Props = {apiBase:string; datasetId?:string; datasetName?:string; config?:unknown; workspaceId?:string; datasetRevision?:number; settings?:unknown; runId?:string; operationalWorkspaceId?:string; operationalRunId?:string; onOpenRun?:(id:string)=>void; onUseOwnData:()=>void};
-const COLORS = ['#2A4BD7', '#E8772E', '#17885B', '#8A4FBF'];
+import {api,base,json,threadPath} from './studio-api';
+import {Icon,Mark} from './studio-icons';
+import {BusinessReview,FileReview,type Columns,type Profile,type Proposal} from './intake-review';
+import {uploadFile} from './upload-file';
+
+type Context = {workspace_id:string;dataset_id?:string;revision?:number;config?:unknown;settings?:unknown;run_id?:string;dataset_name?:string;operational_workspace_id?:string;operational_run_id?:string};
+type Props = {context:Context;selected:string|null;paused:boolean;onReply:(id:string)=>void;onOpenRun:(id:string)=>void;onUseOwnData:()=>void;
+  onMapFile:(file:File,sheet:string|null,columns:Columns)=>void;onBusinessSettings:()=>void};
+type Retry = {requestId:string;conversationId:string|null;context:Context;text:string};
+type Entry = Message & {profile?:Profile;proposal?:Proposal;workingSteps?:ChatReply['workflow'];retry?:Retry};
+const COLORS = ['#ab5137', '#568272', '#6d7296', '#ba8e48'];
 const NEUTRAL = '#B7C1CE';
 const seriesColor = (name:string, j:number) => /average|usual|recent|last/i.test(name) ? NEUTRAL : COLORS[j % COLORS.length];
 
@@ -68,135 +77,172 @@ function BlockView({block}:{block:Block}){
   return <p className="chat-note">{block.text}</p>;
 }
 
-export function ChatPanel({apiBase, datasetId, datasetName, config, workspaceId, datasetRevision, settings, runId, operationalWorkspaceId, operationalRunId, onOpenRun, onUseOwnData}:Props){
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [input, setInput] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [data, setData] = useState<DataInfo|null>(null);
-  const [ai, setAi] = useState<AiInfo>(null);
-  const conversation = useRef<string|null>(null);
-  const counter = useRef(0);
-  const log = useRef<HTMLDivElement>(null);
-  const source = JSON.stringify(operationalRunId
-    ? {operational_workspace_id: operationalWorkspaceId, operational_run_id: operationalRunId}
-    : datasetId ? {dataset_id: datasetId, dataset_name: datasetName, workspace_id: workspaceId, revision: datasetRevision,
-      config, settings, run_id: runId} : {});
-  const generation = useRef(0);
-  const pending = useRef<AbortController|null>(null);
-
-  useEffect(() => {
-    const version = ++generation.current;
-    const controller = new AbortController();
-    conversation.current = null;
-    pending.current?.abort();
-    setMessages([]);
-    setData(null);
-    setAi(null);
-    setBusy(false);
-    fetch(`${apiBase}/api/chat/intro`, {method:'POST', credentials:'include', headers:{'Content-Type':'application/json'},
-      body:source, signal:controller.signal})
-      .then(r => r.ok ? r.json() : r.json().then(b => Promise.reject(new Error(b.detail ?? 'The planner is unavailable.'))))
-      .then((intro:{reply:string; suggestions:string[]; data:DataInfo; ai:AiInfo}) => {
-        if (generation.current !== version || controller.signal.aborted) return;
-        setData(intro.data);
-        setAi(intro.ai);
-      })
-      .catch((e:Error) => {
-        if (generation.current === version && !controller.signal.aborted)
-          setMessages([{id: counter.current++, from:'planner', text:e.message, error:true, time:clockNow()}]);
-      });
-    return () => { controller.abort(); pending.current?.abort(); };
-  }, [source, apiBase]);
-
-  // Keep the latest question in view: answers can be long, so scroll to where the question starts, not to the bottom.
-  useEffect(() => {
-    const box = log.current;
-    const questions = box?.querySelectorAll<HTMLElement>('.chat-msg.manager');
-    const latest = questions?.[questions.length - 1];
-    if (box && latest) box.scrollTo({top: latest.offsetTop - 8, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
-  }, [messages, busy]);
-
-  async function send(text:string){
-    const message = text.trim();
-    if (!message || busy) return;
-    const version = generation.current;
-    const controller = new AbortController();
-    pending.current = controller;
-    setInput('');
-    setMessages(m => [...m, {id: counter.current++, from: 'manager', text: message, time: clockNow()}]);
-    setBusy(true);
-    try {
-      const response = await fetch(`${apiBase}/api/chat`, {method: 'POST', credentials:'include', signal:controller.signal, headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({...JSON.parse(source), message, conversation_id: conversation.current})});
-      const body = await response.json();
-      if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Something went wrong.');
-      if (controller.signal.aborted || version !== generation.current) return;
-      const reply = body as ChatReply;
-      conversation.current = reply.conversation_id;
-      setData(reply.data);
-      setMessages(m => [...m, {id: counter.current++, from: 'planner', text: reply.reply, blocks: reply.blocks, suggestions: reply.suggestions,
-        run_id:reply.run_id, source_evidence:reply.source_evidence, facts:reply.facts, scope:reply.scope, assumptions:reply.assumptions,
-        download: reply.download_url ? apiBase + reply.download_url : null, time: clockNow(), engine: reply.engine}]);
-      if (reply.engine === 'ai') setAi(reply.ai);
-    } catch (e) {
-      if (controller.signal.aborted || version !== generation.current) return;
-      const text = e instanceof TypeError ? 'I cannot reach the planning server. Check that it is running and try again.' : (e as Error).message;
-      setMessages(m => [...m, {id: counter.current++, from: 'planner', text, error: true, time: clockNow()}]);
-    } finally { if (!controller.signal.aborted && version === generation.current) setBusy(false); }
+function samePolicy(a:unknown,b:unknown){
+  const normalize=(_key:string,v:unknown)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([x],[y])=>x.localeCompare(y))):v;
+  return JSON.stringify(a,normalize)===JSON.stringify(b,normalize);
+}
+function ReplyText({text}:{text:string}){
+  return <>{text.split(/(```[\s\S]*?```)/g).map((section,i)=>{
+    if(section.startsWith('```'))return <pre key={i}><code>{section.slice(3,-3).replace(/^\w*\n/,'')}</code></pre>;
+    return <React.Fragment key={i}>{section.split(/(^#{1,6} .+$)/gm).map((part,j)=>
+      /^#{1,6} /.test(part)?<h3 key={j}>{part.replace(/^#+ /,'')}</h3>:<React.Fragment key={j}>{paragraphs(part).map((p,k)=><React.Fragment key={k}>{p.lead&&<p><Rich text={p.lead}/></p>}{p.items.length>0&&<ul>{p.items.map((item,n)=><li key={n}><Rich text={item}/></li>)}</ul>}</React.Fragment>)}</React.Fragment>)}</React.Fragment>
+  })}</>;
+}
+function assistant(reply:ChatReply,id:number):Entry{
+  return {id,from:'planner',text:reply.reply,blocks:reply.blocks,suggestions:reply.suggestions,run_id:reply.run_id,source_evidence:reply.source_evidence,
+    facts:reply.facts,scope:reply.scope,assumptions:reply.assumptions,download:reply.download_url?base+reply.download_url:null,time:'',engine:reply.engine,workingSteps:reply.workflow};
+}
+function Illustration({kind}:{kind:'demand'|'staffing'|'scenario'}){
+  return <svg viewBox="0 0 104 58" className={'workflow-art '+kind} fill="none" aria-hidden="true">
+    {kind==='demand'&&Array.from({length:11},(_,i)=><path key={i} d={'M8 '+(51-i*1.7)+' C19 '+(51-i*1.7)+' 24 '+(40-i*2.2)+' 34 '+(43-i*2.2)+' S51 '+(54-i*2.4)+' 60 '+(39-i*2.4)+' S72 '+(34-i*2.9)+' 82 '+(27-i*2.2)+' L96 '+(18-i*1.5)} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>)}
+    {kind==='staffing'&&<g transform="translate(9,8) skewY(-9)">{[0,1,2,3].map(y=><g key={y} transform={'translate(0,'+(y*11)+')'}>{[0,1,2].map(x=><rect key={x} x={x*26+(y%2)*7} y="0" width={23} height="7" rx="2.2" fill="currentColor" opacity={.40+((x+y)%3)*.27}/>)}</g>)}</g>}
+    {kind==='scenario'&&Array.from({length:7},(_,i)=><g key={i} stroke="currentColor" strokeWidth="1.65" strokeLinecap="round"><path d={'M8 '+(30+i*2)+' H31 Q43 '+(30+i*2)+' 53 '+(23+i*1.5)+' L70 '+(10+i*1.5)+' Q76 '+(6+i*1.5)+' 94 '+(6+i*1.5)}/><path d={'M36 '+(30+i*2)+' Q47 '+(30+i*2)+' 61 '+(39+i*1.5)+' Q75 '+(50+i*1.3)+' 94 '+(48+i*1.3)} opacity=".58"/></g>)}
+  </svg>;
+}
+const workflows=[
+  {kind:'demand',title:'Forecast demand',detail:'Find your busiest periods.',prompt:'When is the busiest time next week?'},
+  {kind:'staffing',title:'Build a staffing plan',detail:'Match shifts to demand.',prompt:"Show me next week’s staffing plan."},
+  {kind:'scenario',title:'Explore a scenario',detail:'Test a change in demand.',prompt:'What if bookings go up 20%?'}
+] as const;
+export function ChatPanel({context,selected,paused,onReply,onOpenRun,onMapFile,onUseOwnData,onBusinessSettings}:Props){
+  const workspace=context.workspace_id;
+  const [messages,setMessages]=useState<Entry[]>([]),[input,setInput]=useState(''),[busy,setBusy]=useState('');
+  const [file,setFile]=useState<File|null>(null),[fileError,setFileError]=useState(''),[drag,setDrag]=useState(false);
+  const [mode,setMode]=useState<'plan'|'setup'>('plan'),[tools,setTools]=useState(false),[copied,setCopied]=useState<number|null>(null);
+  const [intro,setIntro]=useState<{data:DataInfo;ai:AiInfo}|null>(null),[sourceError,setSourceError]=useState('');
+  const [loading,setLoading]=useState(!!selected),[loadError,setLoadError]=useState(''),[reload,setReload]=useState(0);
+  const counter=useRef(0),cid=useRef<string|null>(selected),active=useRef(true),lock=useRef(false),pending=useRef<AbortController|null>(null);
+  const stored=useRef<Context|null>(null),log=useRef<HTMLDivElement>(null),textarea=useRef<HTMLTextAreaElement>(null),picker=useRef<HTMLInputElement>(null);
+  const [stale,setStale]=useState(false);
+  const source=JSON.stringify(context);
+  useEffect(()=>{active.current=true;return ()=>{active.current=false;pending.current?.abort()}},[]);
+  useEffect(()=>{
+    const abort=new AbortController();setSourceError('');setIntro(null);
+    api<{data:DataInfo;ai:AiInfo}>('/api/chat/intro',{...json(JSON.parse(source)),signal:abort.signal}).then(setIntro)
+      .catch(e=>{if(!abort.signal.aborted)setSourceError(e.message)});
+    return ()=>abort.abort();
+  },[source]);
+  useEffect(()=>{
+    if(!selected)return;
+    const abort=new AbortController();setLoading(true);setLoadError('');
+    api<{context:Context;messages:{role:string;text:string;reply?:ChatReply}[]}>(threadPath(workspace,selected),{signal:abort.signal})
+      .then(detail=>{
+        stored.current=detail.context;cid.current=selected;
+        setMessages(detail.messages.map(m=>m.reply?assistant(m.reply,counter.current++):{id:counter.current++,from:m.role==='user'?'manager':'planner',text:m.text,time:''}));
+      }).catch(e=>{if(!abort.signal.aborted)setLoadError(e.message)})
+      .finally(()=>{if(!abort.signal.aborted)setLoading(false)});
+    return ()=>abort.abort();
+  },[selected,workspace,reload]);
+  useEffect(()=>{
+    const box=log.current;
+    if(!box)return;
+    const list=box.querySelectorAll<HTMLElement>('.chat-msg.manager');
+    if(list.length)box.scrollTop=list[list.length-1].offsetTop-12;
+  },[messages.length,busy]);
+  useEffect(()=>{const t=textarea.current;if(t){t.style.height='auto';t.style.height=Math.min(t.scrollHeight,145)+'px'}},[input]);
+  function addFile(value:File|null){
+    if(!value)return;
+    if(value.size>25*1024*1024){setFileError('Choose a spreadsheet smaller than 25 MB.');return}
+    if(!/\.(xlsx|csv)$/i.test(value.name)){setFileError('Choose a CSV or XLSX spreadsheet.');return}
+    setFileError('');setFile(value);setMode('plan');setTools(false);textarea.current?.focus();
   }
-
-  const last = messages[messages.length - 1];
-  const started = messages.some(m => m.from === 'manager');
-  const role = data?.roles[data.roles.length - 1] ?? 'staff';
-  const week = data?.plan_start ? new Date(data.plan_start + 'T12:00').toLocaleDateString('en-US', {month:'long', day:'numeric'}) : '';
-  const starters:[string, string[]][] = operationalRunId ? [
-    ['Selected operational plan', ['Show the cost and modeled waiting time', 'What if I reduce checkout staffing to one?', 'Show the cheapest feasible alternative']],
-  ] : [
-    ['Who you need', [`How many ${role}s do I need next week?`, 'What will Saturday look like?', 'When is the busiest time next week?']],
-    ['Shifts and cost', ["Show me Monday's schedule", 'How much will next week cost?', 'How were bookings last month?']],
-    ['Risks and what-ifs', ['Where are the gaps next week?', 'What if bookings go up 20%?', 'Compare a typical week with a busy one']],
-  ];
-  const until = data?.history_end ? new Date(data.history_end + 'T12:00').toLocaleDateString('en-US', {month:'short', day:'numeric'}) : '';
-  const badge = <span className={ai ? 'chat-ai on' : 'chat-ai'} title={ai ? 'An AI model reads your question; every number comes from the planner.' : 'Common questions work. Connect an AI model to ask anything.'}>{aiLabel(ai)}</span>;
-  const own = !datasetId && !operationalRunId && <button className="link" onClick={onUseOwnData}>Use my own bookings</button>;
-  const sourceLine = data && <p className="chat-source">
-    Answers use {data.label}{!operationalRunId && <>, with bookings up to <span className="nowrap">{until}</span></>}. {badge} {own}
-  </p>;
-  return <section className={started ? 'chat-window started' : 'chat-window'} aria-label="Ask the planner">
-    {!started && <div className="chat-empty">
-      <h1>{week ? <>What do you need to know about the week of {week}?</> : 'What do you need to know about next week?'}</h1>
-      {sourceLine}
-      <div className="starters">{starters.map(([group, questions]) => <div key={group} className="starter-group">
-        <h2>{group}</h2>
-        <ul>{questions.map(q => <li key={q}><button className="starter" disabled={busy} onClick={() => send(q)}>{q}</button></li>)}</ul>
-      </div>)}</div>
-    </div>}
-    {started && <div className="chat-head"><h1>Ask the planner</h1><p className="chat-source">{operationalRunId ? 'Selected operational plan' : <>{datasetId ? (datasetName || 'Your bookings') : 'Sample data'}, up to <span className="nowrap">{until}</span></>}</p>{badge}{own}</div>}
-    <div className="chat-log" ref={log} aria-live="polite" hidden={!messages.length && !busy}>
-      {messages.map(m => <div key={m.id} className={`chat-msg ${m.from}${m.error ? ' failed' : ''}`}>
-        <div className="chat-meta"><span className="visually-hidden">{m.from === 'manager' ? 'You asked' : 'Planner replied'} at </span>{m.time}{m.engine === 'rules' && ai ? ', answered with built-in rules' : ''}</div>
-        <div className="chat-bubble">
-          {m.from === 'manager' ? <p>{m.text}</p> : paragraphs(m.text).map((p, i) => <React.Fragment key={i}>{p.lead && <p><Rich text={p.lead}/></p>}{p.items.length > 0 && <ul>{p.items.map((item, j) => <li key={j}><Rich text={item}/></li>)}</ul>}</React.Fragment>)}
-          {m.blocks?.map((b, i) => <BlockView key={i} block={b}/>)}
-          {m.source_evidence?.fingerprint && <details className="chat-note"><summary>Source evidence</summary><p>{m.source_evidence.kind} · {m.source_evidence.fingerprint}</p></details>}
-          {m.run_id && <details className="chat-note"><summary>Planning run {m.run_id}</summary>
-            {m.scope?.start != null && <p>{String(m.scope.start)} through {String(m.scope.end)}, {String(m.scope.location || 'all locations')}, {String(m.scope.role || 'all roles')}.</p>}
-            {!!Object.keys(m.assumptions || {}).length && <p>Assumptions: {Object.entries(m.assumptions!).map(([key,v]) => `${key.replace(/_/g,' ')} = ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ')}</p>}
-            {!!m.facts?.length && <Table block={{type:'table', title:'Verified plan metrics', columns:['Metric','Value','Unit','Run'],
-              rows:m.facts.map(f => [f.metric.replace(/_/g,' '), f.value, f.unit, f.run_id])}}/>}
-          </details>}
-          {m.run_id && !operationalRunId && onOpenRun && <button className="link" onClick={() => onOpenRun(m.run_id!)}>Open planning result</button>}
-          {m.download && <a className="button chat-download" href={m.download}>Download this schedule (Excel)</a>}
+  function add(entry:Omit<Entry,'id'|'time'>){if(active.current)setMessages(v=>[...v,{...entry,id:counter.current++,time:clockNow()}])}
+  async function send(value:string,retry?:Retry){
+    const text=value.trim(),attached=retry?null:file;
+    const setup=!retry&&(mode==='setup'||/^(?:I (?:run|own|operate) |(?:actually,? )?(?:our |my )?[^?!.]{1,30} (?:earn|earns) \$|change the minimum number of |never schedule an employee )/i.test(text));
+    const attempt:Retry=retry??{requestId:crypto.randomUUID(),conversationId:cid.current,context:stored.current??context,text};
+    if(lock.current||loading||loadError||(!text&&!attached))return;
+    if(!attached&&!setup&&blocked)return;
+    lock.current=true;setTools(false);setFileError('');
+    const ctrl=new AbortController();pending.current=ctrl;
+    setBusy(attached?'Uploading spreadsheet':setup?'Reviewing business requirements':'Waiting for the planner');
+    if(retry)setMessages(v=>v.filter(item=>item.retry?.requestId!==retry.requestId));
+    else add({from:'manager',text:attached?[text,attached.name].filter(Boolean).join('\n'):text});setInput('');
+    try{
+      if(attached){
+        const profile=await uploadFile<Profile>(base+'/api/workspaces/'+workspace+'/files',attached,
+          t=>{if(active.current)setBusy(t.total?'Uploading spreadsheet · '+Math.floor(100*t.loaded/t.total)+'%':'Uploading spreadsheet')},
+          ()=>{if(active.current)setBusy('Validating your spreadsheet')});
+        if(!active.current)return;
+        add({from:'planner',text:text?'Review the spreadsheet below. Prepare and activate its demand data to continue with your request.':'Your spreadsheet is ready to review. Check the columns before preparing demand.',profile});
+        setFile(null);setInput(text);
+      }else if(setup){
+        setMode('setup');
+        const proposal=await api<Proposal>('/api/workspaces/'+workspace+'/business/proposals',{...json({message:text}),signal:ctrl.signal});
+        add({from:'planner',text:'Review the proposed business record before confirming it.',proposal});
+      }else{
+        const payload=attempt.context;
+        const reply=await api<ChatReply>('/api/chat',{...json({...payload,message:text,conversation_id:attempt.conversationId,request_id:attempt.requestId}),signal:ctrl.signal});
+        if(!active.current||ctrl.signal.aborted)return;
+        cid.current=reply.conversation_id;stored.current=payload;setMessages(v=>[...v,assistant(reply,counter.current++)]);onReply(reply.conversation_id);
+      }
+    }catch(e){
+      if(!active.current)return;
+      if(ctrl.signal.aborted){add({from:'planner',text:'Stopped waiting for the reply. The server may finish this request. Retry to retrieve its result.',error:true,retry:attempt});return}
+      const message=e instanceof TypeError?'The planning server could not be reached.':(e as Error).message;
+      if(/source has changed|stale|revision changed/i.test(message))setStale(true);
+      add({from:'planner',text:message,error:true,retry:attached||setup?undefined:attempt});if(attached)setInput(text);
+    }finally{if(active.current){lock.current=false;setBusy('');pending.current=null;textarea.current?.focus()}}
+  }
+  const started=messages.length>0||loading||!!loadError;
+  const last=messages.at(-1);
+  const localSource=stored.current??context;
+  const changed=!!stored.current && ((stored.current.dataset_id??null)!==(context.dataset_id??null)||(stored.current.revision??null)!==(context.revision??null)||(!!context.dataset_id&&!samePolicy(stored.current.config,context.config)));
+  const blocked=paused||stale||changed;
+  const capLabel=localSource.operational_run_id?'Operational planning run':localSource.dataset_id?'Workspace data':'Synthetic sample';
+  const isSetup=mode==='setup';
+  return <section className={'conversation'+(started?' in-progress':'')} aria-label="Ask the planner">
+    {!started&&<div className="welcome"><div className="welcome-inner">
+      <div className="welcome-symbol"><Mark large/></div>
+      <h1>What are we <em>planning</em> today?</h1>
+      <p>Explore demand, build staffing plans, and compare scenarios for your business.</p>
+      <div className="workflow-label">Start with a workflow</div>
+      <div className="workflow-grid">{workflows.map((w,i)=><button type="button" key={w.kind} className={'workflow '+w.kind} disabled={!!busy||blocked} onClick={()=>void send(context.operational_run_id?['Show the cost and modeled waiting time','Show the cheapest feasible alternative','What if I reduce checkout staffing to one?'][i]:w.prompt)}>
+        <span className="art-row"><Illustration kind={w.kind}/><Icon name="arrow" size={14}/></span>
+        <strong>{context.operational_run_id?['Review service costs','Compare alternatives','Explore a scenario'][i]:w.title}</strong><small>{context.operational_run_id?['See modeled wait and wages.','Review evaluated plans.','Test a checkout limit.'][i]:w.detail}</small>
+      </button>)}</div>
+      {!context.operational_run_id&&<div className="extra-starters"><button onClick={()=>{setMode('setup');textarea.current?.focus()}}>Set up my business</button><span>·</span><button onClick={()=>picker.current?.click()}>Analyze a spreadsheet</button><span>·</span><button onClick={()=>void send('How much will next week cost?')} disabled={blocked}>Review labor costs</button></div>}
+    </div></div>}
+    {started&&<div className="message-log" ref={log} role="log" aria-label="Conversation" aria-live="polite">
+      {loading&&<p role="status">Opening conversation…</p>}{loadError&&<p role="alert">{loadError} <button onClick={()=>setReload(n=>n+1)}>Retry loading</button></p>}
+      {messages.map(m=><div key={m.id} className={'chat-msg '+m.from+(m.error?' failed':'')}>
+        {m.from==='planner'&&<div className="author"><Mark/>Workforce AI</div>}
+        <div className="message-body">{m.from==='manager'?<p>{m.text}</p>:<ReplyText text={m.text}/>}
+          {m.blocks?.map((b,i)=><BlockView key={i} block={b}/>)}
+          {m.profile&&<FileReview workspace={workspace} profile={m.profile} setProfile={profile=>setMessages(items=>items.map(item=>item.id===m.id?{...item,profile}:item))} onMap={onMapFile}/>}
+          {m.proposal&&<><BusinessReview workspace={workspace} proposal={m.proposal} onConfirmed={()=>{}}/><button className="text-btn" onClick={onBusinessSettings}>Review team and rules <Icon name="arrow" size={14}/></button></>}
+          {m.source_evidence?.fingerprint&&<details><summary>Source evidence</summary><p>{m.source_evidence.kind} · <code>{m.source_evidence.fingerprint}</code></p></details>}
+          {m.run_id&&<details><summary>Planning run {m.run_id}</summary>
+            {m.scope?.start!=null&&<p>{String(m.scope.start)} through {String(m.scope.end)} · {String(m.scope.location||'All locations')} · {String(m.scope.role||'All roles')}</p>}
+            {!!Object.keys(m.assumptions??{}).length&&<dl className="mapping-list">{Object.entries(m.assumptions!).map(([k,v])=><React.Fragment key={k}><dt>{k.replaceAll('_',' ')}</dt><dd>{typeof v==='object'?JSON.stringify(v):String(v)}</dd></React.Fragment>)}</dl>}
+            {!!m.facts?.length&&<Table block={{type:'table',title:'Verified plan metrics',columns:['Metric','Value','Unit','Run'],rows:m.facts.map(f=>[f.metric.replaceAll('_',' '),f.value,f.unit,f.run_id])}}/>}</details>}
+          {!!m.workingSteps?.length&&<details><summary>Workflow steps</summary><ul>{m.workingSteps.map((s,i)=><li key={i}>{s.label} · {s.status}</li>)}</ul></details>}
+          {(m.run_id||m.download)&&<div className="artifact-actions">{m.run_id&&!localSource.operational_run_id&&<button onClick={()=>onOpenRun(m.run_id!)}><Icon name="plans" size={15}/>Open planning result</button>}
+            {m.download&&<a className="button" href={m.download}><Icon name="file" size={15}/>Download this schedule (Excel)</a>}</div>}
         </div>
+        {m.from==='planner'&&!m.error&&<button className="copy-btn" aria-label={copied===m.id?'Copied response':'Copy response'} onClick={async()=>{try{await navigator.clipboard.writeText(m.text);setCopied(m.id)}catch{setFileError('Clipboard access is unavailable. Select and copy the response text.')}}}><Icon name={copied===m.id?'check':'copy'} size={14}/>{copied===m.id?'Copied':'Copy'}</button>}
+        {m.error&&m.retry&&m===last&&!blocked&&<button onClick={()=>void send(m.retry!.text,m.retry)} disabled={!!busy}>Retry request</button>}
       </div>)}
-      {busy && <div className="chat-msg planner pending"><div className="chat-bubble chat-typing"><span className="chat-pen" aria-hidden="true"/>Running the forecast and the schedule</div></div>}
+      {busy&&<p className="live-status" role="status"><span/>{busy}…</p>}
+      {!busy&&!blocked&&!!last?.suggestions?.length&&<div className="follow-ups">{last.suggestions.slice(0,3).map(s=><button key={s} onClick={()=>void send(s)}>{s}<Icon name="arrow" size={13}/></button>)}</div>}
+    </div>}
+    <div className="composer-dock">
+      {paused&&<p className="composer-notice">Review your replacement dataset before planning. <button className="text-btn" onClick={onUseOwnData}>Open data library</button></p>}
+      {(stale||changed)&&<p className="composer-notice">This conversation uses earlier inputs. Start a new conversation to plan with the active data.</p>}
+      {(fileError||sourceError)&&<p role="alert" className="composer-notice">{fileError||sourceError}</p>}
+      <form className={'composer'+(drag?' dragging':'')} onSubmit={e=>{e.preventDefault();void send(input)}}
+        onDragOver={e=>{e.preventDefault();if(!busy)setDrag(true)}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setDrag(false)}} onDrop={e=>{e.preventDefault();setDrag(false);if(!busy)addFile(e.dataTransfer.files[0])}}>
+        {file&&<div className="attachment-chip"><Icon name="file" size={17}/><span>{file.name}<small>{Math.max(1,Math.ceil(file.size/1024))} KB</small></span><button type="button" aria-label="Remove attachment" className="icon-btn" disabled={!!busy} onClick={()=>setFile(null)}><Icon name="close" size={14}/></button></div>}
+        <label className="visually-hidden" htmlFor="chat-question">Your question</label><textarea id="chat-question" ref={textarea} placeholder={drag?'Drop your spreadsheet here…':isSetup?'Describe your business, roles, or requirements…':file?'What would you like to do with this file?':'Ask about demand, staffing, or your business…'} value={input} rows={1} maxLength={1000}
+          onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send(input)}}}/>
+        <div className="composer-bar"><input ref={picker} type="file" hidden aria-label="Attach spreadsheet" accept=".csv,.xlsx" onChange={e=>{addFile(e.target.files?.[0]??null);e.target.value=''}}/>
+          <button type="button" className="icon-btn attach-btn" aria-label="Attach a spreadsheet" title="Attach CSV or Excel" disabled={!!busy} onClick={()=>picker.current?.click()}><Icon name="attach"/></button>
+          <i/><div className="tool-select"><button type="button" aria-expanded={tools} className="tool-trigger" disabled={!!busy} onClick={()=>setTools(!tools)}><Icon name="sliders" size={15}/>{isSetup?'Business setup':'Planning tools'}<Icon name="down" size={12}/></button>
+            {tools&&<div className="tool-options" onKeyDown={e=>{if(e.key==='Escape')setTools(false)}}><button type="button" onClick={()=>{setMode('plan');setTools(false);textarea.current?.focus()}}><Icon name="bars"/>Planning assistant</button><button type="button" onClick={()=>{setMode('setup');setFile(null);setTools(false);textarea.current?.focus()}}><Icon name="building"/>Set up my business</button><button type="button" onClick={()=>{setMode('plan');setTools(false);setInput('How much will next week cost?');textarea.current?.focus()}}><Icon name="layers"/>Review labor costs</button></div>}
+          </div>{busy==='Waiting for the planner'?<button type="button" className="stop-wait" onClick={()=>pending.current?.abort()}>Stop waiting</button>:<button type="submit" className="send-btn" aria-label="Ask" title="Send message" disabled={!!busy||loading||!!loadError||(!file&&!input.trim())||(!file&&!isSetup&&blocked)}><Icon name="up" size={19}/></button>}
+        </div>
+      </form>
+      <div className="composer-foot"><span title={intro?aiLabel(intro.ai):'Connecting to planner'}><Icon name="layers" size={13}/>{capLabel}{intro?.ai?' · '+intro.ai.model:' · Built-in planner'}</span><span><kbd>↵</kbd> Send <i>·</i> <kbd>⇧ ↵</kbd> New line</span></div>
     </div>
-    {started && last?.from === 'planner' && !!last.suggestions?.length && !busy && <div className="chat-suggestions" aria-label="Suggested questions">
-      <span>Try next</span>{last.suggestions.map(s => <button key={s} className="starter" onClick={() => send(s)}>{s}</button>)}</div>}
-    <form className="chat-input" onSubmit={e => { e.preventDefault(); send(input); }}>
-      <label className="visually-hidden" htmlFor="chat-question">Your question</label>
-      <input id="chat-question" value={input} onChange={e => setInput(e.target.value)} placeholder={started ? 'Ask a follow-up, or anything else' : 'Or ask in your own words'} autoComplete="off" maxLength={1000}/>
-      <button type="submit" className="primary" disabled={busy || !input.trim()}>Ask</button>
-    </form>
   </section>;
 }

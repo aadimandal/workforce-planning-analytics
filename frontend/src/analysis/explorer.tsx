@@ -21,15 +21,13 @@ export function ResultsExplorer({ base, workspace, onAsk }: {
 }) {
   const params = new URLSearchParams(location.search),
     linked = params.get('workspace') ?? '';
-  const [input, setInput] = useState(linked || workspace),
-    [editor, setEditor] = useState<EditTarget | 'open' | null>(null);
+  const [editor, setEditor] = useState<EditTarget | 'open' | null>(null);
   const a = useAnalysis(base),
     started = useRef(false),
     review = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!started.current && (linked || workspace)) {
       started.current = true;
-      setInput(linked || workspace);
       void a.open(linked || workspace, linked ? (params.get('preview') ?? undefined) : undefined);
     }
   }, [workspace, linked]);
@@ -48,16 +46,8 @@ export function ResultsExplorer({ base, workspace, onAsk }: {
         <fieldset disabled={!!a.busy} className="analysis-controls">
           <section>
             <div className="run-picker">
-              <label>
-                Operational workspace{' '}
-                <input
-                  value={input}
-                  placeholder="Workspace ID"
-                  onChange={(e) => setInput(e.target.value)}
-                />
-              </label>
-              <button disabled={!input.trim() || !!a.draft} onClick={() => open(input.trim())}>
-                Open completed runs
+              <button disabled={!workspace || !!a.draft} onClick={() => open(workspace)}>
+                Refresh completed runs
               </button>
               {a.list.length > 0 && (
                 <label>
@@ -78,8 +68,7 @@ export function ResultsExplorer({ base, workspace, onAsk }: {
             </div>
             {!baseline && (
               <p>
-                Enter the workspace ID from an operational planning run. Single-measure plans are
-                available under Results.
+                Operational runs in this workspace appear here. Basic staffing schedules are available under Saved plans.
               </p>
             )}
             {baseline && (
