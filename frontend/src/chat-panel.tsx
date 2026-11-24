@@ -115,13 +115,15 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onMapFile,o
   const stored=useRef<Context|null>(null),log=useRef<HTMLDivElement>(null),textarea=useRef<HTMLTextAreaElement>(null),picker=useRef<HTMLInputElement>(null);
   const [stale,setStale]=useState(false);
   const source=JSON.stringify(context);
+  const restoringSettings=Boolean(context.dataset_id&&!context.config);
   useEffect(()=>{active.current=true;return ()=>{active.current=false;pending.current?.abort()}},[]);
   useEffect(()=>{
+    if(restoringSettings)return;
     const abort=new AbortController();setSourceError('');setIntro(null);
     api<{data:DataInfo;ai:AiInfo}>('/api/chat/intro',{...json(JSON.parse(source)),signal:abort.signal}).then(setIntro)
       .catch(e=>{if(!abort.signal.aborted)setSourceError(e.message)});
     return ()=>abort.abort();
-  },[source]);
+  },[source,restoringSettings]);
   useEffect(()=>{
     if(!selected)return;
     const abort=new AbortController();setLoading(true);setLoadError('');
@@ -188,7 +190,7 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onMapFile,o
   const last=messages.at(-1);
   const localSource=stored.current??context;
   const changed=!!stored.current && ((stored.current.dataset_id??null)!==(context.dataset_id??null)||(stored.current.revision??null)!==(context.revision??null)||(!!context.dataset_id&&!samePolicy(stored.current.config,context.config)));
-  const blocked=paused||stale||changed;
+  const blocked=restoringSettings||paused||stale||changed;
   const capLabel=localSource.operational_run_id?'Operational planning run':localSource.dataset_id?'Workspace data':'Synthetic sample';
   const isSetup=mode==='setup';
   return <section className={'conversation'+(started?' in-progress':'')} aria-label="Ask the planner">
@@ -227,6 +229,7 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onMapFile,o
       {!busy&&!blocked&&!!last?.suggestions?.length&&<div className="follow-ups">{last.suggestions.slice(0,3).map(s=><button key={s} onClick={()=>void send(s)}>{s}<Icon name="arrow" size={13}/></button>)}</div>}
     </div>}
     <div className="composer-dock">
+      {restoringSettings&&<p className="composer-notice" role="status">Restoring saved planning settings…</p>}
       {paused&&<p className="composer-notice">Review your replacement dataset before planning. <button className="text-btn" onClick={onUseOwnData}>Open data library</button></p>}
       {(stale||changed)&&<p className="composer-notice">This conversation uses earlier inputs. Start a new conversation to plan with the active data.</p>}
       {(fileError||sourceError)&&<p role="alert" className="composer-notice">{fileError||sourceError}</p>}

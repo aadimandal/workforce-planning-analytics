@@ -59,7 +59,15 @@ test('chat spreadsheet handoff preserves a confirmed column and original file af
   await page.getByRole('button',{name:'Build demand'}).click();
   await page.getByRole('button',{name:'Use this dataset'}).click();
   await expect(page.getByRole('heading',{name:'Active demand'})).toBeVisible();
+  const introInputs: {dataset_id?:string;config?:unknown}[] = [];
+  page.on('request',request=>{
+    if(new URL(request.url()).pathname==='/api/chat/intro')introInputs.push(request.postDataJSON());
+  });
+  const restoredIntro=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/chat/intro'&&response.ok());
   await page.reload();
+  await restoredIntro;
+  expect(introInputs.length).toBeGreaterThan(0);
+  expect(introInputs.every(input=>input.dataset_id&&input.config)).toBe(true);
   await page.getByRole('navigation').getByRole('button',{name:'Import data'}).click();
   await expect(page.getByRole('heading',{name:'Active demand'})).toBeVisible();
 });
