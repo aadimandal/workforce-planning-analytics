@@ -8,7 +8,7 @@ from hashlib import sha256
 from importlib.metadata import version
 import json
 from math import isfinite
-from threading import Lock
+from threading import RLock
 from uuid import uuid4
 
 import pandas as pd
@@ -120,44 +120,94 @@ class PlanningRun:
                 "confidence": result["run"]["assumptions"]["confidence"]}
 
 
-class RunStore:
+class _RunExecution:
     def __init__(self):
-        self.runs: dict[str, PlanningRun] = {}
         self.requests: dict[tuple[str, str], Future] = {}
-        self.lock = Lock()
+        self.lock = RLock()
+
+    def execute(self, owner, key, compute):
+        # Only an in-flight computation needs a shared Future. Subsequent
+        # requests retrieve its immutable result through the store.
+        with self.lock:
+            existing = self.completed_request(owner, key)
+            if existing:
+                return existing
+            pending = self.requests.get((owner, key))
+            first = pending is None
+            if first:
+                pending = self.requests[(owner, key)] = Future()
+        if not first:
+            return pending.result()
+        try:
+            run = self.publish(compute(), key)
+            pending.set_result(run)
+            return run
+        except BaseException as error:
+            pending.set_exception(error)
+            raise
+        finally:
+            with self.lock:
+                self.requests.pop((owner, key), None)
+
+
+
+class RunStore(_RunExecution):
+    """In-memory store for standalone planner callers without an application database."""
+    def __init__(self):
+        super().__init__()
+        self.runs: dict[str, PlanningRun] = {}
+        self.keys: dict[tuple[str, str], str] = {}
 
     def get(self, run_id):
         with self.lock:
             return self.runs.get(run_id)
 
-    def publish(self, run):
+    def completed_request(self, owner, key):
+        with self.lock:
+            return self.runs.get(self.keys.get((owner, key)))
+
+    def publish(self, run, request_key=None):
         with self.lock:
             if run.id in self.runs:
                 raise ValueError("A completed run already has this identity.")
             self.runs[run.id] = run
+            if request_key:
+                self.keys[run.owner, request_key] = run.id
         return run
 
-    def execute(self, owner, key, compute):
-        key = owner, key
-        with self.lock:
-            pending = self.requests.get(key)
-            if pending is None:
-                pending = self.requests[key] = Future()
-                first = True
-            else:
-                first = False
-        if not first:
-            return pending.result()
-        try:
-            run = self.publish(compute())
-        except BaseException as error:
-            with self.lock:
-                self.requests.pop(key)
-            pending.set_exception(error)
-            raise
-        pending.set_result(run)
-        return run
 
+class DurableRunStore(_RunExecution):
+    """Application store backed by the same transaction as the rest of the workspace."""
+    def __init__(self, database):
+        super().__init__()
+        self.db = database
+
+    def get(self, run_id):
+        row = self.db.one("SELECT * FROM planning_runs WHERE id=?", (run_id,))
+        return (PlanningRun(row["id"], row["workspace_id"] or row["session_id"], row["manifest"],
+                            row["result"], row["workbook"], row["selection"]) if row else None)
+
+    def completed_request(self, owner, key):
+        with self.db.transaction(write=False):
+            row = self.db.one("SELECT id FROM planning_runs WHERE request_key=? AND (workspace_id=? OR session_id=?)",
+                              (key, owner, owner))
+            return self.get(row["id"]) if row else None
+
+    def publish(self, run, request_key=None):
+        with self.db.transaction() as db:
+            if db.execute("SELECT 1 FROM planning_runs WHERE id=?", (run.id,)).fetchone():
+                raise ValueError("A completed run already has this identity.")
+            if request_key:
+                existing = self.completed_request(run.owner, request_key)
+                if existing:
+                    return existing
+            workspace = db.execute("SELECT id FROM workspaces WHERE id=?", (run.owner,)).fetchone()
+            if not workspace and not db.execute("SELECT 1 FROM sessions WHERE id=?", (run.owner,)).fetchone():
+                raise ValueError("The workspace for this run no longer exists.")
+            db.execute("INSERT INTO planning_runs VALUES(?,?,?,?,?,?,?,?)",
+                       (run.id, run.owner if workspace else None, None if workspace else run.owner, request_key,
+                        run.manifest_json, run.result_json, run.workbook, run.selection_json))
+        return run
 
 def run_manifest(run_id, kind, dataset_fingerprint, configuration, scope, forecast, assumptions,
                  *, dataset_id=None, revision=None, parent=None, warnings=()):
@@ -298,7 +348,8 @@ class BasicPlanning:
                                "Whole-plan totals cover all roles and pools."
                                if role is not None else None))
         key = fingerprint(dict(dataset=dataset_id, revision=revision, data=source_fingerprint, config=config,
-                               scope=scope, assumptions=assumptions, settings=settings, application_version=APP_VERSION))
+                               scope=scope, assumptions=assumptions, settings=settings, application_version=APP_VERSION,
+                               forecast_runtime=FORECAST_RUNTIME, solver_version=scipy.__version__))
         progress = progress or (lambda *_: None)
 
         def compute():

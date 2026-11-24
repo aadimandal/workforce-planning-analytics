@@ -4,6 +4,7 @@ import json
 
 import pandas as pd
 from openpyxl import Workbook, load_workbook
+from workbook_text import append_values
 
 from .workflow import write_plan_workbook
 
@@ -44,14 +45,10 @@ def workbook(result):
         if not rows:
             continue
         columns = list(dict.fromkeys(key for row in rows for key in row))
-        sheet.append(columns)
-        for row_number, row in enumerate(rows, start=2):
+        append_values(sheet, columns)
+        for row in rows:
             values = [row.get(key) for key in columns]
-            sheet.append([json.dumps(v, ensure_ascii=False) if isinstance(v, (list, dict)) else v for v in values])
-            for index in range(1, len(columns) + 1):
-                cell = sheet.cell(row_number, index)
-                if cell.data_type == "f":
-                    cell.data_type = "s"
+            append_values(sheet, [json.dumps(v, ensure_ascii=False) if isinstance(v, (list, dict)) else v for v in values])
     stream = BytesIO()
     book.save(stream)
     return stream.getvalue()

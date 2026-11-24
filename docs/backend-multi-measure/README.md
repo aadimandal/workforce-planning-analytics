@@ -13,7 +13,7 @@ Use the operational API when different roles respond to different measures, a da
 | Compile and solve | `period_plan.compile_period`, `staffing_optimizer.optimize` | Anonymous role requirements, shifts, shortages, continuity, costs and trace |
 | Explain or export | `backend/operating_periods.py`, `period_export.py` | Revisioned previews and role-slot XLSX workbooks |
 
-The schema version and HTTP prefix independently identify version 1 of this extension. FastAPI publishes the executable contracts at `/openapi.json`. Capability discovery also returns the full configuration JSON Schema and reserved future work-completion contracts. The service uses the same single-process, in-memory workspace lifecycle as the existing application. Export approved configuration and required results before restarting it.
+The schema version and HTTP prefix independently identify version 1 of this extension. FastAPI publishes the executable contracts at `/openapi.json`. Capability discovery also returns the full configuration JSON Schema and reserved future work-completion contracts. The local service uses one server process and stores workspaces, approved policies, validated demand, previews and completed results in SQLite. See [restart and backup behavior](../../reports/workforce-ai-platform/persistence.md).
 
 ## Read and try
 

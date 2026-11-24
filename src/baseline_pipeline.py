@@ -800,6 +800,9 @@ def main(cfg):
             for c in ws[1]:
                 c.font = Font(name="Arial", bold=True)
             for col in ws.columns:
+                for cell in col:
+                    if cell.data_type in ("f", "e"):
+                        cell.data_type = "s"
                 width = min(60, max(len(str(c.value)) if c.value is not None else 0 for c in col[:200]) + 2)
                 ws.column_dimensions[col[0].column_letter].width = max(10, width)
 

@@ -12,7 +12,6 @@ from datetime import date
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Lock
 from uuid import uuid4
 from zipfile import BadZipFile
 
@@ -32,29 +31,20 @@ from planning_scenarios import scenario_summary
 from planning_calendar import outside_operating_hours
 from coverage_rules import load_role_config, compile_requirements, compile_fixed_coverage
 from staffing_optimizer import ShiftConstraints
-from tabular_input import read_uploaded_table
+from tabular_input import read_upload
 from backend.operating_periods import install as install_operating_periods
-from backend.planning_runs import BasicPlanning, RunStore, effective_settings, fingerprint
+from backend.planning_runs import BasicPlanning, DurableRunStore, effective_settings, fingerprint
 from backend.session_access import SessionAccess, actor
+from backend.persistence import store, encode
 
 app = FastAPI(title="Workforce Planning API")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
-access = SessionAccess()
+access = SessionAccess(store)
 app.middleware("http")(access.middleware)
-runs = RunStore()
+runs = DurableRunStore(store)
 planner = BasicPlanning(runs)
 executor = ThreadPoolExecutor(max_workers=1)
-lock = Lock()
-jobs: dict[str, dict] = {}
-datasets: dict[str, pd.DataFrame] = {}
-raw_datasets: dict[str, pd.DataFrame] = {}
-raw_owners: dict[str, str] = {}
-raw_generations: dict[str, int] = {}
-rejection_reports: dict[tuple[str, int], list[dict]] = {}
-dataset_meta: dict[str, dict] = {}
-workspaces: dict[str, dict] = {}
-mapping_profiles: dict[str, dict] = {}
-mapping_owners: dict[str, str] = {}
+store.interrupt_jobs()
 logger = logging.getLogger(__name__)
 
 
@@ -128,6 +118,7 @@ def rejected_rows(raw: pd.DataFrame, request: MappingRequest) -> list[dict]:
 class WorkspaceAction(BaseModel):
     dataset_id: str | None = None
     config: dict
+    expected_config_version: int | None = None
 
 
 class MappingProfile(BaseModel):
@@ -155,56 +146,137 @@ def create_mapping(profile: MappingProfile, http: Request):
     validate_profile(profile)
     identifier = uuid4().hex
     entry = {"id": identifier, "revision": 1, "profile": profile.model_dump()}
-    with lock:
-        mapping_profiles[identifier] = entry
-        mapping_owners[identifier] = actor(http)
+    with store.transaction() as db:
+        db.execute("INSERT INTO mapping_profiles VALUES(?,?,?)", (identifier, actor(http), encode(entry)))
     return entry
 
 
 @app.get("/api/mappings/{identifier}")
 def get_mapping(identifier: str, http: Request):
-    with lock:
-        entry = mapping_profiles.get(identifier)
-        if entry is None or mapping_owners.get(identifier) != actor(http):
-            raise HTTPException(404, "Saved mapping not found; import its JSON file.")
-        return dict(entry)
+    row = store.one("SELECT entry FROM mapping_profiles WHERE id=? AND owner=?", (identifier, actor(http)))
+    if not row:
+        raise HTTPException(404, "Saved mapping not found; import its JSON file.")
+    return json.loads(row["entry"])
 
 
 @app.put("/api/mappings/{identifier}")
 def update_mapping(identifier: str, update: MappingUpdate, http: Request):
     validate_profile(update.profile)
-    with lock:
-        entry = mapping_profiles.get(identifier)
-        if entry is None or mapping_owners.get(identifier) != actor(http):
-            raise HTTPException(404, "Saved mapping not found; import its JSON file.")
+    with store.transaction() as db:
+        entry = get_mapping(identifier, http)
         if update.revision != entry["revision"]:
             raise HTTPException(409, "Mapping changed in another session. Reload the saved version before editing.")
         entry = {"id": identifier, "revision": entry["revision"] + 1, "profile": update.profile.model_dump()}
-        mapping_profiles[identifier] = entry
-        return dict(entry)
+        db.execute("UPDATE mapping_profiles SET entry=? WHERE id=? AND owner=?", (encode(entry), identifier, actor(http)))
+    return entry
+
+
+def owned_upload(raw_id, workspace_id):
+    info = store.raw_info(raw_id)
+    if not info or info["workspace_id"] != workspace_id:
+        raise HTTPException(404, "Raw dataset not found; upload it again.")
+    return info
 
 
 @app.post("/api/mappings/{identifier}/check")
 def check_mapping(identifier: str, raw_id: str, workspace_id: str, http: Request):
     access.require(actor(http), workspace_id)
-    with lock:
-        entry = mapping_profiles.get(identifier)
-        raw = raw_datasets.get(raw_id)
-        if entry is None or mapping_owners.get(identifier) != actor(http) or raw is None or raw_owners.get(raw_id) != workspace_id:
-            raise HTTPException(404, "Mapping or source dataset not found.")
+    with store.transaction(write=False):
+        entry = get_mapping(identifier, http)
+        owned_upload(raw_id, workspace_id)
+        raw = store.raw(raw_id)
+        if raw is None:
+            raise HTTPException(404, "Source dataset not found.")
         columns = set(raw.columns)
         mapping = entry["profile"]["mapping"]
     missing = [value for key, value in mapping.items() if key in {"timestamp_column", "time_column", "location_column", "quantity_column"} and value and value not in columns]
     return {"compatible": not missing, "missing_columns": missing, "match_type": "exact"}
 
 
+class WorkspaceName(BaseModel):
+    name: str
+
+
+def validated_name(name):
+    if not name.strip() or len(name.strip()) > 120:
+        raise HTTPException(422, "Use a workspace name from 1 to 120 characters.")
+    return name.strip()
+
+
 @app.post("/api/workspaces")
-def create_workspace(http: Request):
+def create_workspace(http: Request, payload: WorkspaceName | None = None):
     identifier = uuid4().hex
-    with lock:
-        workspaces[identifier] = {"active": None, "revision": 0, "candidate_revision": 0, "source_generation": 0, "replacement_pending": False}
-    access.add(actor(http), identifier)
-    return {"id": identifier, "revision": 0}
+    state = dict(active=None, revision=0, candidate_revision=0, source_generation=0, replacement_pending=False)
+    with store.transaction() as db:
+        name = validated_name(payload.name) if payload else "My workspace"
+        db.execute("INSERT INTO workspaces VALUES(?,?,?)", (identifier, name, encode(state)))
+        access.add(actor(http), identifier)
+    return {"id": identifier, "name": name, **state}
+
+
+@app.get("/api/workspaces")
+def list_workspaces(http: Request):
+    with store.transaction(write=False) as db:
+        rows = db.execute("SELECT w.id,name,state FROM workspaces w JOIN grants g ON g.workspace_id=w.id "
+                          "WHERE g.session_id=? ORDER BY w.rowid", (actor(http),))
+        return {"workspaces": [{"id": row["id"], "name": row["name"], **json.loads(row["state"])} for row in rows]}
+
+
+@app.get("/api/workspaces/{identifier}")
+def workspace_detail(identifier: str, http: Request):
+    with store.transaction(write=False):
+        access.require(actor(http), identifier)
+        row = store.one("SELECT name,state FROM workspaces WHERE id=?", (identifier,))
+        state = json.loads(row["state"])
+        version, config = store.config(identifier)
+        metadata = store.metadata(state["active"])
+        dataset = None
+        if metadata:
+            dataset = {"id": state["active"], **metadata["description"]}
+        return {"id": identifier, "name": row["name"], **state, "config_version": version, "config": config, "dataset": dataset}
+
+
+@app.patch("/api/workspaces/{identifier}")
+def rename_workspace(identifier: str, payload: WorkspaceName, http: Request):
+    with store.transaction() as db:
+        access.require(actor(http), identifier)
+        name = validated_name(payload.name)
+        db.execute("UPDATE workspaces SET name=? WHERE id=?", (name, identifier))
+    return {"id": identifier, "name": name}
+
+
+@app.delete("/api/workspaces/{identifier}", status_code=204)
+def delete_workspace(identifier: str, http: Request):
+    with store.transaction() as db:
+        access.require(actor(http), identifier)
+        db.execute("DELETE FROM workspaces WHERE id=?", (identifier,))
+    return Response(status_code=204)
+
+
+@app.get("/api/workspaces/{identifier}/runs")
+def workspace_runs(identifier: str, http: Request):
+    with store.transaction(write=False) as db:
+        access.require(actor(http), identifier)
+        rows = db.execute("SELECT id, json_extract(manifest,'$.kind') kind, json_extract(manifest,'$.created_at') created_at, "
+                          "json_extract(manifest,'$.scope') scope, json_extract(manifest,'$.parent_run_id') parent_run_id "
+                          "FROM planning_runs WHERE workspace_id=? ORDER BY rowid DESC", (identifier,))
+        return {"runs": [{**row, "scope": json.loads(row["scope"])} for row in rows]}
+
+
+class WorkspaceConfig(BaseModel):
+    config: dict
+    expected_version: int
+
+
+@app.put("/api/workspaces/{identifier}/configuration")
+def save_workspace_configuration(identifier: str, payload: WorkspaceConfig, http: Request):
+    with store.transaction():
+        access.require(actor(http), identifier)
+        if payload.expected_version != store.config(identifier)[0]:
+            raise HTTPException(409, "Configuration changed. Reload before editing.")
+        inspect_config(ConfigImport(config=payload.config))
+        version = store.save_config(identifier, "basic", payload.config)
+    return {"config": payload.config, "config_version": version}
 
 
 class WorkspaceClaim(BaseModel):
@@ -229,45 +301,53 @@ def begin_replacement(identifier: str, http: Request):
     return replace_dataset(identifier)
 
 
+def workspace_state(identifier):
+    workspace = store.workspace(identifier)
+    if workspace is None:
+        raise HTTPException(404, "Workspace not found; reload the application.")
+    return workspace
+
+
 def replace_dataset(identifier: str):
-    with lock:
-        workspace = workspaces.get(identifier)
-        if workspace is None:
-            raise HTTPException(404, "Workspace not found; reload the application.")
+    with store.transaction():
+        workspace = workspace_state(identifier)
         workspace["replacement_pending"] = True
         workspace["revision"] += 1
         workspace["candidate_revision"] += 1
         workspace["source_generation"] += 1
+        store.save_workspace(identifier, workspace)
         return dict(workspace)
 
 
 @app.post("/api/workspaces/{identifier}/invalidate-candidate")
 def invalidate_candidate(identifier: str, http: Request):
-    access.require(actor(http), identifier)
-    with lock:
-        workspace = workspaces.get(identifier)
-        if workspace is None:
-            raise HTTPException(404, "Workspace not found; reload the application.")
+    with store.transaction():
+        access.require(actor(http), identifier)
+        workspace = workspace_state(identifier)
         workspace["candidate_revision"] += 1
+        store.save_workspace(identifier, workspace)
         return {"candidate_revision": workspace["candidate_revision"]}
 
 
 @app.post("/api/workspaces/{identifier}/activate")
 def activate_dataset(identifier: str, action: WorkspaceAction, http: Request):
-    access.require(actor(http), identifier)
-    with lock:
-        workspace = workspaces.get(identifier)
-        if workspace is None:
-            raise HTTPException(404, "Workspace not found; reload the application.")
-        if action.dataset_id not in datasets or dataset_meta[action.dataset_id]["workspace_id"] != identifier:
+    with store.transaction():
+        access.require(actor(http), identifier)
+        workspace = workspace_state(identifier)
+        if action.expected_config_version is not None and action.expected_config_version != store.config(identifier)[0]:
+            raise HTTPException(409, "Configuration changed. Reload before activating this dataset.")
+        metadata = store.metadata(action.dataset_id)
+        if not metadata or metadata["workspace_id"] != identifier:
             raise HTTPException(404, "Validated dataset not found.")
-        if action.dataset_id != workspace["active"] and dataset_meta[action.dataset_id]["candidate_revision"] != workspace["candidate_revision"]:
+        if action.dataset_id != workspace["active"] and metadata["candidate_revision"] != workspace["candidate_revision"]:
             raise HTTPException(409, "Candidate settings changed; validate the dataset again.")
-        metadata = dataset_meta[action.dataset_id]
         if metadata["fingerprint"] != preparation_fingerprint(action.config, metadata["source"]):
             raise HTTPException(409, "Dataset preparation settings changed; validate again.")
+        inspect_config(ConfigImport(config=action.config))
         workspace.update(active=action.dataset_id, replacement_pending=False, revision=workspace["revision"] + 1)
-        return dict(workspace)
+        store.save_workspace(identifier, workspace)
+        version = store.save_config(identifier, "basic", action.config)
+        return {**workspace, "config_version": version}
 
 
 @app.get("/api/health")
@@ -277,8 +357,9 @@ def health():
 
 @app.get("/api/forecast/models")
 def forecast_models(http: Request, dataset_id: str | None = None):
-    metadata = dataset_meta.get(dataset_id) if dataset_id else None
-    training = datasets.get(dataset_id) if metadata and access.allows(actor(http), metadata["workspace_id"]) else None
+    with store.transaction(write=False):
+        metadata = store.metadata(dataset_id) if dataset_id else None
+        training = store.dataset(dataset_id) if metadata and access.allows(actor(http), metadata["workspace_id"]) else None
     if dataset_id and training is None:
         raise HTTPException(404, "Unknown demand dataset.")
     return [candidate.describe(key, training) for key, candidate in MODELS.items()]
@@ -405,16 +486,16 @@ def inspect_config(payload: ConfigImport):
 
 
 @app.post("/api/raw-datasets")
-async def upload_raw(workspace_id: str, http: Request, file: UploadFile = File(...)):
+def upload_raw(workspace_id: str, http: Request, file: UploadFile = File(...), sheet: str | None = None):
     access.require(actor(http), workspace_id)
     replacement = replace_dataset(workspace_id)
     if Path(file.filename or "").suffix.lower() not in {".csv", ".xlsx"}:
         raise HTTPException(400, "Choose a CSV or XLSX file.")
-    content = await file.read(25 * 1024 * 1024 + 1)
+    content = file.file.read(25 * 1024 * 1024 + 1)
     if len(content) > 25 * 1024 * 1024:
         raise HTTPException(413, "File exceeds the 25 MB limit.")
     try:
-        raw = read_uploaded_table(file.filename, content, dtype=str)
+        raw, _, selected_sheet = read_upload(file.filename, content, dtype=str, sheet=sheet)
         if raw.empty:
             raise ValueError("The file contains no rows.")
     except BadZipFile as exc:
@@ -422,24 +503,24 @@ async def upload_raw(workspace_id: str, http: Request, file: UploadFile = File(.
     except (ValueError, KeyError) as exc:
         raise HTTPException(422, str(exc)) from exc
     identifier = uuid4().hex
-    with lock:
-        if workspaces[workspace_id]["source_generation"] != replacement["source_generation"]:
+    with store.transaction():
+        if workspace_state(workspace_id)["source_generation"] != replacement["source_generation"]:
             raise HTTPException(409, "A newer import superseded this file.")
-        raw_datasets[identifier] = raw
-        raw_owners[identifier] = workspace_id
-        raw_generations[identifier] = replacement["source_generation"]
+        store.save_upload(identifier, workspace_id, replacement["source_generation"], file.filename,
+                          selected_sheet, content, raw)
     return {"id": identifier, "columns": list(raw.columns), "rows": len(raw), "preview": records(raw.head(20)), "candidate_revision": replacement["candidate_revision"]}
 
 
 @app.post("/api/datasets/map")
 def map_dataset(request: MappingRequest, http: Request):
     access.require(actor(http), request.workspace_id)
-    with lock:
-        raw = raw_datasets.get(request.raw_id)
-        workspace = workspaces.get(request.workspace_id)
-        if workspace is None or request.candidate_revision != workspace["candidate_revision"] or raw_generations.get(request.raw_id) != workspace["source_generation"]:
+    with store.transaction(write=False):
+        info = owned_upload(request.raw_id, request.workspace_id)
+        raw = store.raw(request.raw_id)
+        workspace = workspace_state(request.workspace_id)
+        if request.candidate_revision != workspace["candidate_revision"] or info["generation"] != workspace["source_generation"]:
             raise HTTPException(409, "Candidate settings changed; validate the dataset again.")
-    if raw is None or raw_owners.get(request.raw_id) != request.workspace_id:
+    if raw is None:
         raise HTTPException(404, "Raw dataset not found; upload it again.")
     try:
         values = raw[request.timestamp_column] if not request.time_column else combine_date_and_time(raw[request.timestamp_column], raw[request.time_column])
@@ -454,10 +535,10 @@ def map_dataset(request: MappingRequest, http: Request):
         rejected = rejected_rows(raw, request)
         if len(rejected) != result["invalid_rows"]:
             raise RuntimeError("Import diagnostics do not match the engine's rejected row count.")
-        with lock:
-            if workspaces[request.workspace_id]["candidate_revision"] != request.candidate_revision:
+        with store.transaction():
+            if workspace_state(request.workspace_id)["candidate_revision"] != request.candidate_revision:
                 raise HTTPException(409, "Candidate settings changed during validation.")
-            rejection_reports[(request.raw_id, request.candidate_revision)] = rejected
+            store.put_item(request.workspace_id, "rejections", f"{request.raw_id}:{request.candidate_revision}", rejected)
         if not result["issues"].empty:
             return {"id": None, "issues": records(result["issues"].head(100)), "invalid_rows": result["invalid_rows"],
                     "total_rows": len(raw), "accepted_rows": len(raw) - len(rejected), "rejected_preview": rejected[:100]}
@@ -465,23 +546,25 @@ def map_dataset(request: MappingRequest, http: Request):
     except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(422, str(exc)) from exc
     identifier = uuid4().hex
-    with lock:
-        if workspaces[request.workspace_id]["candidate_revision"] != request.candidate_revision:
+    with store.transaction():
+        if workspace_state(request.workspace_id)["candidate_revision"] != request.candidate_revision:
             raise HTTPException(409, "Candidate settings changed during validation.")
-        datasets[identifier] = demand
-        dataset_meta[identifier] = {"source": "raw", "workspace_id": request.workspace_id, "candidate_revision": request.candidate_revision, "fingerprint": preparation_fingerprint(request.config, "raw"), "content_fingerprint": fingerprint(demand)}
+        description = dataset_description(demand, info["filename"], info["sheet"])
+        metadata = {"source": "raw", "workspace_id": request.workspace_id, "candidate_revision": request.candidate_revision,
+                    "fingerprint": preparation_fingerprint(request.config, "raw"), "content_fingerprint": fingerprint(demand),
+                    "mapping": request.model_dump(), "input_sha256": info["sha256"], "description": description}
+        store.save_dataset(identifier, request.raw_id, metadata, demand)
     return {"id": identifier, "rows": len(demand), "locations": sorted(demand.location_id.unique().tolist()),
             "preview": records(demand.head(20)), "issues": [], "invalid_rows": result["invalid_rows"],
             "total_rows": len(raw), "accepted_rows": len(raw) - len(rejected), "rejected_preview": rejected[:100]}
 
 
 def report_rows(raw_id: str, workspace_id: str, candidate_revision: int, reason: str, search: str) -> list[dict]:
-    with lock:
-        if raw_owners.get(raw_id) != workspace_id:
-            raise HTTPException(404, "Import report not found.")
-        if workspace_id not in workspaces or workspaces[workspace_id]["candidate_revision"] != candidate_revision:
+    with store.transaction(write=False):
+        owned_upload(raw_id, workspace_id)
+        if workspace_state(workspace_id)["candidate_revision"] != candidate_revision:
             raise HTTPException(409, "Import report is stale; validate again.")
-        report = rejection_reports.get((raw_id, candidate_revision))
+        report = store.item(workspace_id, "rejections", f"{raw_id}:{candidate_revision}")
         if report is None:
             raise HTTPException(404, "Import report not found.")
     query = search.casefold().strip()
@@ -521,10 +604,11 @@ def download_rejections(raw_id: str, workspace_id: str, candidate_revision: int,
 @app.post("/api/datasets/date-preview")
 def date_preview(request: MappingRequest, http: Request):
     access.require(actor(http), request.workspace_id)
-    with lock:
-        raw = raw_datasets.get(request.raw_id)
-        workspace = workspaces.get(request.workspace_id)
-    if raw is None or raw_owners.get(request.raw_id) != request.workspace_id or workspace is None or raw_generations.get(request.raw_id) != workspace["source_generation"]:
+    with store.transaction(write=False):
+        info = owned_upload(request.raw_id, request.workspace_id)
+        raw = store.raw(request.raw_id)
+        workspace = workspace_state(request.workspace_id)
+    if raw is None or info["generation"] != workspace["source_generation"]:
         raise HTTPException(404, "Raw dataset not found; upload it again.")
     try:
         values = raw[request.timestamp_column] if not request.time_column else combine_date_and_time(raw[request.timestamp_column], raw[request.time_column])
@@ -538,42 +622,53 @@ def date_preview(request: MappingRequest, http: Request):
         raise HTTPException(422, str(exc)) from exc
 
 
+def dataset_description(demand, filename, sheet):
+    return {"rows": len(demand), "locations": sorted(demand.location_id.unique().tolist()),
+            "preview": records(demand.head(20)), "filename": filename, "sheet": sheet}
+
+
 @app.post("/api/datasets")
-async def upload(workspace_id: str, http: Request, file: UploadFile = File(...), bucket_minutes: int = 30):
+def upload(workspace_id: str, http: Request, file: UploadFile = File(...), bucket_minutes: int = 30, sheet: str | None = None):
     access.require(actor(http), workspace_id)
     replacement = replace_dataset(workspace_id)
     if Path(file.filename or "").suffix.lower() not in {".csv", ".xlsx"}:
         raise HTTPException(400, "Choose a CSV or XLSX file.")
-    content = await file.read(25 * 1024 * 1024 + 1)
+    content = file.file.read(25 * 1024 * 1024 + 1)
     if len(content) > 25 * 1024 * 1024:
         raise HTTPException(413, "File exceeds the 25 MB limit.")
     try:
-        demand = validate_demand(read_uploaded_table(file.filename, content, dtype={"location_id": "string"}), bucket_minutes)
+        uploaded, _, selected_sheet = read_upload(file.filename, content, dtype={"location_id": "string"}, sheet=sheet)
+        demand = validate_demand(uploaded, bucket_minutes)
     except BadZipFile as exc:
         raise HTTPException(422, "Invalid Excel workbook. Open the file and export it again as XLSX or CSV.") from exc
     except (ValueError, KeyError) as exc:
         raise HTTPException(422, str(exc)) from exc
     identifier = uuid4().hex
-    with lock:
-        if workspaces[workspace_id]["candidate_revision"] != replacement["candidate_revision"]:
+    with store.transaction():
+        if workspace_state(workspace_id)["candidate_revision"] != replacement["candidate_revision"]:
             raise HTTPException(409, "A newer import or settings change superseded this candidate.")
-        datasets[identifier] = demand
-        dataset_meta[identifier] = {"source": "canonical", "workspace_id": workspace_id, "candidate_revision": replacement["candidate_revision"], "fingerprint": preparation_fingerprint({"bucket_minutes": bucket_minutes}, "canonical"), "content_fingerprint": fingerprint(demand)}
-    return {"id": identifier, "rows": len(demand), "locations": sorted(demand.location_id.unique().tolist()), "preview": records(demand.head(20))}
+        store.save_upload(identifier, workspace_id, replacement["source_generation"], file.filename, selected_sheet, content)
+        info = store.raw_info(identifier)
+        description = dataset_description(demand, info["filename"], selected_sheet)
+        metadata = {"source": "canonical", "workspace_id": workspace_id, "candidate_revision": replacement["candidate_revision"],
+                    "fingerprint": preparation_fingerprint({"bucket_minutes": bucket_minutes}, "canonical"),
+                    "content_fingerprint": fingerprint(demand), "input_sha256": info["sha256"], "description": description}
+        store.save_dataset(identifier, identifier, metadata, demand)
+    return {"id": identifier, **description}
 
 
 def active_input(dataset_id, workspace_id, revision, config, session_token):
-    access.require(session_token, workspace_id)
-    with lock:
-        metadata = dataset_meta.get(dataset_id)
+    with store.transaction(write=False):
+        access.require(session_token, workspace_id)
+        metadata = store.metadata(dataset_id)
         if metadata is None or metadata["workspace_id"] != workspace_id:
             raise HTTPException(404, "Dataset not found; upload it again.")
-        workspace = workspaces[workspace_id]
+        workspace = workspace_state(workspace_id)
         if workspace["active"] != dataset_id or workspace["revision"] != revision or workspace["replacement_pending"]:
             raise HTTPException(409, "Confirm the active dataset before planning.")
         if metadata["fingerprint"] != preparation_fingerprint(config, metadata["source"]):
             raise HTTPException(409, "Dataset preparation settings changed; rebuild or revalidate the dataset.")
-        return datasets[dataset_id], metadata["content_fingerprint"]
+        return store.dataset(dataset_id), metadata["content_fingerprint"]
 
 
 def validate_inputs(demand, config, settings):
@@ -596,10 +691,11 @@ def authorize_chat(workspace_id, dataset_id, revision, config, session_token):
 
 
 def read_run(identifier, token):
-    run = runs.get(identifier)
-    if run is None or (run.owner != token and not access.allows(token, run.owner)):
-        raise HTTPException(404, "Planning run not found.")
-    return run
+    with store.transaction(write=False):
+        row = store.one("SELECT workspace_id,session_id FROM planning_runs WHERE id=?", (identifier,))
+        if not row or (row["session_id"] != token and not access.allows(token, row["workspace_id"])):
+            raise HTTPException(404, "Planning run not found.")
+        return runs.get(identifier)
 
 
 def resolve_plan(dataset_id, workspace_id, revision, config, settings, start, days, location, role=None,
@@ -609,7 +705,9 @@ def resolve_plan(dataset_id, workspace_id, revision, config, settings, start, da
     data_hash = None
     owner = workspace_id or session_token
     if dataset_id is None:
-        if sample_demand is None or workspace_id is not None:
+        if workspace_id is not None:
+            access.require(session_token, workspace_id)
+        if sample_demand is None:
             raise HTTPException(422, "Choose an active dataset or the built-in synthetic sample.")
         demand = sample_demand
     else:
@@ -639,32 +737,30 @@ def resolve_plan(dataset_id, workspace_id, revision, config, settings, start, da
 
 def queued_job(workspace_id, **details):
     identifier = uuid4().hex
-    with lock:
-        jobs[identifier] = dict(id=identifier, workspace_id=workspace_id, status="queued", stage="Queued", error=None, **details)
+    with store.transaction():
+        workspace_state(workspace_id)
+        store.put_item(workspace_id, "job", identifier, dict(id=identifier, workspace_id=workspace_id, status="queued",
+                                                            stage="Queued", error=None, **details))
     return identifier
 
 
 def job_progress(identifier):
     def update(_percent, label):
-        with lock:
-            jobs[identifier].update(status="running", stage=label)
+        store.update_job(identifier, status="running", stage=label)
     return update
 
 
 def complete_job(identifier, compute):
     try:
         result = compute(job_progress(identifier))
-        with lock:
-            jobs[identifier].update(status="completed", stage="Complete", **result)
+        store.update_job(identifier, status="completed", stage="Complete", **result)
     except (ValueError, ImportError) as error:
         logger.info("Planning job validation failed: %s", error)
-        with lock:
-            jobs[identifier].update(status="failed", stage="Failed", error=str(error))
+        store.update_job(identifier, status="failed", stage="Failed", error=str(error))
     except Exception:
         logger.exception("Planning job failed")
-        with lock:
-            jobs[identifier].update(status="failed", stage="Failed",
-                                    error="Planning failed. Check the input and configuration; see server logs for details.")
+        store.update_job(identifier, status="failed", stage="Failed",
+                         error="Planning failed. Check the input and configuration; see server logs for details.")
 
 
 @app.post("/api/jobs", response_model=JobStatus, status_code=202)
@@ -688,8 +784,8 @@ def start_job(request: PlanRequest, http: Request):
 
 
 def read_job(identifier, token):
-    with lock:
-        job = jobs.get(identifier)
+    with store.transaction(write=False):
+        job = store.job(identifier)
         if job is None or not access.allows(token, job["workspace_id"]):
             raise HTTPException(404, "Job not found.")
         return dict(job)
@@ -746,12 +842,12 @@ def start_run_comparison(identifier: str, http: Request):
 
 def compare_run(original, token, job_id=None):
     manifest = original.manifest
-    if manifest["kind"] != "basic" or manifest["dataset_id"] not in datasets:
+    if manifest["kind"] != "basic" or not store.metadata(manifest["dataset_id"]):
         raise HTTPException(422, "Compare protection on a basic run created from an uploaded dataset.")
     scope = manifest["scope"]
     assumptions = manifest["assumptions"]
     result = original.result()
-    demand = datasets[manifest["dataset_id"]]
+    demand = store.dataset(manifest["dataset_id"])
     comparison_id = queued_job(original.owner, parent_job_id=job_id)
 
     def calculate(progress):
@@ -803,10 +899,12 @@ def scenario_workbook(identifier: str, label: str, http: Request):
 
 
 from backend.chat import build_router as build_chat_router  # noqa: E402
+from backend.business_intake import install_intake  # noqa: E402
 
-operational_chat = install_operating_periods(app, lock, workspaces, raw_datasets, raw_owners, raw_generations, runs, access)
-app.include_router(build_chat_router(dataset_lookup=datasets.get, resolve_plan=resolve_plan, authorize=authorize_chat,
-                                     operational=operational_chat))
+install_intake(app, access, store)
+operational_chat = install_operating_periods(app, store, runs, access)
+app.include_router(build_chat_router(dataset_lookup=store.dataset, resolve_plan=resolve_plan, authorize=authorize_chat,
+                                     operational=operational_chat, conversation_db=store, workspace_access=access))
 
 
 # Serve the built React app (frontend/dist) from this server, so one command runs everything:

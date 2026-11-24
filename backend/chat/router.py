@@ -13,7 +13,7 @@ import httpx
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.planning_runs import fingerprint
 from .answers import answer, day_label
@@ -22,6 +22,8 @@ import os
 from .agent import rules_reply, run_agent
 from .answers import Reply, money, number
 from .parser import Query, parse
+from .conversations import ConversationHistory
+from .workflows import combined_request, execute_workflow
 from .providers import Provider, provider_from_env
 from .planner import Planner
 
@@ -58,6 +60,13 @@ class ChatContext(BaseModel):
 class ChatRequest(ChatContext):
     message: str
     conversation_id: str | None = None
+    request_id: str | None = Field(default=None, min_length=1, max_length=100)
+
+
+class ConversationUpdate(BaseModel):
+    workspace_id: str | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=80)
+    archived: bool | None = None
 
 
 def ai_allowed(provider: Provider | None, own_data: bool) -> tuple[bool, str]:
@@ -71,10 +80,12 @@ def ai_allowed(provider: Provider | None, own_data: bool) -> tuple[bool, str]:
 
 
 def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callable[[], Provider | None] = provider_from_env,
-                 *, resolve_plan=None, authorize=None, operational=None) -> APIRouter:
+                 *, resolve_plan=None, authorize=None, operational=None, conversation_db=None, workspace_access=None) -> APIRouter:
     router = APIRouter(prefix="/api/chat", tags=["chat"])
     planners, conversations, local_books = {}, {}, {}
     lock = Lock()
+    turn_locks = [Lock() for _ in range(64)]
+    threads = ConversationHistory(conversation_db) if conversation_db else None
     provider = provider_factory()
     sample = pd.read_csv(SAMPLE, parse_dates=["bucket_start"])
 
@@ -84,6 +95,14 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
             token = uuid4().hex
             response.set_cookie("wpa_session", token, httponly=True, samesite="lax")
         return token
+
+    def verify_workspace(ctx, token):
+        wid = ctx.operational_workspace_id or ctx.workspace_id
+        if ctx.workspace_id and ctx.operational_workspace_id and ctx.workspace_id != ctx.operational_workspace_id:
+            raise HTTPException(404, "The operational run is unavailable in this workspace.")
+        if wid is not None and workspace_access is not None:
+            workspace_access.require(token, wid)
+        return wid
 
     def planner_for(ctx, token):
         if ctx.dataset_id:
@@ -97,8 +116,8 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 raise HTTPException(422, "Set up roles in Business configuration first.")
             config, label = ctx.config, f"your data ({ctx.dataset_name or 'imported dataset'})"
         else:
-            if ctx.run_id:
-                raise HTTPException(422, "Select the dataset for the requested run.")
+            if ctx.run_id and not (ctx.workspace_id and resolve_plan):
+                raise HTTPException(422, "Select the workspace or dataset for the requested run.")
             frame, config, label = sample, DEMO_CONFIG, "the built-in sample gym data (two sites, made-up numbers)"
         key = fingerprint([token, ctx.dataset_id, ctx.workspace_id, ctx.revision, config, ctx.settings, ctx.run_id, label])
         with lock:
@@ -148,6 +167,7 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 "locations": [scope["location"]] if scope.get("location") else [], "roles": []}
 
     def intro(ctx, token):
+        verify_workspace(ctx, token)
         if op_target(ctx):
             result = operational(ctx.operational_workspace_id, ctx.operational_run_id, token, "summary")
             return {"reply": "Ask about this operational plan.", "suggestions": [], "ai": None, "data": op_describe(result)}
@@ -173,24 +193,33 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
         if not message or len(message) > 1000:
             raise HTTPException(422, "Type a question of up to 1,000 characters.")
         token = owner(request, response)
+        workspace = verify_workspace(payload, token)
         op = op_target(payload)
         if op:
             key = fingerprint([token, payload.operational_workspace_id, payload.operational_run_id])
         else:
             planner, key = planner_for(payload, token)
-        with lock:
-            cid = payload.conversation_id or uuid4().hex
-            if payload.conversation_id:
+        cid = payload.conversation_id or uuid4().hex
+        request_key = fingerprint([key, message, payload.conversation_id])
+        guard = payload.conversation_id or (token, workspace, payload.request_id or cid)
+        with turn_locks[hash(guard) % len(turn_locks)]:
+            expected = None
+            if threads is not None:
+                cached = threads.replay(token, workspace, payload.request_id, request_key)
+                if cached is not None:
+                    return cached
+            if payload.conversation_id and threads is not None:
+                conv, saved_key, expected = threads.state(token, workspace, cid)
+            elif payload.conversation_id:
                 conv = conversations.get(cid)
                 if conv is None or conv["owner"] != token:
                     raise HTTPException(404, "Conversation unavailable.")
-                if conv["source"] != key:
-                    raise HTTPException(409, "The selected source has changed. Start a new conversation.")
+                saved_key = conv["source"]
             else:
-                conv = {"owner": token, "source": key, "lock": Lock(), "previous": None, "history": []}
-                conversations[cid] = conv
-
-        with conv["lock"]:
+                conv, saved_key = {"previous": None, "history": []}, key
+            if saved_key != key:
+                raise HTTPException(409, "The selected source has changed. Start a new conversation.")
+            workflow = []
             engine = "rules"
             if op:
                 selected = conv.get("op_run", payload.operational_run_id)
@@ -204,7 +233,9 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 q = parse(message, planner.locations, planner.roles, previous)
                 use_ai, note = ai_allowed(provider, bool(payload.dataset_id))
                 try:
-                    if use_ai:
+                    if combined_request(message):
+                        reply, workflow = execute_workflow(planner, q, bool(payload.dataset_id))
+                    elif use_ai:
                         try:
                             reply = run_agent(provider, planner, conv["history"], message, q)
                             engine = "ai" if reply.model_routed else "rules"
@@ -239,10 +270,53 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                     reply.download_url = f"/api/chat/workbooks/{run.id}"
                 data = describe(planner)
             conv["history"] = (conv["history"] + [{"role": "user", "text": message}, {"role": "assistant", "text": reply.text}])[-12:]
-        return {"conversation_id": cid, "reply": reply.text, "blocks": reply.blocks, "suggestions": reply.suggestions,
-                "download_url": reply.download_url if reply.downloadable else None, "data": data,
-                "understood": reply.tools_used, "engine": engine, "run_id": reply.run_id, "facts": reply.facts,
-                "scope": reply.scope, "assumptions": reply.assumptions, "source_evidence": reply.source_evidence, "ai": provider.describe() if engine == "ai" else None}
+            result = {"conversation_id": cid, "reply": reply.text, "blocks": reply.blocks,
+                      "suggestions": reply.suggestions, "download_url": reply.download,
+                      "data": data, "understood": reply.tools_used, "engine": engine,
+                      "run_id": reply.run_id, "facts": reply.facts, "scope": reply.scope,
+                      "assumptions": reply.assumptions, "source_evidence": reply.source_evidence,
+                      "ai": provider.describe() if engine == "ai" else None, "workflow": workflow}
+            if threads is not None:
+                context_keys = ChatContext.model_fields.keys()
+                context = payload.model_dump(include=set(context_keys), exclude_none=True)
+                return threads.append(token, workspace, cid, key, context, expected, conv, message, result,
+                                      payload.request_id, request_key)
+            conversations[cid] = {**conv, "source": key, "owner": token}
+            return result
+
+    def history_owner(request, response, workspace_id):
+        if threads is None:
+            raise HTTPException(404, "Conversation history is unavailable.")
+        token = owner(request, response)
+        if workspace_access is not None and workspace_id is not None:
+            workspace_access.require(token, workspace_id)
+        return token
+
+    @router.get("/conversations")
+    def list_conversations(request: Request, response: Response, workspace_id: str | None = None,
+                           q: str = "", archived: bool = False):
+        token = history_owner(request, response, workspace_id)
+        if len(q) > 100:
+            raise HTTPException(422, "Search terms may contain up to 100 characters.")
+        return {"conversations": threads.list(token, workspace_id, archived, q.strip())}
+
+    @router.get("/conversations/{identifier}")
+    def read_conversation(identifier: str, request: Request, response: Response, workspace_id: str | None = None):
+        token = history_owner(request, response, workspace_id)
+        return threads.detail(token, workspace_id, identifier)
+
+    @router.patch("/conversations/{identifier}")
+    def update_conversation(identifier: str, patch: ConversationUpdate, request: Request, response: Response):
+        token = history_owner(request, response, patch.workspace_id)
+        title = " ".join(patch.title.split()) if patch.title is not None else None
+        if title == "" or (title is None and patch.archived is None):
+            raise HTTPException(422, "Provide a title or archive setting.")
+        return threads.update(token, patch.workspace_id, identifier, title, patch.archived)
+
+    @router.delete("/conversations/{identifier}", status_code=204)
+    def delete_conversation(identifier: str, request: Request, response: Response, workspace_id: str | None = None):
+        token = history_owner(request, response, workspace_id)
+        threads.delete(token, workspace_id, identifier)
 
     @router.get("/workbooks/{run_id}")
     def workbook(run_id: str, request: Request, response: Response):

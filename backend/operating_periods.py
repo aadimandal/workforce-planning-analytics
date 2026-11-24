@@ -20,6 +20,7 @@ from planning_engine.inference_contract import Method
 from planning_engine.operational_inference import allocated_forecast, protected_workloads, queue_requirements, check_schedule
 from planning_engine.product_mix import ESTIMATORS
 from planning_engine.transaction_timing import timing_evidence
+from backend.persistence import frame_payload, restore_frame
 from backend.planning_runs import METRIC_UNITS, PlanningRun, dumps, fingerprint, run_manifest
 from planning_engine.run_export import with_run_metadata
 from backend.inference_api import TimingRequest, TimingResult, MixReport, QueueMetrics, QueueRecommendation, calibrate_timing
@@ -263,16 +264,36 @@ def operational_run(owner, result, config, source_hash, scope, forecasting, assu
     return PlanningRun(run_id, owner, dumps(manifest), dumps(payload), content)
 
 
-def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations, run_store, access):
+def install(app, store, run_store, access):
     router = APIRouter(prefix="/api/operations/v1")
-    proposals, candidates, results = {}, {}, {}
+
+    def configuration(wid):
+        _, policy = store.config(wid, "operational")
+        return Configuration.model_validate(policy) if policy is not None else None
+
+    def proposal(wid, identifier):
+        item = store.item(wid, "proposal", identifier)
+        return Proposal.model_validate(item) if item is not None else None
+
+    def source_info(wid, raw_id):
+        info = store.raw_info(raw_id)
+        if not info or info["workspace_id"] != wid:
+            raise HTTPException(404, "Unknown raw dataset.")
+        return info
+
+    def candidate_for(wid, identifier):
+        item = store.item(wid, "candidate", identifier)
+        if item is None:
+            return None
+        return restore_frame(item["frame"]), Preparation.model_validate(item["preparation"]), item["signature"]
+
 
     @app.exception_handler(Problem)
     async def operation_problem(request, exc):
         return JSONResponse(status_code=422, content={"detail": exc.detail})
 
     def state(wid, revision=None):
-        w = workspaces.get(wid)
+        w = store.workspace(wid)
         if w is None:
             raise HTTPException(404, dict(code="unknown_workspace", message="Unknown workspace."))
         if revision is not None and revision != w.get("policy_revision", 0):
@@ -280,13 +301,13 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations, ru
         return w
 
     def cfg_for(wid, revision, proposal_id=None):
-        w = state(wid, revision)
-        cfg = w.get("operational_config")
+        state(wid, revision)
+        cfg = configuration(wid)
         if proposal_id:
-            proposal = proposals.get((wid, proposal_id))
-            if not proposal or proposal.revision != revision:
+            selected = proposal(wid, proposal_id)
+            if not selected or selected.revision != revision:
                 raise HTTPException(409, dict(code="stale_proposal", message="Create a proposal against the current revision."))
-            cfg = proposal.configuration
+            cfg = selected.configuration
         require(cfg is not None, "missing_configuration", "Approve a configuration or select a current proposal.")
         return cfg
 
@@ -315,24 +336,23 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations, ru
         def source():
             cfg=cfg_for(wid,payload.revision,payload.proposal_id)
             w=state(wid)
-            if raw_owners.get(payload.raw_id)!=wid:
-                raise HTTPException(404,"Unknown raw dataset.")
-            if payload.candidate_revision!=w["candidate_revision"] or raw_generations[payload.raw_id]!=w["source_generation"]:
+            info = source_info(wid, payload.raw_id)
+            if payload.candidate_revision!=w["candidate_revision"] or info["generation"]!=w["source_generation"]:
                 raise HTTPException(409,"Timing source or mapping changed.")
-            return cfg,raw_datasets[payload.raw_id]
-        with lock:
+            return cfg,store.raw(payload.raw_id)
+        with store.transaction(write=False):
             cfg,raw=source()
         evidence=timing_evidence(cfg,raw,payload.columns,payload.station_id,payload.start,payload.end)
         evidence["conditional_comparison"]=calibrate_timing(cfg,payload,evidence) if payload.compare_simulation else []
-        with lock:
+        with store.transaction(write=False):
             source()
         return evidence
 
     @router.get(base + "/configuration")
     def current(wid: str):
-        with lock:
+        with store.transaction(write=False):
             w = state(wid)
-            cfg = w.get("operational_config")
+            cfg = configuration(wid)
             return dict(revision=w.get("policy_revision", 0), configuration=cfg.model_dump(mode="json", exclude_unset=True) if cfg else None)
 
     def check_proposal_source(wid, payload):
@@ -340,20 +360,20 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations, ru
                 "Include both the raw file and its candidate revision to validate source columns.")
         if payload.raw_id is not None:
             w = state(wid)
-            if raw_owners.get(payload.raw_id) != wid:
-                raise HTTPException(404, "Unknown raw dataset.")
-            if w["candidate_revision"] != payload.candidate_revision or raw_generations[payload.raw_id] != w["source_generation"]:
+            info = source_info(wid, payload.raw_id)
+            if w["candidate_revision"] != payload.candidate_revision or info["generation"] != w["source_generation"]:
                 raise HTTPException(409, "The source used for this proposal has changed.")
-            validate_columns(raw_datasets[payload.raw_id], payload.configuration)
+            validate_columns(store.raw(payload.raw_id), payload.configuration)
 
     def assess(wid, payload):
-        with lock:
-            before = state(wid, payload.revision).get("operational_config")
+        with store.transaction(write=False):
+            state(wid, payload.revision)
+            before = configuration(wid)
             check_proposal_source(wid, payload)
         cfg = validate_config(payload.configuration)
         new = resolve(cfg, payload.start, payload.end) if calendar(cfg, payload.start, payload.end) else ([], [], {})
         if payload.raw_id is not None:
-            columns=set(raw_datasets[payload.raw_id].columns)
+            columns=set(store.raw(payload.raw_id).columns)
             for p in new[1]:
                 fields={v for m in p.policy.mixes.values() for v in (m.sku_column,m.quantity_column)}
                 fields.update(v for s in p.policy.stations.values() for v in (s.transaction_id,s.transaction_type_column) if v)
@@ -402,63 +422,65 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations, ru
     def propose(wid: str, payload: Proposal):
         impact = assess(wid, payload)
         identifier = uuid4().hex
-        with lock:
+        with store.transaction():
             state(wid, payload.revision)
             check_proposal_source(wid, payload)
-            proposals[wid, identifier] = payload
+            store.put_item(wid, "proposal", identifier, payload.model_dump(mode="json", exclude_unset=True))
         return {**impact, "id": identifier}
 
     @router.post(base + "/proposals/{identifier}/apply")
     def apply(wid: str, identifier: str, payload: Approval):
-        with lock:
+        with store.transaction() as db:
             cfg = cfg_for(wid, payload.revision, identifier)
-            check_proposal_source(wid, proposals[wid, identifier])
+            check_proposal_source(wid, proposal(wid, identifier))
             w = state(wid)
-            w.update(operational_config=cfg, policy_revision=payload.revision+1)
-            proposals.pop((wid, identifier))
+            w["policy_revision"] = store.save_config(wid, "operational", cfg.model_dump(mode="json", exclude_unset=True))
+            store.save_workspace(wid, w)
+            db.execute("DELETE FROM workspace_items WHERE workspace_id=? AND kind='proposal' AND id=?", (wid, identifier))
         return dict(revision=payload.revision+1)
 
     @router.get(base + "/periods", response_model=Resolution)
     def periods(wid: str, revision: int, start: date, end: date, proposal_id: str | None = None):
-        with lock:
+        with store.transaction(write=False):
             cfg = cfg_for(wid, revision, proposal_id)
         return describe(resolve(cfg, start, end)) if calendar(cfg, start, end) else describe(([], [], {}))
 
     @router.post(base + "/prepare")
     def prepare_candidate(wid: str, payload: Preparation):
-        with lock:
+        with store.transaction(write=False):
             cfg = cfg_for(wid, payload.revision)
             w = state(wid)
-            if raw_owners.get(payload.raw_id) != wid:
-                raise HTTPException(404, "Unknown raw dataset.")
-            if raw_generations[payload.raw_id] != w["source_generation"] or payload.candidate_revision != w["candidate_revision"]:
+            info = source_info(wid, payload.raw_id)
+            if info["generation"] != w["source_generation"] or payload.candidate_revision != w["candidate_revision"]:
                 raise HTTPException(409, "Source or mapping has changed.")
-            raw = raw_datasets[payload.raw_id]
+            raw = store.raw(payload.raw_id)
         data = prepare(raw, cfg, payload.columns, payload.complete_observations)
         signature = history_signature(cfg, payload.complete_observations)
         identifier = uuid4().hex
-        with lock:
+        with store.transaction():
             w = state(wid, payload.revision)
             if payload.candidate_revision != w["candidate_revision"]:
                 raise HTTPException(409, "Source or mapping changed during preparation.")
-            candidates[wid, identifier] = (data, payload, signature)
+            store.put_item(wid, "candidate", identifier,
+                           {"frame": frame_payload(data), "preparation": payload.model_dump(mode="json"), "signature": signature})
         return dict(id=identifier, rows=len(data), preview=records(data.head(100)))
 
     @router.post(base + "/activate")
     def activate(wid: str, payload: Activation):
-        with lock:
+        with store.transaction(write=False):
             cfg = cfg_for(wid, payload.revision)
-            candidate = candidates.get((wid, payload.candidate_id))
+            candidate = candidate_for(wid, payload.candidate_id)
             if not candidate:
                 raise HTTPException(404, "Unknown candidate.")
         _, prepared, signature = candidate
         current_signature = history_signature(cfg, prepared.complete_observations)
-        with lock:
+        with store.transaction():
             w = state(wid, payload.revision)
             if (prepared.candidate_revision != payload.candidate_revision or w["candidate_revision"] != payload.candidate_revision
                     or signature != current_signature):
                 raise HTTPException(409, "Candidate is stale. Prepare again.")
             w.update(active=payload.candidate_id, replacement_pending=False, revision=w["revision"]+1)
+            store.save_workspace(wid, w)
             return dict(dataset_id=w["active"], dataset_revision=w["revision"])
 
     def snapshot(wid, payload):
@@ -468,7 +490,7 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations, ru
             require(payload.values is not None and payload.dataset_id is None, "value_source", "Hypothetical previews require explicit values.")
             return cfg, None
         require(payload.values is None and payload.dataset_id is not None, "value_source", "Use an activated dataset for historical or forecast demand.")
-        candidate = candidates.get((wid, payload.dataset_id))
+        candidate = candidate_for(wid, payload.dataset_id)
         if not candidate or w["active"] != payload.dataset_id or w["replacement_pending"] or w["revision"] != payload.dataset_revision:
             raise HTTPException(409, "Confirm the current operational dataset.")
         return cfg, candidate
@@ -478,7 +500,7 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations, ru
         return calculate_preview(wid, payload)
 
     def calculate_preview(wid, payload, *, role_override=None, parent=None):
-        with lock:
+        with store.transaction(write=False):
             cfg, candidate = snapshot(wid, payload)
         if role_override:
             role, cap = role_override
@@ -506,7 +528,7 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations, ru
                 mid = by_id[destination].policy.rules[rid].inputs[index].measure
                 requested.update((p.id, mid) for p in matches)
             if any(p.policy.mixes for p in periods):
-                forecast,scores,warnings,reports,paths=allocated_forecast(cfg,data,raw_datasets[prepared.raw_id],
+                forecast,scores,warnings,reports,paths=allocated_forecast(cfg,data,store.raw(prepared.raw_id),
                     prepared,periods,requested,payload.compare_share_methods)
             else:
                 forecast, scores, warnings = forecast_measures(cfg, data, periods, requested)
@@ -551,7 +573,7 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations, ru
             source = dict(raw_id=prepared.raw_id, candidate_revision=prepared.candidate_revision,
                           columns=prepared.columns.model_dump(mode="json"),
                           observations=[s.model_dump(mode="json") for s in prepared.complete_observations])
-        source_hash = fingerprint({"source": source, "records": records(raw_datasets[prepared.raw_id])}
+        source_hash = fingerprint({"source": source, "records": records(store.raw(prepared.raw_id))}
                                   if source else inputs.get("values", []))
         scope = {"start": str(payload.start), "end": str(payload.end), "days": (payload.end - payload.start).days + 1,
                  "locations": sorted({p.location for p in resolved[0]}), "period_ids": list(serialized["resolved"]["destinations"]),
@@ -571,27 +593,29 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations, ru
                        "comparisons": {}}
             canonical.append(operational_run(wid, revised, configured, source_hash, scope, algorithms,
                                              {**assumptions, "continuity_scenario": mode}, payload.dataset_id, identifier))
-        with lock:
+        with store.transaction():
             snapshot(wid, payload)
             for item in canonical:
                 run_store.publish(item)
-            results[wid, identifier] = dict(result=serialized, request=inputs, configuration=configured, source=source,
-                created_at=canonical[0].manifest["created_at"])
+            store.put_item(wid, "preview", identifier, dict(result=serialized, request=inputs, configuration=configured,
+                           source=source, created_at=canonical[0].manifest["created_at"]))
         return response
 
     @router.get(base + "/previews", response_model=list[PreviewSummary])
     def completed(wid: str):
-        with lock:
+        with store.transaction(write=False) as db:
             state(wid)
-            return [dict(id=identifier, created_at=item["created_at"], start=item["request"]["start"],
-                         end=item["request"]["end"], revision=item["request"]["revision"], origin=item["request"]["origin"])
-                    for (owner, identifier), item in reversed(results.items())
-                    if owner == wid and "proposal_id" not in item["request"]]
+            rows = db.execute("SELECT id, json_extract(content,'$.created_at') created_at, "
+                              "json_extract(content,'$.request') request FROM workspace_items "
+                              "WHERE workspace_id=? AND kind='preview' ORDER BY rowid DESC", (wid,))
+            return [dict(id=row["id"], created_at=row["created_at"], start=request["start"], end=request["end"],
+                         revision=request["revision"], origin=request["origin"])
+                    for row in rows for request in (json.loads(row["request"]),) if "proposal_id" not in request]
 
     @router.get(base + "/previews/{identifier}", response_model=SavedPreview)
     def reopen(wid: str, identifier: str):
-        with lock:
-            item = results.get((wid, identifier))
+        with store.transaction(write=False):
+            item = store.item(wid, "preview", identifier)
             if item is None:
                 raise HTTPException(404, "Unknown preview.")
             return item
@@ -601,7 +625,7 @@ def install(app, lock, workspaces, raw_datasets, raw_owners, raw_generations, ru
         item = reopen(wid, identifier)
         source = item["source"]
         require(source is not None, "missing_source", "This run has no prepared transaction source.")
-        raw = raw_datasets[source["raw_id"]]
+        raw = store.raw(source["raw_id"])
         evidence = timing_evidence(Configuration.model_validate(item["configuration"]), raw,
                                    Columns.model_validate(source["columns"]), station_id, start, end)
         return {**evidence, "conditional_comparison": []}
