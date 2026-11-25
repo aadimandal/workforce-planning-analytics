@@ -1,0 +1,32 @@
+Changes from published 3ce5d4a7fa86cbe89f054a5f3ce6571fda0ebab0
+A = added, M = modified
+
+M	README.md
+A	backend/canonical_inputs.py
+M	backend/chat/agent.py
+M	backend/chat/providers.py
+M	backend/chat/router.py
+M	backend/chat/workflows.py
+M	backend/main.py
+M	backend/planning_runs.py
+A	examples/benchmark_forecast_calibration.py
+A	examples/benchmark_intent_routing.py
+A	frontend/e2e/planning-input.spec.ts
+M	frontend/e2e/studio.spec.ts
+M	frontend/src/chat-panel.tsx
+M	frontend/src/main.tsx
+A	frontend/src/planning-input-review.tsx
+M	frontend/src/studio.css
+A	reports/intelligent-planning-engine/README.md
+A	reports/intelligent-planning-engine/ai-evaluation.md
+A	reports/intelligent-planning-engine/changed-files.txt
+A	reports/intelligent-planning-engine/forecasting.md
+A	reports/intelligent-planning-engine/operations-research.md
+A	reports/intelligent-planning-engine/screenshots/planning-readiness-desktop.png
+A	reports/intelligent-planning-engine/screenshots/planning-readiness-mobile.png
+A	reports/intelligent-planning-engine/team-collaboration.md
+A	reports/intelligent-planning-engine/validation.md
+A	tests/test_approved_planning_execution.py
+A	tests/test_canonical_inputs.py
+A	tests/test_forecast_calibration_benchmark.py
+A	tests/test_intelligent_routing.py
