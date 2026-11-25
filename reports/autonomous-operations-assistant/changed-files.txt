@@ -1,0 +1,43 @@
+Change inventory relative to 6bc6da3adc3548140037d17979e5b464805a3fb7
+A = added, M = modified
+
+M	README.md
+A	backend/chat/availability.py
+M	backend/chat/history_window.py
+M	backend/chat/intent_validation.py
+M	backend/chat/parser.py
+M	backend/chat/router.py
+M	backend/chat/workforce.py
+M	backend/main.py
+A	backend/workforce_changes.py
+M	backend/workforce_export.py
+M	backend/workforce_management.py
+A	examples/autonomous_evaluation_cases.py
+A	examples/benchmark_autonomous_dialogue.py
+A	examples/benchmark_named_repair.py
+A	examples/benchmark_queue_service.py
+A	examples/benchmark_reservation_remainder.py
+A	examples/verify_local_acceptance.py
+A	frontend/e2e/autonomous.spec.ts
+A	frontend/src/availability-review.tsx
+M	frontend/src/chat-model.ts
+M	frontend/src/chat-panel.tsx
+M	frontend/src/studio.css
+M	frontend/src/workforce-panel.tsx
+A	reports/autonomous-operations-assistant/README.md
+A	reports/autonomous-operations-assistant/assistant-evaluation.md
+A	reports/autonomous-operations-assistant/changed-files.txt
+A	reports/autonomous-operations-assistant/competition.md
+A	reports/autonomous-operations-assistant/publication.md
+A	reports/autonomous-operations-assistant/queue-service.md
+A	reports/autonomous-operations-assistant/repair-mathematics.md
+A	reports/autonomous-operations-assistant/reservation-forecasting.md
+A	reports/autonomous-operations-assistant/screenshots/availability-desktop.png
+A	reports/autonomous-operations-assistant/screenshots/repair-mobile.png
+A	reports/autonomous-operations-assistant/validation.md
+A	reports/autonomous-operations-assistant/workforce-change-lifecycle.md
+M	src/planning_engine/named.py
+A	tests/test_autonomous_chat.py
+A	tests/test_named_schedule_repair.py
+A	tests/test_reservation_remainder_benchmark.py
+A	tests/test_workforce_changes.py
