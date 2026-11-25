@@ -23,7 +23,7 @@ from .agent import rules_reply, run_agent
 from .answers import Reply, money, number
 from .parser import Query, parse
 from .conversations import ConversationHistory
-from .workflows import combined_request, execute_workflow
+from .workflows import ATTACHMENT, combined_request, execute_workflow, unsupported_constraint
 from .providers import Provider, provider_from_env
 from .planner import Planner
 
@@ -53,6 +53,7 @@ class ChatContext(BaseModel):
     config: dict | None = None
     settings: dict | None = None
     run_id: str | None = None
+    planning_input_id: str | None = None
     operational_workspace_id: str | None = None
     operational_run_id: str | None = None
 
@@ -80,7 +81,8 @@ def ai_allowed(provider: Provider | None, own_data: bool) -> tuple[bool, str]:
 
 
 def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callable[[], Provider | None] = provider_from_env,
-                 *, resolve_plan=None, authorize=None, operational=None, conversation_db=None, workspace_access=None) -> APIRouter:
+                 *, resolve_plan=None, authorize=None, operational=None, conversation_db=None, workspace_access=None,
+                 canonical_source=None) -> APIRouter:
     router = APIRouter(prefix="/api/chat", tags=["chat"])
     planners, conversations, local_books = {}, {}, {}
     lock = Lock()
@@ -105,7 +107,17 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
         return wid
 
     def planner_for(ctx, token):
-        if ctx.dataset_id:
+        if ctx.planning_input_id and any(value is not None for value in (ctx.dataset_id, ctx.revision, ctx.config, ctx.settings)):
+            raise HTTPException(422, "An approved planning input already defines the data and forecast settings.")
+        if ctx.planning_input_id and canonical_source is None:
+            raise HTTPException(422, "Approved planning input is unavailable.")
+        approved = canonical_source(ctx.workspace_id, ctx.planning_input_id, token) if canonical_source else None
+        if approved:
+            record, frame = approved
+            dataset_id, revision = record["dataset_id"], record["dataset_revision"]
+            config, settings = record["config"], record["settings"]
+            label = "your approved planning input, version " + str(record["version"])
+        elif ctx.dataset_id:
             if ctx.config is not None and not ctx.config.get("roles"):
                 raise HTTPException(422, "Set up roles in Business configuration first.")
             frame = (authorize(ctx.workspace_id, ctx.dataset_id, ctx.revision, ctx.config, token)
@@ -115,21 +127,27 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
             if not ctx.config or not ctx.config.get("roles"):
                 raise HTTPException(422, "Set up roles in Business configuration first.")
             config, label = ctx.config, f"your data ({ctx.dataset_name or 'imported dataset'})"
+            dataset_id, revision, settings = ctx.dataset_id, ctx.revision, ctx.settings
         else:
             if ctx.run_id and not (ctx.workspace_id and resolve_plan):
                 raise HTTPException(422, "Select the workspace or dataset for the requested run.")
             frame, config, label = sample, DEMO_CONFIG, "the built-in sample gym data (two sites, made-up numbers)"
-        key = fingerprint([token, ctx.dataset_id, ctx.workspace_id, ctx.revision, config, ctx.settings, ctx.run_id, label])
+            dataset_id, revision, settings = None, ctx.revision, None
+        identity = [token, dataset_id, ctx.workspace_id, revision, config, settings, ctx.run_id, label]
+        if approved:
+            identity.append(ctx.planning_input_id)
+        key = fingerprint(identity)
         with lock:
             if key in planners:
                 return planners[key], key
         resolver = None
         if resolve_plan:
-            resolver = partial(resolve_plan, dataset_id=ctx.dataset_id, workspace_id=ctx.workspace_id,
-                               revision=ctx.revision, config=config, settings=ctx.settings if ctx.dataset_id else config["backtest_settings"],
-                               session_token=token, run_id=ctx.run_id, sample_demand=None if ctx.dataset_id else frame)
+            source = {"planning_input_id": ctx.planning_input_id} if approved else {}
+            resolver = partial(resolve_plan, dataset_id=dataset_id, workspace_id=ctx.workspace_id, revision=revision,
+                               config=config, settings=settings if dataset_id else config["backtest_settings"],
+                               session_token=token, run_id=ctx.run_id, sample_demand=None if dataset_id else frame, **source)
         try:
-            planner = Planner(frame, config, label, resolve=resolver, settings=ctx.settings if ctx.dataset_id else None)
+            planner = Planner(frame, config, label, resolve=resolver, settings=settings)
             if ctx.run_id and resolver:
                 source = resolver(start=None, days=None, location=None)
                 scope, assumptions = source["scope"], source["run"]["assumptions"]
@@ -154,7 +172,7 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
     def op_target(ctx):
         if bool(ctx.operational_workspace_id) != bool(ctx.operational_run_id):
             raise HTTPException(422, "Select an operational workspace and a completed run together.")
-        if ctx.operational_run_id and (ctx.dataset_id or ctx.run_id):
+        if ctx.operational_run_id and (ctx.dataset_id or ctx.run_id or ctx.planning_input_id):
             raise HTTPException(422, "Select one planning source for this question.")
         if ctx.operational_run_id and operational is None:
             raise HTTPException(422, "Operational planning queries are unavailable on this server.")
@@ -173,7 +191,7 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
             return {"reply": "Ask about this operational plan.", "suggestions": [], "ai": None, "data": op_describe(result)}
         planner, _ = planner_for(ctx, token)
         reply = answer(planner, parse("help", planner.locations, planner.roles))
-        use_ai, _ = ai_allowed(provider, bool(ctx.dataset_id))
+        use_ai, _ = ai_allowed(provider, bool(ctx.dataset_id or ctx.planning_input_id))
         return {"reply": reply.text, "suggestions": reply.suggestions, "data": describe(planner),
                 "ai": provider.describe() if use_ai else None}
 
@@ -231,13 +249,18 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 planner = planner.with_parent(conv.get("last_run_id"))
                 previous = conv["previous"] or planner.initial_query
                 q = parse(message, planner.locations, planner.roles, previous)
-                use_ai, note = ai_allowed(provider, bool(payload.dataset_id))
+                own_data = bool(payload.dataset_id or payload.planning_input_id)
+                use_ai, note = ai_allowed(provider, own_data)
                 try:
                     if combined_request(message):
-                        reply, workflow = execute_workflow(planner, q, bool(payload.dataset_id))
+                        reply, workflow = execute_workflow(planner, q, own_data)
+                    elif not own_data and ATTACHMENT.search(message.casefold()):
+                        reply = Reply("Upload and activate the spreadsheet as planning demand before I calculate from it.")
+                    elif reason := unsupported_constraint(message):
+                        reply = Reply(reason)
                     elif use_ai:
                         try:
-                            reply = run_agent(provider, planner, conv["history"], message, q)
+                            reply = run_agent(provider, planner, conv["history"], message, q, previous_query=conv["previous"])
                             engine = "ai" if reply.model_routed else "rules"
                             if reply.rejected_proposal and q.recognized and not q.problem:
                                 # Discard the invalid proposal. Only the separate,
@@ -276,6 +299,8 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                       "run_id": reply.run_id, "facts": reply.facts, "scope": reply.scope,
                       "assumptions": reply.assumptions, "source_evidence": reply.source_evidence,
                       "ai": provider.describe() if engine == "ai" else None, "workflow": workflow}
+            if reply.run_id and payload.planning_input_id:
+                result["planning_input_id"] = payload.planning_input_id
             if threads is not None:
                 context_keys = ChatContext.model_fields.keys()
                 context = payload.model_dump(include=set(context_keys), exclude_none=True)

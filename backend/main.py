@@ -19,7 +19,7 @@ import pandas as pd
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -32,6 +32,7 @@ from planning_calendar import outside_operating_hours
 from coverage_rules import load_role_config, compile_requirements, compile_fixed_coverage
 from staffing_optimizer import ShiftConstraints
 from tabular_input import read_upload
+from backend.canonical_inputs import PlanningInputs, PlanningInputRequest
 from backend.operating_periods import install as install_operating_periods
 from backend.planning_runs import BasicPlanning, DurableRunStore, effective_settings, fingerprint
 from backend.session_access import SessionAccess, actor
@@ -43,17 +44,23 @@ access = SessionAccess(store)
 app.middleware("http")(access.middleware)
 runs = DurableRunStore(store)
 planner = BasicPlanning(runs)
+planning_inputs = PlanningInputs(store, lambda config, source: preparation_fingerprint(config, source))
 executor = ThreadPoolExecutor(max_workers=1)
 store.interrupt_jobs()
 logger = logging.getLogger(__name__)
 
 
 class PlanRequest(BaseModel):
-    dataset_id: str
     workspace_id: str
-    revision: int
-    config: dict
-    settings: dict
+    dataset_id: str | None = None
+    revision: int | None = None
+    config: dict | None = None
+    settings: dict | None = None
+    planning_input_id: str | None = None
+
+
+class PlanningInputApproval(PlanningInputRequest):
+    reviewed_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
 class JobStatus(BaseModel):
@@ -232,8 +239,34 @@ def workspace_detail(identifier: str, http: Request):
         metadata = store.metadata(state["active"])
         dataset = None
         if metadata:
-            dataset = {"id": state["active"], **metadata["description"]}
-        return {"id": identifier, "name": row["name"], **state, "config_version": version, "config": config, "dataset": dataset}
+            dataset = {"id": state["active"], "source_kind": metadata["source"],
+                       "source_fingerprint": metadata["input_sha256"], **metadata["description"]}
+        approved = planning_inputs.latest(identifier)
+        return {"id": identifier, "name": row["name"], **state, "config_version": version, "config": config, "dataset": dataset,
+                "planning_input": input_reference(approved) if approved else None}
+
+
+@app.post("/api/workspaces/{identifier}/planning-inputs/assess")
+def assess_planning_input(identifier: str, payload: PlanningInputRequest, http: Request):
+    with store.transaction(write=False):
+        access.require(actor(http), identifier)
+        return planning_inputs.assess(identifier, payload)
+
+
+@app.post("/api/workspaces/{identifier}/planning-inputs", status_code=201)
+def approve_planning_input(identifier: str, payload: PlanningInputApproval, http: Request):
+    token = actor(http)
+    access.require(token, identifier)
+    request = PlanningInputRequest.model_validate(payload.model_dump(exclude={"reviewed_fingerprint"}))
+    return planning_inputs.approve(identifier, request, payload.reviewed_fingerprint,
+                                   authorize=lambda: access.require(token, identifier))
+
+
+@app.get("/api/workspaces/{identifier}/planning-inputs/{input_id}")
+def get_planning_input(identifier: str, input_id: str, http: Request):
+    with store.transaction(write=False):
+        access.require(actor(http), identifier)
+        return planning_inputs.get(identifier, input_id)
 
 
 @app.patch("/api/workspaces/{identifier}")
@@ -556,7 +589,8 @@ def map_dataset(request: MappingRequest, http: Request):
         store.save_dataset(identifier, request.raw_id, metadata, demand)
     return {"id": identifier, "rows": len(demand), "locations": sorted(demand.location_id.unique().tolist()),
             "preview": records(demand.head(20)), "issues": [], "invalid_rows": result["invalid_rows"],
-            "total_rows": len(raw), "accepted_rows": len(raw) - len(rejected), "rejected_preview": rejected[:100]}
+            "total_rows": len(raw), "accepted_rows": len(raw) - len(rejected), "rejected_preview": rejected[:100],
+            "filename": info["filename"], "sheet": info["sheet"], "source_fingerprint": info["sha256"], "source_kind": "raw"}
 
 
 def report_rows(raw_id: str, workspace_id: str, candidate_revision: int, reason: str, search: str) -> list[dict]:
@@ -654,7 +688,7 @@ def upload(workspace_id: str, http: Request, file: UploadFile = File(...), bucke
                     "fingerprint": preparation_fingerprint({"bucket_minutes": bucket_minutes}, "canonical"),
                     "content_fingerprint": fingerprint(demand), "input_sha256": info["sha256"], "description": description}
         store.save_dataset(identifier, identifier, metadata, demand)
-    return {"id": identifier, **description}
+    return {"id": identifier, "source_kind": "canonical", "source_fingerprint": info["sha256"], **description}
 
 
 def active_input(dataset_id, workspace_id, revision, config, session_token):
@@ -690,6 +724,32 @@ def authorize_chat(workspace_id, dataset_id, revision, config, session_token):
     return demand
 
 
+def input_reference(record):
+    return {"id": record["id"], "version": record["version"], "fingerprint": record["fingerprint"],
+            "dataset_id": record["dataset_id"], "dataset_revision": record["dataset_revision"],
+            "configuration_version": record["configuration_version"], "forecast_days": record["settings"]["forecast_days"],
+            "timezone": record["timezone"], "demand_units": record["demand_units"]}
+
+
+def selected_input(workspace_id, identifier, token):
+    if not workspace_id:
+        if identifier:
+            raise HTTPException(422, "Select the workspace for this approved planning input.")
+        return None
+    with store.transaction(write=False):
+        access.require(token, workspace_id)
+        if identifier:
+            return planning_inputs.resolve(workspace_id, identifier)
+        if planning_inputs.latest(workspace_id):
+            raise HTTPException(409, "Select the current approved planning input before calculating.")
+    return None
+
+
+def guard_input(workspace_id, identifier, token):
+    access.require(token, workspace_id)
+    planning_inputs.require_current(workspace_id, identifier)
+
+
 def read_run(identifier, token):
     with store.transaction(write=False):
         row = store.one("SELECT workspace_id,session_id FROM planning_runs WHERE id=?", (identifier,))
@@ -700,11 +760,20 @@ def read_run(identifier, token):
 
 def resolve_plan(dataset_id, workspace_id, revision, config, settings, start, days, location, role=None,
                  confidence=None, demand_change_pct=None, units_per_worker=None, role_cap=None, run_id=None,
-                 session_token=None, sample_demand=None):
-    guard = None
+                 session_token=None, sample_demand=None, planning_input_id=None):
+    guard = (lambda: selected_input(workspace_id, None, session_token)) if workspace_id else None
     data_hash = None
     owner = workspace_id or session_token
-    if dataset_id is None:
+    reference = None
+    canonical = selected_input(workspace_id, planning_input_id, session_token)
+    if canonical:
+        approved, demand = canonical
+        dataset_id, revision = approved["dataset_id"], approved["dataset_revision"]
+        config, settings = approved["config"], approved["settings"]
+        data_hash = approved["dataset_fingerprint"]
+        reference = input_reference(approved)
+        guard = lambda: guard_input(workspace_id, approved["id"], session_token)
+    elif dataset_id is None:
         if workspace_id is not None:
             access.require(session_token, workspace_id)
         if sample_demand is None:
@@ -712,7 +781,10 @@ def resolve_plan(dataset_id, workspace_id, revision, config, settings, start, da
         demand = sample_demand
     else:
         demand, data_hash = active_input(dataset_id, workspace_id, revision, config, session_token)
-        guard = lambda: active_input(dataset_id, workspace_id, revision, config, session_token)
+        def guard():
+            with store.transaction(write=False):
+                selected_input(workspace_id, None, session_token)
+                active_input(dataset_id, workspace_id, revision, config, session_token)
     settings = effective_settings(config, settings)
     validate_inputs(demand, config, settings)
     if run_id:
@@ -720,6 +792,7 @@ def resolve_plan(dataset_id, workspace_id, revision, config, settings, start, da
         manifest = source.manifest
         if (source.owner != owner or manifest["kind"] != "basic" or manifest["dataset_id"] != dataset_id
                 or manifest["dataset_revision"] != revision
+                or manifest.get("planning_input") != reference
                 or source.result()["config"] != config):
             raise HTTPException(409, "The selected run belongs to a different dataset or business configuration.")
         previous = manifest["forecasting"]["settings"]
@@ -731,7 +804,8 @@ def resolve_plan(dataset_id, workspace_id, revision, config, settings, start, da
     run = planner.execute(owner, demand, config, settings, dataset_id=dataset_id, revision=revision, start=start,
                           days=days, location=location, role=role, confidence=confidence, demand_change_pct=demand_change_pct,
                           units_per_worker=units_per_worker, role_cap=role_cap, parent=run_id,
-                          commit_guard=guard, dataset_fingerprint=data_hash, base_workflow=run_planning_workflow)
+                          commit_guard=guard, dataset_fingerprint=data_hash, planning_input=reference,
+                          base_workflow=run_planning_workflow)
     return run.chat_result()
 
 
@@ -754,6 +828,9 @@ def complete_job(identifier, compute):
     try:
         result = compute(job_progress(identifier))
         store.update_job(identifier, status="completed", stage="Complete", **result)
+    except HTTPException as error:
+        store.update_job(identifier, status="failed", stage="Inputs changed",
+                         error=error.detail if isinstance(error.detail, str) else "Review the current planning input.")
     except (ValueError, ImportError) as error:
         logger.info("Planning job validation failed: %s", error)
         store.update_job(identifier, status="failed", stage="Failed", error=str(error))
@@ -765,17 +842,34 @@ def complete_job(identifier, compute):
 
 @app.post("/api/jobs", response_model=JobStatus, status_code=202)
 def start_job(request: PlanRequest, http: Request):
-    demand, data_hash = active_input(request.dataset_id, request.workspace_id, request.revision, request.config, actor(http))
-    try:
-        settings = effective_settings(request.config, request.settings)
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
-    validate_inputs(demand, request.config, settings)
+    token = actor(http)
+    canonical = selected_input(request.workspace_id, request.planning_input_id, token)
+    reference = None
+    guard = lambda: selected_input(request.workspace_id, None, token)
+    dataset_id, revision, config = request.dataset_id, request.revision, request.config
+    if canonical:
+        if any(value is not None for value in (dataset_id, revision, config, request.settings)):
+            raise HTTPException(422, "An approved planning input already defines the dataset, configuration and forecast settings.")
+        approved, demand = canonical
+        dataset_id, revision, config = approved["dataset_id"], approved["dataset_revision"], approved["config"]
+        settings, data_hash = approved["settings"], approved["dataset_fingerprint"]
+        reference = input_reference(approved)
+        guard = lambda: guard_input(request.workspace_id, approved["id"], token)
+    else:
+        if dataset_id is None or revision is None or config is None or request.settings is None:
+            raise HTTPException(422, "Supply an approved planning input or choose a dataset with current settings.")
+        demand, data_hash = active_input(dataset_id, request.workspace_id, revision, config, token)
+        try:
+            settings = effective_settings(config, request.settings)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+    validate_inputs(demand, config, settings)
     identifier = queued_job(request.workspace_id)
 
     def calculate(progress):
-        run = planner.execute(request.workspace_id, demand, request.config, settings, dataset_id=request.dataset_id,
-                              revision=request.revision, dataset_fingerprint=data_hash, progress=progress,
+        run = planner.execute(request.workspace_id, demand, config, settings, dataset_id=dataset_id,
+                              revision=revision, dataset_fingerprint=data_hash, progress=progress,
+                              planning_input=reference, commit_guard=guard,
                               base_workflow=run_planning_workflow)
         return {"run_id": run.id}
 
@@ -847,7 +941,14 @@ def compare_run(original, token, job_id=None):
     scope = manifest["scope"]
     assumptions = manifest["assumptions"]
     result = original.result()
-    demand = store.dataset(manifest["dataset_id"])
+    reference = manifest.get("planning_input")
+    canonical = selected_input(original.owner, reference["id"] if reference else None, token)
+    guard = lambda: selected_input(original.owner, None, token)
+    if canonical:
+        approved, demand = canonical
+        guard = lambda: guard_input(original.owner, approved["id"], token)
+    else:
+        demand = store.dataset(manifest["dataset_id"])
     comparison_id = queued_job(original.owner, parent_job_id=job_id)
 
     def calculate(progress):
@@ -859,7 +960,7 @@ def compare_run(original, token, job_id=None):
                                   location=scope["location"], role=scope["role"], confidence=label, parent=original.id,
                                   demand_change_pct=assumptions["demand_change_pct"], role_cap=assumptions["role_cap"],
                                   units_per_worker=assumptions["units_per_worker"], base_workflow=run_planning_workflow,
-                                  progress=progress)
+                                  progress=progress, planning_input=reference, commit_guard=guard)
             facts = run.chat_result()
             summary.append({**scenario_summary(label, facts["forecast"], facts["plan"]), "Run ID": run.id})
             scenarios[label] = run.id
@@ -904,7 +1005,8 @@ from backend.business_intake import install_intake  # noqa: E402
 install_intake(app, access, store)
 operational_chat = install_operating_periods(app, store, runs, access)
 app.include_router(build_chat_router(dataset_lookup=store.dataset, resolve_plan=resolve_plan, authorize=authorize_chat,
-                                     operational=operational_chat, conversation_db=store, workspace_access=access))
+                                     operational=operational_chat, conversation_db=store, workspace_access=access,
+                                     canonical_source=selected_input))
 
 
 # Serve the built React app (frontend/dist) from this server, so one command runs everything:

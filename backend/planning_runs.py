@@ -125,7 +125,7 @@ class _RunExecution:
         self.requests: dict[tuple[str, str], Future] = {}
         self.lock = RLock()
 
-    def execute(self, owner, key, compute):
+    def execute(self, owner, key, compute, commit_guard=None):
         # Only an in-flight computation needs a shared Future. Subsequent
         # requests retrieve its immutable result through the store.
         with self.lock:
@@ -139,7 +139,7 @@ class _RunExecution:
         if not first:
             return pending.result()
         try:
-            run = self.publish(compute(), key)
+            run = self.publish(compute(), key, commit_guard=commit_guard)
             pending.set_result(run)
             return run
         except BaseException as error:
@@ -166,8 +166,10 @@ class RunStore(_RunExecution):
         with self.lock:
             return self.runs.get(self.keys.get((owner, key)))
 
-    def publish(self, run, request_key=None):
+    def publish(self, run, request_key=None, *, commit_guard=None):
         with self.lock:
+            if commit_guard:
+                commit_guard()
             if run.id in self.runs:
                 raise ValueError("A completed run already has this identity.")
             self.runs[run.id] = run
@@ -193,8 +195,10 @@ class DurableRunStore(_RunExecution):
                               (key, owner, owner))
             return self.get(row["id"]) if row else None
 
-    def publish(self, run, request_key=None):
+    def publish(self, run, request_key=None, *, commit_guard=None):
         with self.db.transaction() as db:
+            if commit_guard:
+                commit_guard()
             if db.execute("SELECT 1 FROM planning_runs WHERE id=?", (run.id,)).fetchone():
                 raise ValueError("A completed run already has this identity.")
             if request_key:
@@ -325,7 +329,7 @@ class BasicPlanning:
     def execute(self, owner, demand, config, settings, *, dataset_id=None, revision=None, start=None, days=None,
                 location=None, role=None, confidence=None, demand_change_pct=None, units_per_worker=None,
                 role_cap=None, parent=None, commit_guard=None, progress=None, base_workflow=run_planning_workflow,
-                dataset_fingerprint=None):
+                dataset_fingerprint=None, planning_input=None):
         if demand.empty:
             raise ValueError("Choose a dataset with historical demand.")
         settings = effective_settings(config, settings)
@@ -338,6 +342,11 @@ class BasicPlanning:
             raise ValueError("The demand change must be finite and at least -100 percent.")
         original_config = solver_config(deepcopy(config))
         origin, start, scope = planning_scope(demand, start, days, location, role, original_config)
+        if planning_input:
+            if (start - origin).days + days > planning_input["forecast_days"]:
+                raise ValueError("The requested dates exceed the approved forecast horizon.")
+            if units_per_worker is not None:
+                raise ValueError("Approve a revised staffing ratio before calculating with it.")
         effective = change_rules(config, role, units_per_worker, role_cap)
         source_fingerprint = dataset_fingerprint or fingerprint(demand)
         settings.update(forecast_days=days, confidence_label=confidence)
@@ -347,9 +356,12 @@ class BasicPlanning:
                                "to the full eligible pool. Uncovered worker-intervals cover these represented obligations. "
                                "Whole-plan totals cover all roles and pools."
                                if role is not None else None))
-        key = fingerprint(dict(dataset=dataset_id, revision=revision, data=source_fingerprint, config=config,
-                               scope=scope, assumptions=assumptions, settings=settings, application_version=APP_VERSION,
-                               forecast_runtime=FORECAST_RUNTIME, solver_version=scipy.__version__))
+        request = dict(dataset=dataset_id, revision=revision, data=source_fingerprint, config=config,
+                       scope=scope, assumptions=assumptions, settings=settings, application_version=APP_VERSION,
+                       forecast_runtime=FORECAST_RUNTIME, solver_version=scipy.__version__)
+        if planning_input:
+            request["planning_input"] = planning_input
+        key = fingerprint(request)
         progress = progress or (lambda *_: None)
 
         def compute():
@@ -362,7 +374,8 @@ class BasicPlanning:
                 full = self.execute(owner, demand, config, settings, dataset_id=dataset_id, revision=revision,
                                     start=start, days=days, location=location, confidence=confidence,
                                     demand_change_pct=demand_change_pct, parent=parent, commit_guard=commit_guard,
-                                    progress=progress, base_workflow=base_workflow, dataset_fingerprint=source_fingerprint)
+                                    progress=progress, base_workflow=base_workflow, dataset_fingerprint=source_fingerprint,
+                                    planning_input=planning_input)
                 existing = full.chat_result()
                 forecast, plan, selection = existing["forecast"], existing["plan"], existing["selection"]
             elif (start == origin and location is None and not any(
@@ -385,6 +398,8 @@ class BasicPlanning:
                                     {"selected_model": selection["model_name"], "settings": settings,
                                      "parameters": selection["model_parameters"]}, assumptions,
                                     dataset_id=dataset_id, revision=revision, parent=parent, warnings=warnings)
+            if planning_input:
+                manifest["planning_input"] = planning_input
             summary = summarize(plan, forecast)
             tables = {key: records(plan[key]) for key in PLAN_TABLES}
             result = dict(run_id=run_id, run=manifest, scope=scope, summary=summary, dataset_id=dataset_id,
@@ -401,11 +416,9 @@ class BasicPlanning:
             })
             selection_record = dict(model_name=selection["model_name"], metric=selection["metric"],
                                     scorecard=result["scorecard"], model_parameters=selection["model_parameters"])
-            if commit_guard:
-                commit_guard()
             return PlanningRun(run_id, owner, dumps(manifest), dumps(result), book, dumps(selection_record))
 
-        run = self.store.execute(owner, key, compute)
+        run = self.store.execute(owner, key, compute, commit_guard=commit_guard)
         if commit_guard:
             commit_guard()
         return run

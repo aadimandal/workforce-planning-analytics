@@ -7,7 +7,7 @@ import {Icon,Mark} from './studio-icons';
 import {BusinessReview,FileReview,type Columns,type Profile,type Proposal} from './intake-review';
 import {uploadFile} from './upload-file';
 
-type Context = {workspace_id:string;dataset_id?:string;revision?:number;config?:unknown;settings?:unknown;run_id?:string;dataset_name?:string;operational_workspace_id?:string;operational_run_id?:string};
+type Context = {workspace_id:string;dataset_id?:string;revision?:number;config?:unknown;settings?:unknown;run_id?:string;dataset_name?:string;planning_input_id?:string;operational_workspace_id?:string;operational_run_id?:string};
 type Props = {context:Context;selected:string|null;paused:boolean;onReply:(id:string)=>void;onOpenRun:(id:string)=>void;onUseOwnData:()=>void;
   onMapFile:(file:File,sheet:string|null,columns:Columns)=>void;onBusinessSettings:()=>void};
 type Retry = {requestId:string;conversationId:string|null;context:Context;text:string};
@@ -118,12 +118,12 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onMapFile,o
   const restoringSettings=Boolean(context.dataset_id&&!context.config);
   useEffect(()=>{active.current=true;return ()=>{active.current=false;pending.current?.abort()}},[]);
   useEffect(()=>{
-    if(restoringSettings)return;
+    if(restoringSettings||paused)return;
     const abort=new AbortController();setSourceError('');setIntro(null);
     api<{data:DataInfo;ai:AiInfo}>('/api/chat/intro',{...json(JSON.parse(source)),signal:abort.signal}).then(setIntro)
       .catch(e=>{if(!abort.signal.aborted)setSourceError(e.message)});
     return ()=>abort.abort();
-  },[source,restoringSettings]);
+  },[source,restoringSettings,paused]);
   useEffect(()=>{
     if(!selected)return;
     const abort=new AbortController();setLoading(true);setLoadError('');
@@ -189,9 +189,10 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onMapFile,o
   const started=messages.length>0||loading||!!loadError;
   const last=messages.at(-1);
   const localSource=stored.current??context;
-  const changed=!!stored.current && ((stored.current.dataset_id??null)!==(context.dataset_id??null)||(stored.current.revision??null)!==(context.revision??null)||(!!context.dataset_id&&!samePolicy(stored.current.config,context.config)));
+  const changed=!!stored.current && ((stored.current.dataset_id??null)!==(context.dataset_id??null)||(stored.current.revision??null)!==(context.revision??null)
+    ||(stored.current.planning_input_id??null)!==(context.planning_input_id??null)||(!!context.dataset_id&&!samePolicy(stored.current.config,context.config)));
   const blocked=restoringSettings||paused||stale||changed;
-  const capLabel=localSource.operational_run_id?'Operational planning run':localSource.dataset_id?'Workspace data':'Synthetic sample';
+  const capLabel=localSource.operational_run_id?'Operational planning run':localSource.planning_input_id?'Approved planning input':localSource.dataset_id?'Workspace data':'Synthetic sample';
   const isSetup=mode==='setup';
   return <section className={'conversation'+(started?' in-progress':'')} aria-label="Ask the planner">
     {!started&&<div className="welcome"><div className="welcome-inner">
@@ -230,7 +231,7 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onMapFile,o
     </div>}
     <div className="composer-dock">
       {restoringSettings&&<p className="composer-notice" role="status">Restoring saved planning settings…</p>}
-      {paused&&<p className="composer-notice">Review your replacement dataset before planning. <button className="text-btn" onClick={onUseOwnData}>Open data library</button></p>}
+      {paused&&<p className="composer-notice">Review your data and saved settings before planning. <button className="text-btn" onClick={onUseOwnData}>Open data library</button></p>}
       {(stale||changed)&&<p className="composer-notice">This conversation uses earlier inputs. Start a new conversation to plan with the active data.</p>}
       {(fileError||sourceError)&&<p role="alert" className="composer-notice">{fileError||sourceError}</p>}
       <form className={'composer'+(drag?' dragging':'')} onSubmit={e=>{e.preventDefault();void send(input)}}

@@ -1,4 +1,4 @@
-import {test,expect} from '@playwright/test';
+import {test,expect,type Request} from '@playwright/test';
 
 test('workspace history, rename, archive, restore and deletion survive reload',async({page})=>{
   await page.goto('/');
@@ -57,13 +57,21 @@ test('chat spreadsheet handoff preserves a confirmed column and original file af
   await expect(page.getByLabel('quantity column')).toHaveValue('Quantity');
   await expect(page.getByLabel('timestamp column')).toHaveValue('timestamp');
   await page.getByRole('button',{name:'Build demand'}).click();
+  const isIntro = (url: string) => new URL(url).pathname === '/api/chat/intro';
+  const activatedIntro = page.waitForResponse(response=>isIntro(response.url())&&response.ok()
+    &&!!response.request().postDataJSON()?.dataset_id);
   await page.getByRole('button',{name:'Use this dataset'}).click();
   await expect(page.getByRole('heading',{name:'Active demand'})).toBeVisible();
+  await activatedIntro;
   const introInputs: {dataset_id?:string;config?:unknown}[] = [];
+  const requestedIntros = new Set<Request>();
   page.on('request',request=>{
-    if(new URL(request.url()).pathname==='/api/chat/intro')introInputs.push(request.postDataJSON());
+    if(isIntro(request.url())&&request.method()==='POST'){
+      requestedIntros.add(request);
+      introInputs.push(request.postDataJSON());
+    }
   });
-  const restoredIntro=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/chat/intro'&&response.ok());
+  const restoredIntro=page.waitForResponse(response=>requestedIntros.has(response.request())&&response.ok());
   await page.reload();
   await restoredIntro;
   expect(introInputs.length).toBeGreaterThan(0);

@@ -19,7 +19,8 @@ class WorkflowStep(BaseModel):
 
 FORECAST = re.compile(r"\b(?:forecast|predict|project)\b")
 STAFFING = re.compile(r"\b(?:staff(?:ing)?|schedule|roster|shifts?)\b")
-ATTACHMENT = re.compile(r"\b(?:this|attached|uploaded|my)\s+(?:sales\s+)?(?:file|spreadsheet|workbook|csv|xlsx|upload)\b")
+ATTACHMENT = re.compile(r"\b(?:this|attached|uploaded|my)\s+(?:(?:sales|booking|transaction|demand)\s+)?"
+                        r"(?:file|spreadsheet|workbook|csv|xlsx|upload|data)\b")
 PEAKS = re.compile(r"\b(?:busiest|peak|rush)\b")
 
 
@@ -32,12 +33,17 @@ def combined_request(message):
 def unsupported_constraint(message):
     text = message.casefold()
     if re.search(r"(?:\b(?:under|within|below|cap|maximum|hard)\b.{0,35}\b(?:budget|spend)\b"
-                 r"|\bbudget\b.{0,25}(?:\$|at most)|\b(?:spend|cost)\b.{0,30}\b(?:less than|at most|under)\b)", text):
+                 r"|\bbudget\b.{0,25}(?:\$|at most)|\b(?:spend|cost)\b.{0,30}\b(?:less than|at most|under)\b"
+                 r"|\b(?:cannot|can't|must not|never)\s+(?:spend|pay)\b"
+                 r"|\b(?:no more than|at most|budget ceiling)\s*\$\s*\d)", text):
         return "This planner estimates wages and compares valid alternatives. It cannot enforce a labor budget as a hard constraint."
-    if re.search(r"\b(?:service target|service level target|sla)\b|\b(?:wait|waiting)\b.{0,35}\b(?:under|below|within|at most)\b", text):
+    if re.search(r"\b(?:service target|service[- ]level target|sla)\b"
+                 r"|\b(?:wait|waiting)\b.{0,35}\b(?:under|below|within|at most|target|guarantee)\b", text):
         return "A service-target calculation needs a configured operational station, arrival and service assumptions, and a selected operational run."
     if re.search(r"\b(?:named employees?|worker availability|employee availability|overtime|break requirements|minimum rest)\b", text):
         return "This planner calculates staffing by role. It cannot enforce individual worker availability, overtime, breaks or rest."
+    if re.search(r"\b(?:keep|preserve|protect|lock)\b.{0,35}\b(?:approved|confirmed|committed)\b.{0,24}\b(?:shifts?|schedule)\b", text):
+        return "This planner retains earlier runs for review. It cannot keep approved shifts fixed during a recalculation."
     return None
 
 

@@ -8,6 +8,7 @@ Configure with environment variables (or a `.env` file in the project root):
   WPA_CHAT_MODEL=claude-sonnet-5-5       WPA_CHAT_BASE_URL=http://localhost:11434/v1  (default)
 
   Any OpenAI-compatible server: WPA_CHAT_PROVIDER=openai, WPA_CHAT_BASE_URL, OPENAI_API_KEY, WPA_CHAT_MODEL.
+  Set WPA_CHAT_OLLAMA_ROUTING=native to use compatibility-mode tool calls on loopback Ollama.
 
 Transcripts use one neutral format:
   {"role": "user", "text": ...}
@@ -41,6 +42,7 @@ class Provider:
     name = "none"
     model = ""
     local = False
+    structured_routing = False
 
     def complete(self, system: str, transcript: list[dict], tools: list[dict]) -> dict:
         """Return {"text": str, "tool_calls": [{"id", "name", "args"}]}."""
@@ -93,10 +95,12 @@ class OpenAICompatibleProvider(Provider):
     """OpenAI chat-completions format: Ollama, LM Studio, vLLM, OpenAI and others."""
     name = "openai-compatible"
 
-    def __init__(self, base_url: str, model: str, api_key: str = "", post=httpx.post, name: str | None = None):
+    def __init__(self, base_url: str, model: str, api_key: str = "", post=httpx.post, name: str | None = None,
+                 *, structured_routing: bool = False):
         self.base_url, self.model, self.api_key, self.post = base_url.rstrip("/"), model, api_key, post
         self.name = name or self.name
         self.local = urlparse(self.base_url).hostname in ("localhost", "127.0.0.1", "::1", "host.docker.internal")
+        self.structured_routing = structured_routing and self.local and self.base_url.endswith("/v1")
 
     @staticmethod
     def to_messages(system, transcript):
@@ -115,6 +119,8 @@ class OpenAICompatibleProvider(Provider):
         return messages
 
     def complete(self, system, transcript, tools):
+        if self.structured_routing:
+            return self.propose_operation(system, transcript, tools)
         headers = {"content-type": "application/json"}
         if self.api_key:
             headers["authorization"] = f"Bearer {self.api_key}"
@@ -133,6 +139,30 @@ class OpenAICompatibleProvider(Provider):
             calls.append({"id": call.get("id") or f"call_{i}", "name": call["function"]["name"], "args": args})
         return {"text": message.get("content") or "", "tool_calls": calls}
 
+    def propose_operation(self, system, transcript, tools):
+        """Request a single constrained label from the native loopback Ollama API."""
+        operations = [tool["name"] for tool in tools]
+        schema = {"type": "object", "properties": {"operation": {"type": "string", "enum": [*operations, "clarify"]}},
+                  "required": ["operation"], "additionalProperties": False}
+        response = self.post(f"{self.base_url.removesuffix('/v1')}/api/chat",
+                             headers={"content-type": "application/json"}, timeout=180, json={
+                                 "model": self.model, "messages": self.to_messages(system, transcript),
+                                 "stream": False, "format": schema,
+                                 "options": {"temperature": 0, "seed": 42, "num_ctx": 4096, "num_predict": 64},
+                             })
+        response.raise_for_status()
+        try:
+            proposal = json.loads(response.json()["message"]["content"])
+            if type(proposal) is not dict or set(proposal) != {"operation"}:
+                raise ValueError("Expected an operation-only object.")
+            operation = proposal["operation"]
+            if operation not in (*operations, "clarify"):
+                raise ValueError("Unknown operation.")
+        except (ValueError, TypeError, KeyError):
+            return {"text": "", "tool_calls": [], "routing_status": "malformed"}
+        calls = [] if operation == "clarify" else [{"id": "structured_1", "name": operation, "args": {}}]
+        return {"text": "", "tool_calls": calls, "routing_status": "clarify" if not calls else "proposed"}
+
 
 def provider_from_env() -> Provider | None:
     load_env_file()
@@ -143,7 +173,9 @@ def provider_from_env() -> Provider | None:
     if kind == "anthropic" and os.environ.get("ANTHROPIC_API_KEY"):
         return AnthropicProvider(os.environ["ANTHROPIC_API_KEY"], model or "claude-sonnet-5-5")
     if kind == "ollama":
-        return OpenAICompatibleProvider(os.environ.get("WPA_CHAT_BASE_URL", "http://localhost:11434/v1"), model or "qwen2.5:7b", name="ollama")
+        structured = os.environ.get("WPA_CHAT_OLLAMA_ROUTING", "structured").strip().lower() != "native"
+        return OpenAICompatibleProvider(os.environ.get("WPA_CHAT_BASE_URL", "http://localhost:11434/v1"),
+                                        model or "qwen2.5:7b", name="ollama", structured_routing=structured)
     if kind == "openai" and os.environ.get("WPA_CHAT_BASE_URL", "https://api.openai.com/v1"):
         return OpenAICompatibleProvider(os.environ.get("WPA_CHAT_BASE_URL", "https://api.openai.com/v1"), model or "gpt-4o-mini",
                                         os.environ.get("OPENAI_API_KEY", ""))

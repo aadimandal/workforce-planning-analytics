@@ -7,6 +7,7 @@ import {api,base,json,ApiError,type Workspace} from './studio-api';
 import {StudioShell} from './studio-shell';
 import {Icon} from './studio-icons';
 import {BusinessRecord,FileLibrary,type Columns} from './intake-review';
+import {PlanningInputReview,type PlanningInputReference} from './planning-input-review';
 import {uploadFile} from './upload-file';
 import {OperationStatus, type Operation} from './operation-status';
 import {addRole, addRule, editRole, editRule, forecastSettings, preparationSettings, removeRole, removeRule, shiftValue} from './config-model';
@@ -25,16 +26,16 @@ type Role = {role_id:string; hourly_cost:number; maximum_headcount:number|null};
 type Config = {bucket_minutes:number; operating_hours:Record<string,string>; roles:Role[]; coverage_rules:Rule[]; shift_constraints:Record<string,number>; backtest_settings:Settings};
 type Rule = {role_id:string; type:string; minimum_headcount?:number; demand_units_per_worker?:number; threshold?:number};
 type Settings = ModelSelection & { metric:string; folds:number; training_days:number; evaluation_horizon_days:number; forecast_days:number; confidence_label:string};
-type Dataset = {id:string;filename?:string; rows:number; locations:string[]; preview:Row[]};
+type Dataset = {id:string;filename?:string;sheet?:string|null;source_kind?:'canonical'|'raw';source_fingerprint?:string;rows:number;locations:string[];preview:Row[]};
 type PlanSummary = {demand_units:number; paid_hours:number; active_hours:number; estimated_labor_cost:number;
   ordinary_shortage_slots:number; fixed_shortage_slots:number; uncovered_worker_slots:number;
   weighted_shortage:number; coverage_status:string; solver_status:string};
-type Result = {run_id:string; dataset_id:string|null; dataset_revision:number|null; download_url:string;
+type Result = {run_id:string; dataset_id:string|null; dataset_revision:number|null; download_url:string; run?:{planning_input?:PlanningInputReference};
   scope:{start:string;end:string;location:string|null;role:string|null}; model:string; status:string; weighted_shortage:number;
   estimated_labor_cost:number; summary:PlanSummary; forecast:Row[]; coverage:CoverageRow[];
   fixed_coverage:Row[]; shortages:Row[]; shifts:Row[]; scorecard:Row[]; forecast_diagnostics:Row[]};
 type Scenario = Result & {label:string;comparison_id:string;parent_job_id:string};
-type WorkspaceDetail = Workspace & {dataset:Dataset|null;config:Config|null;config_version:number;revision:number;replacement_pending:boolean;candidate_revision:number};
+type WorkspaceDetail = Workspace & {dataset:Dataset|null;config:Config|null;config_version:number;revision:number;replacement_pending:boolean;candidate_revision:number;planning_input:PlanningInputReference|null};
 type SavedPlan = {id:string;kind:string;created_at:string;scope:{start?:string;end?:string;location?:string};parent_run_id?:string|null};
 const currency = (amount:number) => amount.toLocaleString(undefined, {style:'currency',currency:'USD'});
 async function importApi<T>(path:string, init:RequestInit):Promise<T>{
@@ -54,6 +55,8 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
  const workspace=detail.id;
  const [thread,setThread]=useState<string|null>(null),[selection,setSelection]=useState<{id:string|null;key:number}>({id:null,key:0});
  const [historyVersion,setHistoryVersion]=useState(0),[configVersion,setConfigVersion]=useState(detail.config_version??0);
+ const [approvedInput,setApprovedInput]=useState(detail.planning_input??null);
+ const [savedConfig,setSavedConfig]=useState('');
  const [operationalArtifact,setOperationalArtifact]=useState<{run_id:string;download_url:string;summary:Row;plan:{shifts:Row[]}}|null>(null);
  const [savedPlans,setSavedPlans]=useState<SavedPlan[]>([]),[planListError,setPlanListError]=useState('');
  const [configNotice,setConfigNotice]=useState(''),[savingConfig,setSavingConfig]=useState(false);
@@ -111,8 +114,9 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
        if('role_definitions' in config){
          const checked=await api<{effective_roles:Role[];effective_rules:Rule[];legacy_role_definitions:boolean}>('/api/config/inspect',json({config}));
          if(!current)return;setLegacyConfig(checked.legacy_role_definitions);setLegacySource(config);
-         setCfg({...config,roles:checked.effective_roles,coverage_rules:checked.effective_rules});
-       }else setCfg(config);
+         const effective={...config,roles:checked.effective_roles,coverage_rules:checked.effective_rules};
+         setCfg(effective);setSavedConfig(JSON.stringify(effective));
+       }else {setCfg(config);setSavedConfig(JSON.stringify(config));}
      }).catch(e=>{if(current)setError(e.message)});
    return ()=>{current=false};
  },[]);
@@ -213,7 +217,7 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
      if(d.id===dataset?.id)await candidateRevision.current.catch(()=>0);
      else await candidateRevision.current;
      const w=await importApi<{revision:number;config_version?:number}>('/api/workspaces/'+workspace+'/activate',json({dataset_id:d.id,config:cfg,expected_config_version:configVersion}));
-     if(w.config_version!==undefined)setConfigVersion(w.config_version);setRevision(w.revision);setDataset(d);setActiveName(name);setCandidate(null);setRaw(null);setPending(false);setResult(null);
+     if(w.config_version!==undefined)setConfigVersion(w.config_version);setSavedConfig(JSON.stringify(cfg));setRevision(w.revision);setDataset(d);setActiveName(name);setCandidate(null);setRaw(null);setPending(false);setResult(null);
      setImportCounts('');setImportIssues([]);setReportRevision(null);setRejections([]);
      finishImport('success','Dataset active',d.rows.toLocaleString()+' demand intervals available for planning.');
    }catch(e){finishImport('failure','Activation was not confirmed',String(e)+' Review the dataset before continuing.')}
@@ -249,16 +253,20 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
  }
  async function wait(id:string){for(;;){const j=await api<{status:string;stage:string;error:string|null}>('/api/jobs/'+id);setStatus(j.stage);if(j.status==='failed')throw new Error(j.error??'Calculation failed');if(j.status==='completed')return;await new Promise(r=>setTimeout(r,700))}}
  const [busy,setBusy]=useState(false);
- const inputSnapshot=JSON.stringify({dataset:dataset?.id,revision,config:cfg,pending});
+ const needsSavedSettings=!configVersion||!cfg||JSON.stringify(cfg)!==savedConfig;
+ const canonicalPending=!!approvedInput&&(needsSavedSettings||approvedInput.dataset_id!==dataset?.id
+   ||approvedInput.dataset_revision!==revision||approvedInput.configuration_version!==configVersion);
+ const inputSnapshot=JSON.stringify({dataset:dataset?.id,revision,config:cfg,pending,planning_input:approvedInput?.id});
  const currentSnapshot=useRef(inputSnapshot);
  currentSnapshot.current=inputSnapshot;
  async function run(){
-   if(!cfg||!dataset||busy||pending)return;
+   if(!cfg||!dataset||busy||pending||canonicalPending)return;
    const snapshot=inputSnapshot;
    setBusy(true);setError('');setResult(null);setComparison([]);setScenario(null);setComparisonId('');
    scenarioRequest.current++;
    try{
-     const j=await api<{id:string}>('/api/jobs',json({dataset_id:dataset.id,workspace_id:workspace,revision,config:cfg,settings:cfg.backtest_settings}));
+     const source=approvedInput?{planning_input_id:approvedInput.id}:{dataset_id:dataset.id,revision,config:cfg,settings:cfg.backtest_settings};
+     const j=await api<{id:string}>('/api/jobs',json({workspace_id:workspace,...source}));
      await wait(j.id);
      const completed=await api<Result>('/api/jobs/'+j.id+'/results');
      if(snapshot!==currentSnapshot.current)return;
@@ -326,7 +334,7 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
    setSavingConfig(true);setConfigNotice('');
    try{
      const r=await api<{config_version:number}>('/api/workspaces/'+workspace+'/configuration',json({config,expected_version:configVersion},'PUT'));
-     setConfigVersion(r.config_version);setConfigNotice('Settings saved to this workspace.');
+     setConfigVersion(r.config_version);setSavedConfig(JSON.stringify(cfg));setConfigNotice('Settings saved to this workspace.');
    }catch(e){setConfigNotice((e as Error).message)}
    finally{setSavingConfig(false)}
  }
@@ -345,7 +353,8 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
   'Results':['Saved plans','Reopen a completed plan to review shifts, coverage, costs, and its workbook.'],
   'Results & Analysis':['Results and analysis','Open saved planning runs and explore them by period, product and measure.'],
   'Planning guide':['Guide','How the planner works and how to get a reliable schedule.']};
- const stale=!!result&&resultSnapshot!==inputSnapshot;
+ const stale=!!result&&(resultSnapshot!==inputSnapshot||(!!approvedInput&&
+   (canonicalPending||result.run?.planning_input?.id!==approvedInput.id)));
  return <StudioShell workspace={{id:workspace,name:workspaces.find(w=>w.id===workspace)?.name||detail.name}} workspaces={workspaces} onSelect={onSelect}
    onWorkspaceAction={onWorkspaceAction} page={page} setPage={setPage} source={pending?'Data under review':dataset?activeName:operationalChat?'Operational run':'Sample data'}
    onThread={chooseThread} activeThread={thread} historyVersion={historyVersion} locked={importBusy}>
@@ -359,6 +368,11 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
  </ol>}
  {page==='Dashboard'&&<p className="aside-note">Prefer to just ask? <button className="link" onClick={()=>setPage('Ask the planner')}>Ask the planner</button> how many people you need, when, and what it costs.</p>}
  {page==='Import data'&&<FileLibrary workspace={workspace} onMap={mapAttachment}/>}
+ {page==='Import data'&&dataset&&!pending&&<PlanningInputReview key={dataset.id+':'+revision+':'+configVersion}
+   workspace={workspace} dataset={dataset} revision={revision} configurationVersion={configVersion}
+   approved={approvedInput} needsSavedSettings={needsSavedSettings} onApprove={input=>{
+     setApprovedInput(input);setResult(null);setThread(null);setSelection(old=>({id:null,key:old.key+1}));
+   }}/>}
  {page==='Import data'&&<fieldset className="import-controls" disabled={importBusy}>
   <Sheet title="Choose your data" help={<>Active: {dataset?`${activeName}, ${dataset.rows.toLocaleString()} intervals`:'none yet'}.{pending?' A replacement is pending, so planning is paused.':''}</>}>
    {pending&&dataset&&<button onClick={()=>activate(dataset,activeName)}>Continue with previous dataset</button>}
@@ -410,7 +424,7 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
   </Sheet>
   <Sheet title="Forecasting methods" help="Every selected method is tested on the same past weeks, and the one with the lowest error is used."><details><summary>Advanced forecasting settings</summary><ForecastOptions catalog={catalog} settings={cfg.backtest_settings} onChange={settings=>setCfg({...cfg,backtest_settings:settings})}/><div className="fields"><label>Evaluation metric <select value={cfg.backtest_settings.metric} onChange={e=>setCfg({...cfg,backtest_settings:{...cfg.backtest_settings,metric:e.target.value}})}><option value="wape">WAPE</option><option value="mae">MAE</option></select></label>{(['folds','training_days','evaluation_horizon_days'] as const).map(key=><label key={key}>{key.replaceAll('_',' ')} <input type="number" min="1" step="1" value={cfg.backtest_settings[key]} onChange={e=>setCfg({...cfg,backtest_settings:{...cfg.backtest_settings,[key]:Number(e.target.value)}})}/></label>)}</div></details></Sheet></>}
  {(page==='Business configuration'||page==='Demand & risk')&&cfg&&<div className="save-settings"><button className="primary" disabled={savingConfig} onClick={saveConfig}>Save workspace settings</button>{configNotice&&<span role="status">{configNotice}</span>}</div>}
- {page==='Generate plan'&&<section className="run"><div className="run-copy"><p className="run-state">{pending?'A replacement dataset is waiting for review. Confirm it on the Data page before planning.':dataset?`${activeName}: ${dataset.rows.toLocaleString()} half-hour intervals ready.`:'Import booking data first.'}</p>{cfg&&<p className="hint">Plans {cfg.backtest_settings.forecast_days} days ahead for {cfg.backtest_settings.confidence_label.toLowerCase()} demand, with {cfg.roles.length} {cfg.roles.length===1?'role':'roles'}.</p>}</div><button className="primary big" disabled={!dataset||busy||pending} onClick={run}>Generate plan</button><p role="status" className="run-status">{status}</p></section>}
+ {page==='Generate plan'&&<section className="run"><div className="run-copy"><p className="run-state">{pending?'A replacement dataset is waiting for review. Confirm it on the Data page before planning.':canonicalPending?'Review and approve a new planning input for these settings.':dataset?`${activeName}: ${dataset.rows.toLocaleString()} intervals available.`:'Import booking data first.'}</p>{cfg&&<p className="hint">Plans {cfg.backtest_settings.forecast_days} days ahead for {cfg.backtest_settings.confidence_label.toLowerCase()} demand, with {cfg.roles.length} {cfg.roles.length===1?'role':'roles'}.</p>}</div><button className="primary big" disabled={!dataset||busy||pending||canonicalPending} onClick={run}>Generate plan</button><p role="status" className="run-status">{status}</p></section>}
  {page==='Results'&&savedPlans.length>0&&<section className="saved-plans"><h2>Planning runs</h2><div>{savedPlans.map(r=><button key={r.id} onClick={()=>openRun(r.id,r.kind)} aria-pressed={(operationalArtifact?.run_id??result?.run_id)===r.id}><Icon name="file"/><span><strong>{r.scope?.location||'All locations'} · {r.scope?.start||'Planning run'}</strong><small>{r.scope?.end?'Through '+r.scope.end+' · ':''}{r.id.slice(0,10)}</small></span><Icon name="next" size={15}/></button>)}</div></section>}
  {page==='Results'&&planListError&&<p role="alert" className="error">{planListError}</p>}
  {page==='Results'&&operationalArtifact&&<section className="review-box"><h2>Operational planning result</h2><p>Run <code>{operationalArtifact.run_id}</code></p>
@@ -426,6 +440,7 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
    <div><span>Coverage status</span><strong className="small">{result.summary.coverage_status==='covered'?'Covered':'Coverage shortfall'}</strong></div>
   </section>
   <p className="hint">Run <code>{result.run_id}</code> · {result.scope.start} through {result.scope.end} · {result.scope.location??'All locations'} · {result.scope.role??'All roles'} · Demand {result.summary.demand_units.toLocaleString()} · Paid hours {result.summary.paid_hours.toLocaleString()} · Active hours {result.summary.active_hours.toLocaleString()} · Solver {result.summary.solver_status.replaceAll('_',' ')}</p>
+  {result.run?.planning_input&&<p className="hint">Approved planning input v{result.run.planning_input.version} · <code>{result.run.planning_input.fingerprint.slice(0,12)}</code></p>}
   <div className="actions"><a className="button primary" href={base+result.download_url}>Download Excel schedule</a><button disabled={stale||!result.dataset_id} onClick={compare}>Compare planning protection</button></div>
   <p className="hint">Shifts are role slots, not named employees.</p>
   {comparison.length>0&&<Sheet title="Protection comparison" help="The same forecast planned for a typical, busier and very busy week."><Grid rows={comparison}/><div className="fields"><label>Review a protection scenario <select value={scenario?.label??''} onChange={e=>chooseScenario(e.target.value)}><option value="">Select a scenario</option><option>Typical</option><option>Cautious</option><option>Conservative</option></select></label></div>{scenario&&<div className="scenario"><h3>{scenario.label} scenario</h3><p>Estimated labor {currency(scenario.summary.estimated_labor_cost)}, uncovered worker-intervals {scenario.summary.uncovered_worker_slots}.</p><a className="button" href={base+scenario.download_url}>Download {scenario.label} scenario workbook</a><ScheduleView coverage={scenario.coverage}/><h3>Scenario shifts</h3><Grid rows={scenario.shifts}/><h3>Scenario fixed coverage</h3><Grid rows={scenario.fixed_coverage}/><details><summary>Scenario forecast</summary><Grid rows={scenario.forecast}/></details></div>}</Sheet>}
@@ -442,7 +457,8 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
    onAsk={(workspaceId,runId)=>{chooseThread(null);setOperationalChat({workspaceId,runId});setPage('Ask the planner')}}/></div>
  <div className="chat-host" hidden={page!=='Ask the planner'}>
    {operationalChat&&<p><button className="link" onClick={()=>chooseThread(null)}>Switch to the basic planner</button></p>}
-   <ChatPanel key={selection.key} selected={selection.id} paused={pending&&!operationalChat} context={operationalChat?{workspace_id:workspace,operational_workspace_id:operationalChat.workspaceId,operational_run_id:operationalChat.runId}:
+   <ChatPanel key={selection.key} selected={selection.id} paused={(pending||canonicalPending)&&!operationalChat} context={operationalChat?{workspace_id:workspace,operational_workspace_id:operationalChat.workspaceId,operational_run_id:operationalChat.runId}:
+     approvedInput?{workspace_id:workspace,planning_input_id:approvedInput.id,run_id:result&&!stale?result.run_id:undefined}:
      dataset?{workspace_id:workspace,dataset_id:dataset.id,dataset_name:activeName,revision,config:cfg??undefined,settings:cfg?.backtest_settings,
      run_id:result&&!stale&&result.dataset_id===dataset.id&&result.dataset_revision===revision?result.run_id:undefined}:{workspace_id:workspace}}
      onReply={id=>{setThread(id);setHistoryVersion(n=>n+1)}} onOpenRun={openRun} onUseOwnData={()=>setPage('Import data')} onMapFile={mapAttachment} onBusinessSettings={()=>setPage('Business configuration')}/>
