@@ -4,12 +4,12 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, replace
 from datetime import timedelta
 import re
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from typing import Literal
 
 from .answers import resolve_window
 from .history_window import ISO_RANGE, forecast_date_window, history_mode, resolve_history_window
-from .parser import Query
+from .parser import MONTHS, SHORT_DAYS, WEEKDAYS, Query
 
 
 Capability = Literal['supported', 'review', 'experimental', 'unavailable']
@@ -38,6 +38,7 @@ BUSINESSES = tuple(re.compile(pattern, re.I) for pattern in (
 ))
 BUSINESS_DECLARATION = re.compile(r'\b(?:i|we)\s+(?:run|operate|own|manage)\s+(?:(?:a|an|the|our)\s+)?([^,.;!?]+)|\b(?:use|using|from|for|at|in)\s+(?:(?:my|our|the|a|an)\s+)?([^,.;!?]+)', re.I)
 QUALIFIED_LOCATION = re.compile(r'\b(?i:at|in|for|from)\s+(?:(?i:the)\s+)?([A-Z][\w-]*)\s+((?i:location|site|store|studio|warehouse|branch))\b')
+WAGE_SCOPE = re.compile(r'\b(?i:wages|payroll|labou?r costs?)\s+(?i:for)\s+(?:(?i:the)\s+)?([A-Z][\w-]*(?: [A-Z][\w-]*)?)\b')
 BUSINESS_SWITCH = re.compile(r'\b(?:switch|change|move)\b.{0,36}\bworkspace\b|\b(?:different|another|other|first|second) workspace\b|\b(?:in|from|for) (?:the )?workspace\b', re.I)
 BUDGET = re.compile(r'\b(?:hard|max(?:imum)?|strict|fixed)\s+(?:labor |labour |wage )?(?:budget|cap)\b'
                     r'|\b(?:under|within|below|cap|maximum|hard)\b.{0,28}\b(?:budget|spend)\b'
@@ -48,6 +49,12 @@ BUDGET = re.compile(r'\b(?:hard|max(?:imum)?|strict|fixed)\s+(?:labor |labour |w
                     r'|\b\$\s*\d[\d,.]*\s+(?:budget|ceiling|wage cap)\b', re.I)
 HISTORICAL_WAGES = re.compile(r'\b(?:payroll|paid hours|wages|spend|labou?r cost|actual staffing|actual shifts)\b', re.I)
 EMPLOYEE_RULE = re.compile(r'\b(?:employee|worker|staff) availability\b|\b(?:overtime|over time|(?:rest|meal|lunch|paid|unpaid) breaks?|break requirements|minimum rest|hours of rest|maximum daily hours|weekly work(?:ing)? hours|time off|absences?|skill requirements?|qualifications?|certifications?|travel time|split shifts?|on call)\b|\b(?:only|exclusively) (?:work|available)\b|\b(?:should|can|must) (?:not|never) work\b|\b(?:no one|nobody|each|every)\b.{0,40}\b(?:hours? (?:a|per|each) (?:day|week)|more than \d+ hours?)\b|\b(?:only on weekends?|on weekends? only)\b', re.I)
+EMPLOYEE_REFERENCES = (
+    re.compile(r'\b(?i:employee|worker)(?:\s+(?i:id))?\s+([A-Za-z][\w.-]*)'),
+    re.compile(r'\b(?i:would|does|did|will|can)\s+([A-Z][\w-]*)\s+(?i:work|cost|earn|take home|get paid|clock in)\b'),
+    re.compile(r"\b([A-Z][\w-]*)['’]s\s+(?i:shifts?|schedule|hours|wages|pay|payroll|availability)\b"),
+    re.compile(r'\b(?i:shifts?|schedule|work hours)\s+(?i:for)\s+([A-Z][\w-]*)'),
+)
 COMMITMENTS = re.compile(r'\b(?:keep|preserve|protect|lock|retain)\b.{0,50}\b(?:approved|confirmed|existing|committed|published)\b.{0,20}\b(?:shifts?|assignments?|schedule|roster|commitments?)\b', re.I)
 SEQUENTIAL = re.compile(r'\b(?:replan|revise|reoptimize|reschedule)\b|\b(?:update|recalculate)\b.{0,55}\b(?:staffing|schedule|shift plan|remaining|next week|roster)\b', re.I)
 SERVICE_TARGET = re.compile(r'\b(?:service (?:target|level target|guarantee)|sla|queue-aware)\b|\b(?:wait(?:ing)?(?: time)?s?|queues?|backlog)\b.{0,30}\b(?:under|below|within|at most|less than|no more than)\b', re.I)
@@ -98,25 +105,33 @@ def _requested_business(message: str) -> str | None:
 def _named_scope(message: str, planner) -> str | None:
     if re.search(r'\b(?:named|individual|specific) (?:workers?|people|employees?|staff)\b|\b(?:employees? by name|assign real employees|staff per person)\b', message, re.I):
         return 'individual employees'
+    known = {value.casefold() for value in (*planner.locations, *planner.roles)}
+    known.update({'for', 'and', 'staff', 'shift', 'the', 'this', 'that', 'all', 'only', 'team', 'schedule', 'what', 'current', 'my', 'it', 'next', 'on', 'a', 'an', 'our',
+                  'worker', 'employee', 'person', 'headcount', 'capacity', 'coverage', 'based', 'around', 'according', 'from', 'with', 'more',
+                  'availability', 'rules', 'requirements', 'constraints', 'qualification', 'preference', 'wage', 'pay', 'payroll',
+                  'hour', 'time', 'cost', 'role', 'limit', 'id', 'site', 'location', 'branch', 'store', 'at', 'by', 'in', 'will',
+                  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
+                  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'today', 'tomorrow', 'christmas'})
+
+    def unknown(value):
+        return value.casefold() not in known and value.casefold().rstrip('s') not in known
+
+    for reference in EMPLOYEE_REFERENCES:
+        for candidate in reference.finditer(message):
+            name = candidate.group(1).rstrip('.')
+            if unknown(name):
+                return name
     match = re.search(r'\b(?i:schedule|assign|roster|keep|is|was|can)\s+([A-Z][A-Za-zÀ-ÖØ-öø-ÿ\-]*(?:\s+(?i:and)\s+[A-Z][A-Za-zÀ-ÖØ-öø-ÿ\-]*)*)', message)
     if not match:
         match = re.search(r'\b(?:schedule|assign|roster|keep)\s+([A-Za-z][\w-]*\s+and\s+[A-Za-z][\w-]*)(?=\s|\W|$)', message, re.I)
     if not match:
-        match = re.search(r'^\s*(?:please\s+)?(?:schedule|assign|roster)\s+([A-Za-z][\w-]*)', message, re.I)
+        match = re.search(r'\b(?:schedule|assign|roster|keep)\s+([A-Za-z][\w-]*)(?=\s+(?:only|exclusively|cannot|can only|confirmed))|^\s*(?:please\s+)?(?:schedule|assign|roster)\s+([A-Za-z][\w-]*)', message, re.I)
     if not match:
         match = re.search(r'\b(?:can|could|would)\s+you\s+(?:schedule|assign|roster)\s+([A-Za-z][\w-]*)', message, re.I)
     if not match:
         return None
-    people = match[1].split()
-    known = {value.casefold() for value in (*planner.locations, *planner.roles)}
-    known.update({'for', 'and', 'staff', 'shift', 'the', 'this', 'that', 'all', 'only', 'team', 'schedule', 'what', 'current', 'my', 'it', 'next', 'on', 'a', 'an', 'our',
-                  'worker', 'employee', 'person', 'headcount', 'capacity', 'coverage', 'based', 'around', 'according', 'from', 'with', 'more',
-                  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
-                  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'today', 'tomorrow', 'christmas'})
-    for token in people:
-        if token.casefold().rstrip('s') not in known and token.casefold() not in known:
-            return match[1]
-    return None
+    name = next(group for group in match.groups() if group)
+    return name if any(unknown(token) for token in name.split()) else None
 
 
 def validate_intent(planner, q: Query, *, capabilities=PUBLISHED_CAPABILITIES, handled=(), uploaded=True, today=None, has_context=False) -> IntentValidation:
@@ -155,6 +170,14 @@ def validate_intent(planner, q: Query, *, capabilities=PUBLISHED_CAPABILITIES, h
         requested_names = {re.sub(r'[\s_-]+', '', name.casefold()) for name in (location[1], location[1] + location[2])}
         if known.isdisjoint(requested_names):
             add('location', location[1], 'ambiguous', f'Unknown location {location[1]}. Choose a location in the current workspace.')
+    if match := WAGE_SCOPE.search(message):
+        value = match[1]
+        normal = lambda name: re.sub(r'[\s_-]+', '', name.casefold()).rstrip('s')
+        known = {normal(name) for name in (*planner.locations, *planner.roles)}
+        reserved = {'all', 'each', 'every', 'today', 'tomorrow', 'next', 'last', 'this', 'christmas', 'thanksgiving', *WEEKDAYS, *SHORT_DAYS}
+        first_word = value.casefold().split()[0]
+        if normal(value) not in known and first_word not in reserved and first_word[:3] not in MONTHS:
+            add('scope', value, 'ambiguous', f'Is {value} a location, role, or employee? Choose a supported scope before calculating wages.')
     if OTHER_HOLIDAY.search(message) and q.date is None:
         add('dates', 'holiday dates', 'ambiguous', 'Enter the holiday dates as an explicit date or date range.')
 
@@ -259,7 +282,7 @@ def fixed_scope_problem(message: str) -> str | None:
     if BUDGET.search(message) or SERVICE_TARGET.search(message):
         return 'This operational preview reports modeled wages and service. It cannot enforce a new hard wage or service target from chat.'
     if (EMPLOYEE_RULE.search(message) or COMMITMENTS.search(message) or SEQUENTIAL.search(message)
-            or re.search(r'\b(?:schedule|assign|keep)\s+[A-Z][a-z]+\b|\bnamed employees?\b', message)):
+            or _named_scope(message, SimpleNamespace(locations=(), roles=('checkout', 'server')))):
         return 'This operational preview calculates role capacity. Use an appropriate workforce workflow for named assignments or revised commitments.'
     if OUTSIDE.search(message):
         return 'I can answer workforce-planning questions using the selected operational preview.'

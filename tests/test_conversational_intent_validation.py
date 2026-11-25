@@ -55,6 +55,13 @@ def message(client, planner, text, conversation=None):
     ('Schedule Maria and John only on weekends', 'named_scheduling'),
     ('schedule maria', 'named_scheduling'),
     ('Could you schedule maria on weekends only?', 'named_scheduling'),
+    ('What would Maria cost next week?', 'named_scheduling'),
+    ('How much does Maria work next week?', 'named_scheduling'),
+    ('How much does worker Maria cost next week?', 'named_scheduling'),
+    ('Calculate wages for employee Maria next week.', 'named_scheduling'),
+    ('Show John’s shifts Monday.', 'named_scheduling'),
+    ('List shifts for Maria on Monday.', 'named_scheduling'),
+    ('Friday wages for West', 'scope'),
     ('Plan staffing for Labor Day next week.', 'dates'),
     ("Use bakery demand to generate next week's staffing plan.", 'business'),
     ('Staff at the Paris warehouse and North next week.', 'location'),
@@ -71,6 +78,8 @@ def message(client, planner, text, conversation=None):
     ('Write a poem about our staffing plan.', 'operation'),
     ('Show labor cost at Paris.', 'scope'),
     ('Plan for Christmas week 2027.', 'dates'),
+    ('Forecast demand for June 2030.', 'dates'),
+    ('Forecast demand for June.', 'dates'),
     ('Find staffing with demand unchanged and demand up 20 percent.', 'scope'),
     ('Plan next calendar week and this calendar week.', 'dates'),
     ('Staff at north and south for tomorrow.', 'location'),
@@ -200,3 +209,13 @@ def test_wrong_model_operation_gets_no_credit_for_the_rules_recovery(planner):
     assert result.scope['location'] == 'north'
     assert result.tools_used == ['staffing_plan']
     assert not result.model_routed
+
+
+def test_named_month_uses_explicit_year_and_preserves_a_supported_day(planner):
+    with make_router(planner, None) as client:
+        future = message(client, planner, 'Forecast demand for June 2030.')
+        ambiguous = message(client, planner, 'Forecast demand for June.')
+        dated = message(client, planner, 'Forecast demand for May 3.')
+    assert '2030-06-01 to 2030-06-30' in future['reply'] and future['run_id'] is None
+    assert 'Which year should I use for June?' in ambiguous['reply'] and ambiguous['run_id'] is None
+    assert dated['scope']['start'] == dated['scope']['end'] == '2026-05-03' and dated['run_id']

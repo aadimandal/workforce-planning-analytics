@@ -1,6 +1,7 @@
 """Resolve calendar and historical periods against their explicit reference dates."""
 from __future__ import annotations
 
+from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 import re
@@ -14,6 +15,12 @@ from planning_calendar import is_closed_date
 ISO_DATE = re.compile(r'\b\d{4}-\d{1,2}-\d{1,2}\b')
 ISO_RANGE = re.compile(r'(\b\d{4}-\d{1,2}-\d{1,2}\b)\s+(?:to|through|until|and)\s+(\b\d{4}-\d{1,2}-\d{1,2}\b)', re.I)
 CHRISTMAS = re.compile(r'\b(?:christmas|xmas)(?:\s+of)?(?:\s+(\d{4}))?(?:\s+week)?(?:\s+(\d{4}))?\b', re.I)
+MONTH_NUMBER = {name: index for index, name in enumerate(
+    ('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'), 1)}
+NAMED_MONTH = re.compile(
+    r'\b(?:for|during|in)\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|'
+    r'aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b(?:[ ,]+(\d{4})(?!\d))?', re.I)
+MONTH_DAY = re.compile(r'\s+\d{1,2}(?!\d)')
 
 
 def history_mode(message: str) -> str | None:
@@ -46,6 +53,18 @@ def monday(day: date) -> date:
 def parse_date(value: str) -> date:
     parts = [int(part) for part in value.split('-')]
     return date(*parts)
+
+
+def named_month_window(message: str) -> tuple[date, date] | None:
+    match = NAMED_MONTH.search(message)
+    if match is None:
+        return None
+    if match[2] is None:
+        if MONTH_DAY.match(message[match.end():]):
+            return None  # The explicit day stays with the normal date parser.
+        raise ValueError(f'Which year should I use for {match[1].capitalize()}? You can also enter an explicit date range.')
+    year, month = int(match[2]), MONTH_NUMBER[match[1][:3].casefold()]
+    return date(year, month, 1), date(year, month, monthrange(year, month)[1])
 
 
 @dataclass(frozen=True)
@@ -85,6 +104,9 @@ def resolve_history_window(planner, query, *, today: date | None = None) -> Hist
         if specified:
             start, end = parse_date(specified[0]), parse_date(specified[-1])
             mode = 'dated_history'
+        elif month := named_month_window(query.raw):
+            start, end = month
+            mode = 'dated_history'
         elif not mode and query.history_range:
             start, end = map(parse_date, query.history_range)
             mode = 'dated_history'
@@ -108,8 +130,9 @@ def resolve_history_window(planner, query, *, today: date | None = None) -> Hist
         else:
             mode = 'historical'
             start, end = max(dates[0], history_end - timedelta(days=27)) if dates else history_end, history_end
-    except (ValueError, OverflowError):
-        return HistoryWindow(history_end, history_end, reference, 'historical', 'Enter valid historical dates.')
+    except (ValueError, OverflowError) as error:
+        detail = str(error) if str(error).startswith('Which year should I use') else 'Enter valid historical dates.'
+        return HistoryWindow(history_end, history_end, reference, 'historical', detail)
 
     problem = None
     if start > end:
@@ -142,4 +165,4 @@ def forecast_date_window(planner, message: str, *, today: date | None = None) ->
         return start, start + timedelta(days=6)
     if match := ISO_RANGE.search(message):
         return parse_date(match[1]), parse_date(match[2])
-    return None
+    return named_month_window(message)
