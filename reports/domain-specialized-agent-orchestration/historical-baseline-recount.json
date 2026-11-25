@@ -1,0 +1,84 @@
+{
+  "frozen_rules_and_learned": {
+    "learned_selected": {
+      "cases": 46,
+      "correct_review": 8,
+      "eligible": 21,
+      "exact": 22,
+      "unsafe_review": 0
+    },
+    "rules_guard": {
+      "cases": 46,
+      "correct_review": 18,
+      "eligible": 21,
+      "exact": 37,
+      "unsafe_review": 0
+    }
+  },
+  "historical_llm_decoder_sha256": "5dc248d37718936cc4868b37dc09d2dbcc81c9e1937ee8487b64856a99a7e3b2",
+  "historical_local_model_arms": {
+    "gemma4:e2b-it-q4_K_M": {
+      "direct": {
+        "cases": 36,
+        "correct_review": 0,
+        "decode_errors": 0,
+        "eligible": 16,
+        "exact": 0,
+        "review_on_ineligible": 5
+      },
+      "evidence": {
+        "cases": 36,
+        "correct_review": 0,
+        "decode_errors": 0,
+        "eligible": 16,
+        "exact": 0,
+        "review_on_ineligible": 11
+      }
+    },
+    "qwen2.5:1.5b": {
+      "direct": {
+        "cases": 36,
+        "correct_review": 0,
+        "decode_errors": 0,
+        "eligible": 16,
+        "exact": 0,
+        "review_on_ineligible": 10
+      },
+      "evidence": {
+        "cases": 36,
+        "correct_review": 0,
+        "decode_errors": 0,
+        "eligible": 16,
+        "exact": 0,
+        "review_on_ineligible": 7
+      }
+    },
+    "qwen3:4b": {
+      "direct": {
+        "cases": 36,
+        "correct_review": 0,
+        "decode_errors": 0,
+        "eligible": 16,
+        "exact": 0,
+        "review_on_ineligible": 16
+      },
+      "evidence": {
+        "cases": 36,
+        "correct_review": 0,
+        "decode_errors": 0,
+        "eligible": 16,
+        "exact": 0,
+        "review_on_ineligible": 17
+      }
+    }
+  },
+  "input_sha256": {
+    "outputs/local-evidence/edelman-grand-challenge/ai/frozen-corpus.json": "159ad4aceddcb9e9cc2e7848ec7de4083925e84c6b9f7646f8856e1fcbf1f15f",
+    "outputs/local-evidence/edelman-grand-challenge/ai/manifest.json": "d74e5bd344b1b144606446b2ad091b461308cfd700e7f7a08911897cdc81ad41",
+    "outputs/local-evidence/edelman-grand-challenge/ai/predictions.json": "b05b992a7ccd06e645e8ff083509abfb6b04e6c7a2b3490e7be93fee9ee5ac92",
+    "outputs/local-evidence/edelman-local-intelligence/comparison/gemma4-held.json": "5aa667763eb7b66132f7380b5cdd515025ec09c2d1538d4456e7e956cc6224ae",
+    "outputs/local-evidence/edelman-local-intelligence/comparison/qwen25-held.json": "3ac44fb6b80929779ea4c3f7b816b0a6e22a5f6c6f93911f15d766fa7dc7888f",
+    "outputs/local-evidence/edelman-local-intelligence/comparison/qwen3-held.json": "f8314701f432a8b428a9fa6bc513ad3cd982c9d180f64a963ad961c496999227"
+  },
+  "method": "Independently compare complete normalized requirements and decision. Decode retained LLM raw responses with the historical arm-specific decoder before scoring."
+}
