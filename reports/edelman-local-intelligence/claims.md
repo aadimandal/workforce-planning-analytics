@@ -1,0 +1,16 @@
+# Updated competition claims register
+
+| Claim | Evidence and denominator | Submission use |
+| --- | --- | --- |
+| Two authorized open local models completed installation and held inference on the test Mac. | Publisher licenses and exact registry manifests. Three model tags and two fixed response formats yielded 216 fresh held generations over 36 cases. | Hardware and methods claim only. No quality ranking across unrelated applications. |
+| A larger model extracted more exact amounts in the direct schema. | Qwen3 4B recovered 30/33 annotated amounts compared with 4/33 for Qwen2.5 1.5B. Its unsafe review count also increased from 10/20 to 16/20, and exact formulations stayed at 0/36. | Use to explain why typed verification and cautious model selection matter. |
+| The product verified additional wage paraphrases on a familiar regression. | 5/10 valid prompts correctly entered review versus 0/10. Across all 28, 23 matched expectation versus 18 previously. The older 60-template regression remained 60/60. | Use only with the familiar denominator. The separate held supported set remained 0/16 in the frozen evaluation. |
+| The assistant can trace a reviewed named absence to a repaired schedule. | One synthetic exact-ID case proves review, immutable approval, separate protected release, retained source and recomputed Excel result. | Demonstrate as one verified workflow. |
+| Exact local capacity bounds can explain selected schedule infeasibility. | Eight independent constructed tests include a three-slot location example with capacity at most two. A separate time-coupled case remained unexplained by local bounds. | Use the demonstrated certificate and limitation. General minimal conflict identification remains open. |
+| The fixed-coverage wage–disruption comparison matched an independent exhaustive reference. | All 119 points across 24 configurations, including 110 optima and nine infeasibilities. At 2%, 13/19 feasible small cases reduce edits. | Use with bounded synthetic scope and exact paid-time accounting. |
+| Low additional wages can always preserve the roster. | In the 60-worker stress case, 10% more wages reduced 330 edits only to 282. Two edits cost $2,036.88 extra. | Exclude as a general claim. Present the measured trade-off and contrasting case sizes. |
+| Restricted external optimizer parity remains reproducible. | Current product MILP and independent exact flow matched wage minima on the same 30 restricted INRC-II cases. | State fixed H1/H2/H4 subset, simulated wages and absent official standings. |
+| The product saves manager time, payroll or actual waiting time. | No human participants and no business deployments. Coverage was enforced in the comparisons. Service waits were studied previously under separate modeling assumptions. | Exclude realized outcome claims until an authorized field study supplies the denominator and comparison. |
+| Zero paid inference and hosted infrastructure expenditure in this sprint. | Two authorized public model downloads, local inference, Gemini disabled, no billing and no hosted workflow. | Include as an implementation constraint and actual execution receipt. |
+
+[Raw model and app comparison](comparison-results.md) · [Verified compiler](compiler.md) · [Infeasibility evidence](infeasibility.md) · [Exact frontier](frontier-results.md)

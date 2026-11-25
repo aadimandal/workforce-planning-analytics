@@ -23,6 +23,8 @@ The local research branch starts at `bb2aeeff63d9490bdec0d6d977a36e85846f42e1`, 
 
 The follow-up adds local model selection, a guarded optional Gemini adapter, an independently checked wage-language gate and fresh live local model evidence. [Architecture and recommendation](zero-cost-ai.md) · [Exact model sizes and resources](zero-cost-local-models.md) · [Gemini Free setup](free-gemini.md) · [Formulation results](zero-cost-formulation-results.md)
 
+A subsequent local branch benchmarks the authorized Qwen3 and Gemma models, extends exact requirement compilation, and compares wage and disruption alternatives. [Follow-on local intelligence dossier](../edelman-local-intelligence/README.md)
+
 ## Research dossier
 
 1. [Competition eligibility, historical rubric, winners, literature, and differentiation](competition-and-literature.md)
