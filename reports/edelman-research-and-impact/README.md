@@ -19,6 +19,10 @@ The local research branch starts at `bb2aeeff63d9490bdec0d6d977a36e85846f42e1`, 
 | Queueing | Synthetic checkout and actual retail arrival inputs yielded useful modeled wage–wait frontiers with matched random scenarios and service-time sensitivity. | Wages, observed waiting, staffing and service times are missing from the retail observations. No simulated outcome establishes an actual guarantee. |
 | Usability and impact | Automated browser and independent engineering checks, study and pilot instruments, and an editable impact worksheet. | Zero participants, zero businesses, zero measured manual/AI comparator results, and no outcomes eligible for realized-impact claims. |
 
+## Zero-cost AI follow-up
+
+The follow-up adds local model selection, a guarded optional Gemini adapter, an independently checked wage-language gate and fresh live local model evidence. [Architecture and recommendation](zero-cost-ai.md) · [Exact model sizes and resources](zero-cost-local-models.md) · [Gemini Free setup](free-gemini.md) · [Formulation results](zero-cost-formulation-results.md)
+
 ## Research dossier
 
 1. [Competition eligibility, historical rubric, winners, literature, and differentiation](competition-and-literature.md)

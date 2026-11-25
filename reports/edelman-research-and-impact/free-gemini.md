@@ -1,0 +1,35 @@
+# Optional Gemini Free integration
+
+Google's official Gemini Developer API documentation was reviewed on November 25, 2026. The optional external adapter uses the standard synchronous Developer API and is disabled by default. The release tests use mocked HTTP responses. No live Gemini requests, API-key inspection, Cloud setup, billing changes, or charges occurred during this work.
+
+## Model eligibility
+
+The official pricing page lists zero input and output charges for standard generation within the Free tier on these text-capable models. The output pricing category includes thinking tokens. Each listed model supports JSON-schema output and function calling. The adapter sends one text prompt and an operation-label schema. It leaves provider tools and all paid consumption options disabled.
+
+| Model | Standard Free input / output | Published input or context limit | Published synchronous output limit | Adapter status |
+| --- | ---: | ---: | ---: | --- |
+| [Gemini 3.5 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite) | $0 / $0 | 1,048,576 input tokens | 65,536 tokens | Default external candidate |
+| [Gemini 3.8 Flash](https://aistudio.google.com/docs/models/gemini-3.8-flash) | $0 / $0 | 1,048,576 input tokens | 65,536 tokens | Optional allowlisted comparison |
+| [Gemini 4 Hydrogen](https://aistudio.google.com/docs/models/gemini-4-hydrogen) | $0 / $0 | 1,048,576 shared input/output tokens | 65,536 tokens | Optional allowlisted comparison |
+| [Gemini 3.6 Flash](https://aistudio.google.com/docs/models/gemini-3.6-flash) | $0 / $0 | 1,048,576 input tokens | 65,536 tokens | Documented candidate outside the application allowlist |
+| [Gemini 3.1 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.1-flash-lite) | $0 / $0 | 1,048,576 input tokens | 65,536 tokens | Documented candidate outside the application allowlist. Earliest published retirement May 7, 2027 |
+
+Google lists no announced shutdown for any of the three allowlisted models. Gemini 2.5 Flash is deprecated and its API requests begin routing to Gemini 3.5 Flash-Lite on December 1, 2026. Product aliases with automatic redirects, limited-access legacy models and paid tiers are outside the adapter allowlist. [Standard pricing](https://aistudio.google.com/docs/pricing) · [Model deprecations](https://aistudio.google.com/docs/deprecations) · [Structured outputs](https://aistudio.google.com/docs/structured-output) · [Function calling](https://aistudio.google.com/docs/function-calling)
+
+The model's token window and the project's quota are separate. Google applies requests per minute, input tokens per minute and requests per day per project, across its keys. Daily limits reset at Pacific midnight. Some models have other limits. AI Studio shows the active project/model numbers and Google documents that capacity can vary. The configured account's exact quota was unavailable because no project or external call was authorized. An authorized benchmark should record RPM, TPM and RPD before scoring, reserve a request budget below those bounds, and keep the uncompleted denominator if limits stop a run. [Rate limits](https://aistudio.google.com/docs/rate-limits)
+
+The United States is listed as a supported region. The current terms require adults, limit client availability to supported regions and require Paid Services for API clients made available to users in the EEA, Switzerland or the United Kingdom. Those deployments should use local mode under this project's zero-cost mandate. Some Free projects require Google's mobile verification. [Available regions](https://aistudio.google.com/docs/available-regions) · [Account verification](https://aistudio.google.com/docs/verification) · [Gemini API Additional Terms](https://aistudio.google.com/docs/terms)
+
+## Manual setup for an authorized project
+
+1. In Google AI Studio, use a dedicated active Gemini Developer API project with the **Free** tier and verify in Google Cloud Billing that it has no linked billing account. Complete any Free project verification Google requires. Keep trials, payment methods, tier upgrades, and automatic recharge out of this setup. Check the selected model's active rate limits in AI Studio. [Google billing and usage tiers](https://aistudio.google.com/docs/billing) · [Current project quotas](https://aistudio.google.com/rate-limit)
+2. Create a Developer API key scoped to that project. Store it only in the server environment or the repository's Git-ignored local `.env` with restrictive permissions. Set `WPA_GEMINI_API_KEY` to the key, `WPA_GEMINI_ENABLED=1`, and `WPA_GEMINI_FREE_TIER_VERIFIED=1` after manually confirming the unbilled project. Optionally set `WPA_GEMINI_MODEL` to an exact allowlisted model id. The default is `gemini-3.5-flash-lite`. Use the official key guide to choose a supported key type and restriction. [Developer API credentials](https://aistudio.google.com/docs/api-key)
+3. Restart the local backend and select the Gemini sample option for an eligible built-in synthetic question. Use a fresh sample conversation. Keep unreviewed questions and private workspaces on the local model or deterministic pathway. Disable the server integration by setting `WPA_GEMINI_ENABLED=0` and restarting the backend.
+
+The environment verification flag records the operator's project check. An API key and a successful response provide no independent billing attestation. The status endpoint reports local configuration readiness without contacting Google or exposing the credential. Recheck the dedicated project after account or billing changes. The application makes no requests to create or modify Google projects, switch plans, or buy quota.
+
+## Data and transport boundaries
+
+Google's Free service terms allow the use of prompts and responses for product improvement and allow human review of submitted content. The application's stronger data boundary uses the shared static system routing prompt, a static schema built from the tool registry, and one of a closed list of published synthetic questions. The adapter discards all caller-supplied system text, transcript history and metadata. Employee records, spreadsheets, workspace data, private conversation history and calculation outputs stay on the host. The key appears only in the developer authentication header.
+
+The adapter makes a single HTTPS request to the fixed official `generateContent` endpoint. Redirects, environment proxy settings and remote tools are disabled. The request is capped at 256 output tokens with a 15-second HTTP timeout. Quota exhaustion, invalid credentials, transport failure and malformed or unsupported responses produce safe failure codes for the local fallback. The application validates the proposed operation against its independently resolved intent before running any estimator or optimizer. Mock tests cover these boundaries and the configured-but-unverified state. [Google data terms](https://aistudio.google.com/docs/terms#data-use-unpaid) · [REST API reference](https://aistudio.google.com/api-reference/generate-content) · [Adapter tests](../../tests/test_gemini_provider.py)

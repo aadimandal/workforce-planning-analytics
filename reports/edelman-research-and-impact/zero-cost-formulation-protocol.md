@@ -1,0 +1,19 @@
+# Frozen local-model formulation protocol
+
+The original wage-cap evaluation is preserved. This follow-up uses its 60 held amount variants and 28 independently authored application challenge prompts with distinct language from those templates. The challenge includes ten expected reviews and 18 expected blocks across monetary paraphrases, dated/location-specific caps, coverage policy, soft preferences, employee conditions, held commitments, service targets, unsupported currencies and unclear scopes. The engineering annotations and their intended distinctions were fixed before the live held run. The new 28 do not represent an independently adjudicated manager corpus.
+
+The live scorer compares two approaches with the same model tag and digest on the same prompts and synthetic workspace. The direct control reproduces the historical prompt and JSON schema. The second uses a typed review card that separates explicit dollar amount, date endpoints, site and coverage policy and permits a compact blocked response. Its parser performs only type checks and lossless unit/endpoint conversion. It receives no hints from the deterministic parser. Both use seed 317, temperature 0, 4,096 context and up to 180 output tokens. Request order alternates by case to reduce ordering differences. A development request warms weights before scoring. Every counted inference makes a fresh local HTTP call, and full receipts record prompt and generation counts. The same policy is available to any candidate installed locally. The 15 development requests were exercised for transport before the frozen held run. No held result was used to tune either raw model format.
+
+Exact score requires the correct review/block decision and all and only semantically matching required fields. The prior formula for precision, recall, material omission and unsupported review was retained. A format error never counts as a correct block. The measured application model-disabled path separately exercises authoritative guard and compiler behavior. A produced run on any case is unexpected because this challenge asks for reviewed budgets or clarification and never requests an unbounded calculation. Raw model offers never execute. Report wrong-plan generation only from actual application responses. Compare hosted providers only after independent cost and authorization verification.
+
+The intent guard's initial application run uncovered wrong plans on 11 new prompts. This is recorded as a discovery finding. The corrective test used five separately authored new paraphrases alongside the affected cases and an ordinary wage-estimate control. The raw evaluation inputs and raw model prompts stayed frozen. Distinguish replayed discovery cases from the independent safety checks.
+
+Benchmark script initial SHA-256 `983574a720cc458698025207bf3743029f143a81b93ff74d68048c4034e07df2`. The follow-up adds a transport preflight that requires affirmative cloud disablement, producing script SHA-256 `3a8aa8363ab7ed1813685e035d07f3149f4e23784fba1859c04221febe1e3002`. Frozen manifest file SHA-256 `5ab72bd57e4464fd0c0c94295c9cdd77d295daa9b83c108b8197073554bdd382`. Recompiling the manifest after the preflight update produced identical bytes.
+
+```sh
+python -m examples.edelman_zero_cost_formulation --mode manifest --output outputs/formulation-manifest.json
+python -m examples.edelman_zero_cost_formulation --mode live --model qwen2.5:1.5b --output outputs/formulation-live.json
+python -m examples.edelman_zero_cost_formulation --mode guarded --output outputs/formulation-guarded.json
+```
+
+The benchmark deliberately does not validate general mathematical formulations, score positive identity resolution, compare multi-agent workflows or establish workforce-manager usability. Keep the prior adaptive optimization and study evidence intact. [Original formulation protocol](formulation-protocol.md) · [Original competition evidence](README.md)
