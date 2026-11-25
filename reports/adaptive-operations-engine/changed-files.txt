@@ -1,0 +1,39 @@
+Change inventory relative to ea16989c432a6c0d9e42cb1a1ef60fe77b99a31d
+A = added, M = modified
+
+M	README.md
+A	backend/adaptive_planning.py
+A	backend/chat/adaptive.py
+M	backend/chat/parser.py
+M	backend/chat/router.py
+M	backend/main.py
+A	backend/named_scheduling.py
+M	backend/planning_runs.py
+A	examples/benchmark_adaptive_dialogue.py
+A	examples/benchmark_adaptive_forecast.py
+A	examples/benchmark_rolling_revisions.py
+A	frontend/e2e/adaptive.spec.ts
+A	frontend/src/adaptive-panel.tsx
+M	frontend/src/chat-model.ts
+M	frontend/src/chat-panel.tsx
+M	frontend/src/main.tsx
+A	reports/adaptive-operations-engine/README.md
+A	reports/adaptive-operations-engine/ai-evaluation.md
+A	reports/adaptive-operations-engine/changed-files.txt
+A	reports/adaptive-operations-engine/forecasting.md
+A	reports/adaptive-operations-engine/named-scheduling.md
+A	reports/adaptive-operations-engine/python-macos-arm64.txt
+A	reports/adaptive-operations-engine/rolling-math.md
+A	reports/adaptive-operations-engine/screenshots/adaptive-proposal-desktop.png
+A	reports/adaptive-operations-engine/screenshots/hard-budget-mobile.png
+A	reports/adaptive-operations-engine/validation.md
+A	src/planning_engine/named.py
+A	src/planning_engine/rolling.py
+M	src/planning_engine/workflow.py
+M	src/staffing_optimizer.py
+A	tests/test_adaptive_api.py
+A	tests/test_adaptive_forecast_benchmark.py
+A	tests/test_hard_budget_oracle.py
+A	tests/test_named_scheduling.py
+A	tests/test_named_scheduling_api.py
+A	tests/test_rolling_math.py

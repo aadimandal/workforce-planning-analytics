@@ -6,6 +6,8 @@ The React application opens in the assistant. Use it to review business requirem
 
 The intelligent planning sprint adds a readiness review that ties observed intervals, confirmed mappings and approved settings to the resulting plan. See the [sprint handover](reports/intelligent-planning-engine/README.md) for the published checkpoint, team setup, the approved-input workflow and benchmark results.
 
+The [adaptive operations handover](reports/adaptive-operations-engine/README.md) covers protected replans, hard wage budgets, the experimental named roster API and their local validation.
+
 ## Try the React and FastAPI planner locally
 
 Use Python 3.12 and Node.js 24 to match CI. From the repository root, run `python -m venv .venv`. Activate it with `.\.venv\Scripts\Activate.ps1` (PowerShell) or `source .venv/bin/activate` (macOS/Linux). Then install the analytical and API packages and start the server.
