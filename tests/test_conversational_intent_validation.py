@@ -54,6 +54,10 @@ def message(client, planner, text, conversation=None):
     ('I run a bakery, plan staff for Christmas week', 'business'),
     ('Schedule Maria and John only on weekends', 'named_scheduling'),
     ('schedule maria', 'named_scheduling'),
+    ('Could you schedule maria on weekends only?', 'named_scheduling'),
+    ('Plan staffing for Labor Day next week.', 'dates'),
+    ("Use bakery demand to generate next week's staffing plan.", 'business'),
+    ('Staff at the Paris warehouse and North next week.', 'location'),
     ('Schedule Astrid on Monday.', 'named_scheduling'),
     ('Generate a staffing plan enforcing no overtime.', 'employee_constraints'),
     ('Staff next week, but no one can work more than 8 hours a day.', 'employee_constraints'),
@@ -170,4 +174,29 @@ def test_invalid_model_scope_falls_back_to_an_independently_checked_scope(planne
 
     result = run_agent(Wrong(), planner, [], 'Staff next week at north.')
     assert result.scope['location'] == 'north'
+    assert not result.model_routed
+
+
+def test_literal_configured_role_and_location_followups_retain_the_supported_metric_and_dates(planner):
+    with make_router(planner, None) as client:
+        unresolved = message(client, planner, 'And the manager?')
+        original = message(client, planner, 'How much does staffing cost on Monday at north?')
+        south = message(client, planner, 'And at south?', original['conversation_id'])
+        manager = message(client, planner, 'And the manager?', original['conversation_id'])
+    assert unresolved['run_id'] is None
+    assert original['scope']['location'] == 'north'
+    assert south['scope']['location'] == manager['scope']['location'] == 'south'
+    assert south['understood'] == manager['understood'] == ['labor_cost']
+    assert south['scope']['start'] == manager['scope']['start'] == original['scope']['start']
+    assert manager['scope']['role'] == 'manager'
+
+
+def test_wrong_model_operation_gets_no_credit_for_the_rules_recovery(planner):
+    class WrongOperation(Misdirects):
+        def complete(self, system, transcript, tools):
+            return {'tool_calls': [{'name': 'labor_cost', 'id': 'wrong', 'args': {'location': 'north'}}]}
+
+    result = run_agent(WrongOperation(), planner, [], 'Staff next week at north.')
+    assert result.scope['location'] == 'north'
+    assert result.tools_used == ['staffing_plan']
     assert not result.model_routed

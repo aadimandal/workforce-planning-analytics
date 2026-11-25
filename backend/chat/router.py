@@ -235,7 +235,7 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 planner = planner.with_parent(conv.get("last_run_id"))
                 previous = conv["previous"] or planner.initial_query
                 q = parse(message, planner.locations, planner.roles, previous)
-                validation = validate_intent(planner, q, uploaded=bool(payload.dataset_id))
+                validation = validate_intent(planner, q, uploaded=bool(payload.dataset_id), has_context=conv["previous"] is not None)
                 q = validation.request
                 use_ai, note = ai_allowed(provider, bool(payload.dataset_id))
                 try:

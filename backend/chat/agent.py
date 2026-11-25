@@ -115,6 +115,9 @@ def run_agent(provider: Provider, planner: Planner, history: list[dict], message
                     validate_call(planner, name, args)
                 except ToolError as exc:
                     return Reply(f"The model proposed invalid tool arguments. {exc}", rejected_proposal=isinstance(exc, ProposalFormatError))
+                expected = NAMES.get(q.intent)
+                if not multiple and q.recognized and expected and name != expected:
+                    return rules_reply(planner, q)
                 if name in INTENT and not matches_scope(planner, q, args, multiple):
                     return rules_reply(planner, q)
                 # Only an operation grounded in the manager's resolved scope can run.

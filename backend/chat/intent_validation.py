@@ -36,7 +36,8 @@ BUSINESSES = tuple(re.compile(pattern, re.I) for pattern in (
     r'\b(?:call (?:center|centre)|contact (?:center|centre))\b',
     r'\b(?:clinic|salon|appointment[- ]based business)\b',
 ))
-BUSINESS_DECLARATION = re.compile(r'\b(?:i|we)\s+(?:run|operate|own|manage)\s+(?:(?:a|an|the|our)\s+)?([^,.;!?]+)|\b(?:for|at|in)\s+(?:(?:my|our|the|a|an)\s+)?([^,.;!?]+)', re.I)
+BUSINESS_DECLARATION = re.compile(r'\b(?:i|we)\s+(?:run|operate|own|manage)\s+(?:(?:a|an|the|our)\s+)?([^,.;!?]+)|\b(?:use|using|from|for|at|in)\s+(?:(?:my|our|the|a|an)\s+)?([^,.;!?]+)', re.I)
+QUALIFIED_LOCATION = re.compile(r'\b(?i:at|in|for|from)\s+(?:(?i:the)\s+)?([A-Z][\w-]*)\s+((?i:location|site|store|studio|warehouse|branch))\b')
 BUSINESS_SWITCH = re.compile(r'\b(?:switch|change|move)\b.{0,36}\bworkspace\b|\b(?:different|another|other|first|second) workspace\b|\b(?:in|from|for) (?:the )?workspace\b', re.I)
 BUDGET = re.compile(r'\b(?:hard|max(?:imum)?|strict|fixed)\s+(?:labor |labour |wage )?(?:budget|cap)\b'
                     r'|\b(?:under|within|below|cap|maximum|hard)\b.{0,28}\b(?:budget|spend)\b'
@@ -46,7 +47,7 @@ BUDGET = re.compile(r'\b(?:hard|max(?:imum)?|strict|fixed)\s+(?:labor |labour |w
                     r'|\b(?:under|below|within|maximum of)\s+\$'
                     r'|\b\$\s*\d[\d,.]*\s+(?:budget|ceiling|wage cap)\b', re.I)
 HISTORICAL_WAGES = re.compile(r'\b(?:payroll|paid hours|wages|spend|labou?r cost|actual staffing|actual shifts)\b', re.I)
-EMPLOYEE_RULE = re.compile(r'\b(?:employee|worker|staff) availability\b|\b(?:overtime|over time|(?:rest|meal|lunch|paid|unpaid) breaks?|break requirements|minimum rest|hours of rest|maximum daily hours|weekly work(?:ing)? hours|time off|absences?|skill requirements?|qualifications?|certifications?|travel time|split shifts?|on call)\b|\b(?:only|exclusively) (?:work|available)\b|\b(?:should|can|must) (?:not|never) work\b|\b(?:no one|nobody|each|every)\b.{0,40}\b(?:hours? (?:a|per|each) (?:day|week)|more than \d+ hours?)\b|\bonly on weekends?\b', re.I)
+EMPLOYEE_RULE = re.compile(r'\b(?:employee|worker|staff) availability\b|\b(?:overtime|over time|(?:rest|meal|lunch|paid|unpaid) breaks?|break requirements|minimum rest|hours of rest|maximum daily hours|weekly work(?:ing)? hours|time off|absences?|skill requirements?|qualifications?|certifications?|travel time|split shifts?|on call)\b|\b(?:only|exclusively) (?:work|available)\b|\b(?:should|can|must) (?:not|never) work\b|\b(?:no one|nobody|each|every)\b.{0,40}\b(?:hours? (?:a|per|each) (?:day|week)|more than \d+ hours?)\b|\b(?:only on weekends?|on weekends? only)\b', re.I)
 COMMITMENTS = re.compile(r'\b(?:keep|preserve|protect|lock|retain)\b.{0,50}\b(?:approved|confirmed|existing|committed|published)\b.{0,20}\b(?:shifts?|assignments?|schedule|roster|commitments?)\b', re.I)
 SEQUENTIAL = re.compile(r'\b(?:replan|revise|reoptimize|reschedule)\b|\b(?:update|recalculate)\b.{0,55}\b(?:staffing|schedule|shift plan|remaining|next week|roster)\b', re.I)
 SERVICE_TARGET = re.compile(r'\b(?:service (?:target|level target|guarantee)|sla|queue-aware)\b|\b(?:wait(?:ing)?(?: time)?s?|queues?|backlog)\b.{0,30}\b(?:under|below|within|at most|less than|no more than)\b', re.I)
@@ -103,6 +104,8 @@ def _named_scope(message: str, planner) -> str | None:
     if not match:
         match = re.search(r'^\s*(?:please\s+)?(?:schedule|assign|roster)\s+([A-Za-z][\w-]*)', message, re.I)
     if not match:
+        match = re.search(r'\b(?:can|could|would)\s+you\s+(?:schedule|assign|roster)\s+([A-Za-z][\w-]*)', message, re.I)
+    if not match:
         return None
     people = match[1].split()
     known = {value.casefold() for value in (*planner.locations, *planner.roles)}
@@ -116,7 +119,7 @@ def _named_scope(message: str, planner) -> str | None:
     return None
 
 
-def validate_intent(planner, q: Query, *, capabilities=PUBLISHED_CAPABILITIES, handled=(), uploaded=True, today=None) -> IntentValidation:
+def validate_intent(planner, q: Query, *, capabilities=PUBLISHED_CAPABILITIES, handled=(), uploaded=True, today=None, has_context=False) -> IntentValidation:
     requirements = []
     handled = set(handled)
     message = q.raw
@@ -146,6 +149,14 @@ def validate_intent(planner, q: Query, *, capabilities=PUBLISHED_CAPABILITIES, h
                        else f'The current workspace uses {planner.label}.' if planner.label
                        else 'The current workspace has a different planning source.')
             add('business', business, 'confirmation_required', f'{current} Select or configure a workspace for {business} before I plan staffing there.')
+
+    for location in QUALIFIED_LOCATION.finditer(message):
+        known = {re.sub(r'[\s_-]+', '', value.casefold()) for value in planner.locations}
+        requested_names = {re.sub(r'[\s_-]+', '', name.casefold()) for name in (location[1], location[1] + location[2])}
+        if known.isdisjoint(requested_names):
+            add('location', location[1], 'ambiguous', f'Unknown location {location[1]}. Choose a location in the current workspace.')
+    if OTHER_HOLIDAY.search(message) and q.date is None:
+        add('dates', 'holiday dates', 'ambiguous', 'Enter the holiday dates as an explicit date or date range.')
 
     history = history_mode(message)
     if history:
@@ -182,8 +193,6 @@ def validate_intent(planner, q: Query, *, capabilities=PUBLISHED_CAPABILITIES, h
                 start, days, window_problem = resolve_window(planner, q)
                 add('dates', f'{start.date()} to {(start + timedelta(days=days - 1)).date()}',
                     'unsupported' if window_problem else 'supported', window_problem or '')
-        elif OTHER_HOLIDAY.search(message):
-            add('dates', 'holiday dates', 'ambiguous', 'Enter the holiday dates as an explicit date or date range.')
 
     if named := _named_scope(message, planner):
         capability('named_scheduling', named,
@@ -229,6 +238,9 @@ def validate_intent(planner, q: Query, *, capabilities=PUBLISHED_CAPABILITIES, h
         add('role', ', '.join(explicit_roles), 'ambiguous', 'Choose one role or explicitly request all roles.')
     elif q.role:
         add('role', q.role)
+        if has_context and explicit_roles and re.fullmatch(
+                r'\s*(?:and|what about) (?:the )?' + re.escape(q.role) + r's?\s*[.?!]?\s*', message, re.I):
+            q = replace(q, recognized=True)
     if any(item is not None for item in (q.demand_change_pct, q.units_per_worker, q.role_cap)):
         add('staffing_constraints', 'resolved scenario assumptions')
     if ACKNOWLEDGMENT.fullmatch(message):
