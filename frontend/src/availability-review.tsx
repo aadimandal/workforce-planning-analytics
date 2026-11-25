@@ -11,7 +11,8 @@ export type AvailabilityAction = {mode:'availability';parent_schedule_id:string;
 type Review = {id:string;status:'proposed'|'approved';review_fingerprint:string;parent_schedule_id:string;roster_id:string;
   source_run_id?:string;change:Change&{display_name:string;timezone:string};
   impact:{current_availability:Period[];proposed_availability:Period[];affected_assignments:Assignment[];
-    protected_commitments:Commitment[];coverage_risk:CoverageRisk[];protected_wages_cent_minutes:number;parent_budget_cents:number|null};
+    protected_commitments:Commitment[];coverage_risk:CoverageRisk[];protected_wages_cent_minutes:number;parent_budget_cents:number|null;
+    parent_coverage_policy:'required'|'minimize_shortages'};
   approval?:{availability_id:string};latest_release?:Release|null;
   release_choices?:{id:string;status:string;reason:string;commitment_count:number;outstanding_wage_cent_minutes:number}[]};
 type Release = {id:string;status:'proposed'|'approved'|'applied'|'superseded';review_fingerprint:string;outstanding_wage_cent_minutes:number;
@@ -19,16 +20,48 @@ type Release = {id:string;status:'proposed'|'approved'|'applied'|'superseded';re
 type Repair = {schedule?:{id:string};result?:{estimated_labor_cost:number;total_modeled_wage_cost?:number;outstanding_wage_cent_minutes?:number;
   uncovered_worker_slots:number;repair?:{preserved_assignments:number;changed_assignments:number}};
   reason?:string;budget?:{minimum_budget_cents?:number;additional_budget_cents?:number}};
+type FrontierPoint = {kind:'minimum_wages'|'minimum_disruption'|'wage_allowance'|'assignment_edit_limit'; solver_status:string;
+  allowance_percent:number|null; maximum_assignment_edits:number|null; wage_cap_cent_minutes:number|null; wage_cent_minutes?:number;
+  assignment_edits?:number; uncovered_worker_intervals?:number; reason?:string; minimum_wage_cent_minutes?:number};
+type Frontier = {points:FrontierPoint[];hard_budget_cents:number|null;approved_parent_budget_cents:number|null;
+  protected_assignments:number;outstanding_wage_cent_minutes:number};
 const when = (value:string) => value.replace('T',' ').slice(0,16);
 const money = (value:number) => new Intl.NumberFormat(undefined,{style:'currency',currency:'USD',maximumFractionDigits:4}).format(value);
 const label = {unavailable:'Unavailable',available:'Additional availability',weekends_only:'Weekends only'};
 
 function wages(value:string) {
-  if(!/^\d+(?:\.\d{1,2})?$/.test(value)) throw new Error('Enter an explicit nonnegative dollar amount for each selected assignment.');
+  if(!/^\d+(?:\.\d{1,2})?$/.test(value)) throw new Error('Enter a nonnegative dollar amount with up to two decimal places.');
   const [amount, fraction=''] = value.split('.');
   const cents = Number(amount)*100+Number(fraction.padEnd(2,'0'));
   if(!Number.isSafeInteger(cents)) throw new Error('Enter a smaller dollar amount.');
   return cents;
+}
+
+function frontierLabel(point:FrontierPoint) {
+  if(point.kind==='minimum_wages') return 'Lowest wages';
+  if(point.kind==='minimum_disruption') return 'Fewest changes';
+  if(point.kind==='wage_allowance') return `Fewest changes with up to ${point.allowance_percent}% more wages`;
+  return `Lowest wages with at most ${point.maximum_assignment_edits} ${point.maximum_assignment_edits===1?'change':'changes'}`;
+}
+
+function RepairTradeoffs({comparison}:{comparison:Frontier}) {
+  return <section aria-label="Repair trade-offs"><h4>Repair trade-offs</h4>
+    <p>This comparison leaves the approved roster unchanged. Every verified result keeps full required coverage and {comparison.protected_assignments} protected assignments.</p>
+    {comparison.hard_budget_cents!==null&&comparison.hard_budget_cents!==comparison.approved_parent_budget_cents&&
+      <p>This comparison uses a separate wage cap of {money(comparison.hard_budget_cents/100)}.</p>}
+    {comparison.outstanding_wage_cent_minutes>0&&<p>All wages include {money(comparison.outstanding_wage_cent_minutes/6000)} in confirmed cancellation pay.</p>}
+    <div className="table" tabIndex={0}><table><thead><tr><th scope="col">Scenario</th><th scope="col">Wage cap</th><th scope="col">Modeled wages</th>
+      <th scope="col">Assignment changes</th><th scope="col">Coverage</th></tr></thead><tbody>
+      {comparison.points.map(point=><tr key={point.kind+String(point.allowance_percent)}><th scope="row">{frontierLabel(point)}</th>
+        <td>{point.wage_cap_cent_minutes===null?'No cap':money(point.wage_cap_cent_minutes/6000)}</td>
+        {point.wage_cent_minutes!==undefined?
+          <><td>{money(point.wage_cent_minutes/6000)}</td><td>{point.assignment_edits}</td>
+            <td>{point.uncovered_worker_intervals===0?'Full coverage':String(point.uncovered_worker_intervals)+' uncovered worker-intervals'}</td></>:
+          <td colSpan={3}>{point.reason??'A verified result is unavailable.'}{point.minimum_wage_cent_minutes!==undefined&&
+            <> Minimum verified wages {money(point.minimum_wage_cent_minutes/6000)}.</>}</td>}</tr>)}
+    </tbody></table></div>
+    <p>Moving one employee from an assignment to another can count as a removal and an addition. Percentage allowances use the lowest verified wages and respect the comparison cap.</p>
+  </section>;
 }
 
 function Windows({periods}:{periods:Period[]}) {
@@ -42,6 +75,7 @@ export function AvailabilityReview({workspace,action,onRoster}:{workspace:string
   const [review,setReview] = useState<Review|null>(null);
   const [release,setRelease] = useState<Release|null>(null);
   const [repair,setRepair] = useState<Repair|null>(null);
+  const [frontier,setFrontier] = useState<Frontier|null>(null);
   const [worker,setWorker] = useState('');
   const [releaseChoice,setReleaseChoice] = useState('');
   const [busy,setBusy] = useState('');
@@ -86,10 +120,21 @@ export function AvailabilityReview({workspace,action,onRoster}:{workspace:string
   async function calculate(event:React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if(!review?.approval) return;
+    const compare = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'frontier';
     const form = new FormData(event.currentTarget);
-    await perform('Calculating a repair proposal',async()=>{
-      const parent = await api<{schedule:{source_run_id:string;coverage_policy:string;budget_cents:number|null}}>(base+'/schedules/'+review.parent_schedule_id);
+    await perform(compare?'Calculating repair trade-offs':'Calculating a repair proposal',async()=>{
       const cap = String(form.get('budget')??'').trim();
+      if(compare){
+        setFrontier(null);
+        const limit = String(form.get('edit-limit')??'').trim();
+        if(limit&&!/^\d+$/.test(limit)) throw new Error('Enter a whole number of assignment changes.');
+        const maximum = limit?Number(limit):null;
+        if(maximum!==null&&(!Number.isSafeInteger(maximum)||maximum>24000)) throw new Error('Enter a smaller assignment-change limit.');
+        setFrontier(await api<Frontier>(base+'/repair-frontier',json({availability_change_id:review.id,release_id:release?.id??null,
+          budget_cents:cap?wages(cap):null,maximum_assignment_edits:maximum})));
+        return;
+      }
+      const parent = await api<{schedule:{source_run_id:string;coverage_policy:string;budget_cents:number|null}}>(base+'/schedules/'+review.parent_schedule_id);
       setRepair(await api<Repair>(base+'/schedules',json({source_run_id:parent.schedule.source_run_id,parent_schedule_id:review.parent_schedule_id,
         roster_id:review.roster_id,availability_id:review.approval!.availability_id,availability_change_id:review.id,
         release_id:release?.id??null,repair_objective:form.get('objective'),coverage_policy:parent.schedule.coverage_policy,
@@ -139,8 +184,15 @@ export function AvailabilityReview({workspace,action,onRoster}:{workspace:string
         <fieldset disabled={!!busy}><legend>Compare repair proposals</legend><div className="fields">
           <label>Repair objective <select name="objective"><option value="minimum_disruption">Minimize assignment changes</option><option value="lowest_cost">Minimize modeled wages</option></select></label>
           <label>Optional hard wage cap in USD <input name="budget" inputMode="decimal" placeholder="Use approved cap, if set"/></label></div>
-          <button>Calculate repair proposal</button></fieldset>
+          <button>Calculate repair proposal</button>
+          {review.impact.parent_coverage_policy==='required'&&<details>
+            <summary>Compare cost and assignment changes</summary>
+            <label>Optional assignment-change limit <input name="edit-limit" inputMode="numeric" placeholder="For the comparison only"/></label>
+            <p>The comparison uses the wage cap above, or the approved cap when blank.</p>
+            <button value="frontier">Compare cost and edits</button></details>}
+        </fieldset>
       </form>}
+      {frontier&&<RepairTradeoffs comparison={frontier}/>}
       {repair?.schedule&&repair.result&&<><p>{money(repair.result.total_modeled_wage_cost??repair.result.estimated_labor_cost)} total modeled wages · {repair.result.uncovered_worker_slots} uncovered worker-intervals.</p>
         {!!repair.result.outstanding_wage_cent_minutes&&<p>Includes {money(repair.result.outstanding_wage_cent_minutes/6000)} in confirmed cancellation pay.</p>}
         {repair.result.repair&&<p>{repair.result.repair.preserved_assignments} exact assignments preserved · {repair.result.repair.changed_assignments} removals and additions.</p>}

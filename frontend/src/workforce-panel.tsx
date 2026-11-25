@@ -15,6 +15,9 @@ type Comparison = {matched_dates:string[]; appended_dates:string[]; previous_mat
 type Plan = {schedule:Schedule; result:{assignments:Assignment[]; estimated_labor_cost:number; total_modeled_wage_cost?:number; outstanding_wage_cent_minutes?:number; paid_hours:number; active_hours:number;
   uncovered_worker_slots:number; comparison?:Comparison}};
 type Infeasible = {solver_status:string; reason?:string; budget?:{minimum_budget_cents?:number; additional_budget_cents?:number};
+  work_time_conflicts?:{worker_id:string; date:string; period_type:string; outside_paid_minutes:number; limit_paid_minutes:number}[];
+  capacity_evidence?:{finding_count:number; findings:{kind:string; location_id?:string; role_ids?:string[]; bucket_start:string;
+    required:number; capacity_upper_bound:number; shortfall_lower_bound:number; constraint_groups:string[]}[]};
   diagnosis?:{conclusion:string; conflicting_group?:string; unchanged_constraints?:string; proof?:string}};
 type BudgetPoint = {schedule_id:string; limit_cents:number; wage_cent_minutes:number; weighted_shortage:number; uncovered_worker_intervals:number; efficient:boolean};
 type Workforce = {roster:Roster|null; availability:Snapshot|null; schedules:Schedule[]};
@@ -153,6 +156,19 @@ export function WorkforcePanel({workspace,planningInput,selected,onAsk}:{workspa
         {failure.diagnosis?.conflicting_group&&failure.diagnosis.conflicting_group!==failure.reason&&<p>{failure.diagnosis.conflicting_group}</p>}
         {failure.diagnosis?.unchanged_constraints&&<p>Held fixed in the test · {failure.diagnosis.unchanged_constraints}.</p>}
         {failure.diagnosis?.proof&&<p>{failure.diagnosis.proof}</p>}
+        {failure.capacity_evidence?.findings.length ? <details>
+          <summary>Review staffing limits for {failure.capacity_evidence.finding_count} coverage checks</summary>
+          <ul>{failure.capacity_evidence.findings.map((finding,index)=><li key={index}>
+            {dateTime(finding.bucket_start)} · {finding.location_id??'Simultaneous locations or roles'}
+            {finding.role_ids?.length ? ' · '+finding.role_ids.join(', ') : ''} ·
+            {finding.required} required and at most {finding.capacity_upper_bound} assignable.
+            {' '+finding.constraint_groups.map(group=>group.replaceAll('_',' ')).join(', ')}.
+          </li>)}</ul>
+        </details> : null}
+        {failure.work_time_conflicts?.length ? <ul>{failure.work_time_conflicts.slice(0,20).map(item=><li key={item.worker_id+item.date}>
+          {rosterNames.get(item.worker_id)??item.worker_id} · {item.period_type} starting {item.date} ·
+          {item.outside_paid_minutes} outside-plan paid minutes against a {item.limit_paid_minutes}-minute limit.
+        </li>)}</ul> : null}
         {failure.budget?.minimum_budget_cents!==undefined&&<p>Minimum feasible budget {money(failure.budget.minimum_budget_cents)}.</p>}
         {failure.budget?.additional_budget_cents!==undefined&&<p>Additional budget needed {money(failure.budget.additional_budget_cents)}.</p>}</div>}
     </section>

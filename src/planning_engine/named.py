@@ -21,6 +21,7 @@ from scipy.sparse import coo_matrix
 from staffing_optimizer import (
     ShiftConstraints, candidate_shifts, plan_result, validate_fixed_coverage, validate_requirements,
 )
+from .feasibility import capacity_evidence, outside_time_conflicts
 
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -524,8 +525,9 @@ def incidence(choices, req, fixed, width):
     return ordinary, fixed_rows
 
 
-def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, daily, budget_cents,
-                     repair_reference, outstanding_wage_cent_minutes, rest_clock):
+def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, daily, wage_ceiling,
+                     repair_reference, outstanding_wage_cent_minutes, rest_clock, *, cost_first,
+                     maximum_edits, solve_deadline):
     shortage_authorized = roster.coverage_policy == "minimize_shortages"
     weights = exact_weights(req, fixed) if shortage_authorized else []
     floors = [int(x) for x in [*req.required_headcount, *fixed.minimum_headcount]]
@@ -533,7 +535,9 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
     if not k:
         if not shortage_authorized and any(floors):
             return "infeasible", None, None
-        if budget_cents is not None and outstanding_wage_cent_minutes > 60 * budget_cents:
+        if maximum_edits is not None and len(repair_reference) > maximum_edits:
+            return "assignment_limit_infeasible", None, None
+        if wage_ceiling is not None and outstanding_wage_cent_minutes > wage_ceiling:
             return "budget_infeasible", None, outstanding_wage_cent_minutes
         return "optimal", [], None
     shortage_count = len(floors) if shortage_authorized else 0
@@ -571,6 +575,8 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
                     [1] * k + (floors if shortage_authorized else []))
     integrality = np.ones(size, dtype=np.uint8)
     deadline = monotonic() + TIME_LIMIT_SECONDS
+    if solve_deadline is not None:
+        deadline = min(deadline, solve_deadline)
 
     def solve(cost, linear_constraints):
         remaining = deadline - monotonic()
@@ -584,17 +590,27 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
 
     wages = [item.cost_sixtieth_cents for item in choices]
     wage_objective = wages + [0] * shortage_count
-    constraints = [matrix]
-    available = None if budget_cents is None else 60 * budget_cents - outstanding_wage_cent_minutes
-    if budget_cents is not None:
+    edit_coefficients = ([-1 if assignment_identity(item) in repair_reference else 1 for item in choices]
+                         if repair_reference is not None else None)
+    edit_objective = edit_coefficients + [0] * shortage_count if edit_coefficients is not None else None
+    hard_constraints = [matrix]
+    if maximum_edits is not None:
+        hard_constraints.append(LinearConstraint(np.array([edit_objective]), -np.inf,
+                                                 maximum_edits - len(repair_reference)))
+    constraints = list(hard_constraints)
+    available = None if wage_ceiling is None else wage_ceiling - outstanding_wage_cent_minutes
+    if wage_ceiling is not None:
         constraints.append(LinearConstraint(np.array([wage_objective]), -np.inf, available))
 
     def failure(status):
-        if status != "infeasible" or budget_cents is None:
+        if status != "infeasible":
             return status, None, None
-        uncapped_status, uncapped = solve(wage_objective, [matrix])
+        uncapped_failure = "assignment_limit_infeasible" if maximum_edits is not None else "infeasible"
+        if wage_ceiling is None:
+            return uncapped_failure, None, None
+        uncapped_status, uncapped = solve(wage_objective, hard_constraints)
         if uncapped is None:
-            return ("infeasible" if uncapped_status == "infeasible" else "budget_infeasible"), None, None
+            return (uncapped_failure if uncapped_status == "infeasible" else "budget_infeasible"), None, None
         minimum = sum(wage for wage, bit in zip(wages, uncapped.x) if round(bit) == 1)
         if (not np.allclose(uncapped.x, np.rint(uncapped.x), atol=1e-7, rtol=0)
                 or abs(minimum - uncapped.fun) >= 0.5 or minimum <= available):
@@ -610,10 +626,8 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
         optimum = int(round(first.fun))
         constraints.append(LinearConstraint(np.array([shortage_objective]), -np.inf, optimum))
     disruption_optimum = None
-    if repair_reference is not None:
-        # Adding |reference| to this signed objective gives exactly the symmetric difference.
-        edit_coefficients = [-1 if assignment_identity(item) in repair_reference else 1 for item in choices]
-        edit_objective = edit_coefficients + [0] * shortage_count
+    # Adding |reference| to this signed objective gives exactly the symmetric difference.
+    if edit_objective is not None and not cost_first:
         status, proposal = solve(edit_objective, constraints)
         if proposal is None:
             return failure("solver_error" if optimum is not None and status == "infeasible" else status)
@@ -623,17 +637,26 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
     if final is None:
         optimized = optimum is not None or disruption_optimum is not None
         return failure("solver_error" if optimized and status == "infeasible" else status)
+    wage_objective_value = final.fun
+    if cost_first:
+        constraints.append(LinearConstraint(np.array([wage_objective]), -np.inf, int(round(wage_objective_value))))
+        status, final = solve(edit_objective, constraints)
+        if final is None:
+            return ("solver_error" if status == "infeasible" else status), None, None
+        disruption_optimum = int(round(final.fun))
     if not np.allclose(final.x, np.rint(final.x), atol=1e-7, rtol=0):
         raise RuntimeError("The experimental solver returned a nonintegral assignment.")
     selected = [i for i, bit in enumerate(final.x[:k]) if round(bit) == 1]
     held = {i for i, item in enumerate(choices) if item.protected}
     actual_wages = sum(wages[i] for i in selected)
-    if not held.issubset(selected) or abs(actual_wages - final.fun) >= 0.5:
+    if not held.issubset(selected) or abs(actual_wages - wage_objective_value) >= 0.5:
         raise RuntimeError("The experimental solver did not reconcile protected assignments and wages.")
     if available is not None and actual_wages > available:
         raise RuntimeError("The solver returned an assignment above its exact wage budget.")
     if disruption_optimum is not None and sum(edit_coefficients[i] for i in selected) != disruption_optimum:
         raise RuntimeError("The solver did not reconcile the integer schedule disruption objective.")
+    if maximum_edits is not None and len(repair_reference) + sum(edit_coefficients[i] for i in selected) > maximum_edits:
+        raise RuntimeError("The solver returned a schedule above its assignment-change limit.")
     chosen = set(selected)
     realized = [max(0, floor - len(chosen.intersection(members)))
                 for floor, members in zip(floors, ordinary + fixed_rows)]
@@ -687,13 +710,26 @@ def daily_paid_time(roster, choices, weekly):
 def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: ShiftConstraints,
                 fixed_coverage: pd.DataFrame | None = None, *, budget_cents: int | None = None,
                 repair_reference: tuple[ProtectedShift, ...] | None = None,
-                outstanding_wage_cent_minutes: int = 0) -> dict:
+                outstanding_wage_cent_minutes: int = 0, cost_first: bool = False,
+                maximum_assignment_edits: int | None = None,
+                maximum_wage_cent_minutes: int | None = None, solve_deadline: float | None = None) -> dict:
     """Select named assignments, optionally minimizing edits to an authorized reference."""
     if budget_cents is not None:
         if (isinstance(budget_cents, (bool, np.bool_)) or not isinstance(budget_cents, Integral)
                 or not 0 <= budget_cents <= MAX_BUDGET_CENTS):
             raise ValueError(f"Supply a whole-cent wage budget from 0 through {MAX_BUDGET_CENTS}.")
         budget_cents = int(budget_cents)
+    wage_ceiling = budget_cents * 60 if budget_cents is not None else None
+    if maximum_wage_cent_minutes is not None:
+        if type(maximum_wage_cent_minutes) is not int or not 0 <= maximum_wage_cent_minutes <= 60 * MAX_BUDGET_CENTS:
+            raise ValueError("Supply an exact wage ceiling within the supported range of integer cent-minutes.")
+        wage_ceiling = maximum_wage_cent_minutes if wage_ceiling is None else min(wage_ceiling, maximum_wage_cent_minutes)
+    if maximum_assignment_edits is not None and (
+        type(maximum_assignment_edits) is not int or not 0 <= maximum_assignment_edits <= 2 * MAX_CHOICES
+    ):
+        raise ValueError("Supply a nonnegative integer assignment-edit limit within the supported range.")
+    if repair_reference is None and (cost_first or maximum_assignment_edits is not None):
+        raise ValueError("An assignment-edit objective or limit requires an exact prior schedule.")
     if (isinstance(outstanding_wage_cent_minutes, (bool, np.bool_)) or not isinstance(outstanding_wage_cent_minutes, Integral)
             or not 0 <= outstanding_wage_cent_minutes <= 60 * MAX_BUDGET_CENTS):
         raise ValueError("Supply nonnegative confirmed outstanding wages in integer cent-minutes within the supported budget range.")
@@ -755,9 +791,9 @@ def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: Sh
         return unavailable("infeasible", "Approved assignments conflict with the supplied minimum rest policy.",
                            code="protected_commitment_conflict", conflicts=issues)
     daily = daily_paid_time(roster, choices, ledger)
-    if any(prior > limit for prior, limit in ledger.values()):
+    if weekly_conflicts := outside_time_conflicts(ledger, "workweek"):
         return unavailable("infeasible", "Declared outside-plan paid time already exceeds a weekly limit.",
-                           code="workforce_infeasible")
+                           code="workforce_infeasible", work_time_conflicts=weekly_conflicts)
     protected_weekly = defaultdict(int)
     protected_daily = defaultdict(int)
     for item in protected:
@@ -779,15 +815,18 @@ def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: Sh
                            code="protected_commitment_conflict", conflicts=issues)
     if excessive_daily:
         return unavailable("infeasible", "Declared outside-plan paid time already exceeds a daily limit.",
-                           code="workforce_infeasible")
+                           code="workforce_infeasible", work_time_conflicts=outside_time_conflicts(daily, "day"))
     committed_wages = sum(item.cost_sixtieth_cents for item in protected)
     ordinary, fixed_rows = incidence(choices, req, fixed, width)
     status, selected, minimum = solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, daily,
-                                                budget_cents, reference, outstanding_wage_cent_minutes, rest_clock)
+                                                wage_ceiling, reference, outstanding_wage_cent_minutes, rest_clock,
+                                                cost_first=cost_first, maximum_edits=maximum_assignment_edits,
+                                                solve_deadline=solve_deadline)
     if selected is None:
         reason = {
             "infeasible": "No roster meets the selected coverage policy, protected shifts and hard workforce limits.",
             "budget_infeasible": "No roster satisfies the hard paid-wage budget and coverage policy.",
+            "assignment_limit_infeasible": "No roster meets the assignment-change limit under the hard workforce constraints.",
             "solver_error": "The solver did not establish a valid optimum.",
             "solver_limit": "The experimental solver reached its time limit before verifying an optimum.",
         }[status]
@@ -796,14 +835,19 @@ def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: Sh
         else:
             details = {"budget": budget_details(budget_cents, committed_wages, minimum=minimum,
                                                 outstanding=outstanding_wage_cent_minutes)}
-            if committed_wages + outstanding_wage_cent_minutes > budget_cents * 60:
-                if committed_wages > budget_cents * 60:
+            if committed_wages + outstanding_wage_cent_minutes > wage_ceiling:
+                if committed_wages > wage_ceiling:
                     return unavailable("infeasible", "Approved assignments alone exceed the hard paid-wage budget.",
                                        code="protected_wages_exceed_cap", **details)
                 return unavailable("infeasible", "Approved assignments and confirmed outstanding wages exceed the hard paid-wage budget.",
                                    code="committed_obligations_exceed_cap", **details)
-        if status == "budget_infeasible":
+        if maximum_wage_cent_minutes is not None:
+            details["maximum_wage_cent_minutes"] = wage_ceiling
+        if status in {"budget_infeasible", "assignment_limit_infeasible"}:
             return unavailable("infeasible", reason, code=status, **details)
+        if status == "infeasible" and roster.coverage_policy == "required":
+            details["capacity_evidence"] = capacity_evidence(
+                choices, req, fixed, ordinary, fixed_rows, roster, ledger, daily, rest_clock)
         return unavailable(status, reason, code="workforce_infeasible" if status == "infeasible" else status, **details)
 
     chosen = set(selected)
@@ -844,6 +888,8 @@ def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: Sh
     result = plan_result(shifts, req, fixed, "optimal")
     exact_cost = int(shifts.labor_cost_sixtieth_cents.sum())
     total_cost = exact_cost + outstanding_wage_cent_minutes
+    if maximum_wage_cent_minutes is not None:
+        result["maximum_wage_cent_minutes"] = wage_ceiling
     if budget_cents is not None:
         result["budget"] = budget_details(budget_cents, committed_wages, total=total_cost,
                                           outstanding=outstanding_wage_cent_minutes)

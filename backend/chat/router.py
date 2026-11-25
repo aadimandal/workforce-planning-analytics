@@ -21,8 +21,8 @@ from .answers import Reply, money, number
 from .adaptive import BUDGET as ADAPTIVE_BUDGET, REPLAN, answer_adaptive, describe as describe_adaptive, proposal_handoff
 from .workforce import answer_workforce, describe_workforce
 from .availability import availability_reply, availability_request
-from .budget_formulation import reviewed_budget
-from .intent_validation import PUBLISHED_CAPABILITIES, fixed_source_problem, validate_intent
+from .budget_formulation import parse_budget_language, reviewed_budget, unquantified_wage_ceiling
+from .intent_validation import IntentValidation, PUBLISHED_CAPABILITIES, Requirement, fixed_source_problem, validate_intent
 from .parser import Query, parse
 from .conversations import ConversationHistory
 from .model_policy import ChatModels, ModelPreference
@@ -309,6 +309,8 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 problem = fixed_source_problem(message, data['locations'], data['roles'])
                 if problem:
                     reply = Reply(problem)
+                elif unquantified_wage_ceiling(message):
+                    reply = Reply("What exact USD wage cap should this review use?")
                 else:
                     reply, action = answer_adaptive(saved_adaptive, message)
             elif op:
@@ -325,7 +327,8 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 q = parse(message, planner.locations, planner.roles, previous)
                 own_data = bool(payload.dataset_id or payload.planning_input_id)
                 try:
-                    handoff = proposal_handoff(message, payload.run_id or conv.get("last_run_id"))
+                    budget = parse_budget_language(message, planner.locations)
+                    handoff = None if budget else proposal_handoff(message, payload.run_id or conv.get("last_run_id"))
                     workforce_review = WORKFORCE_REVIEW.fullmatch(message) and workspace and capabilities.get('named_scheduling') == 'review'
                     handled = set()
                     if workforce_review:
@@ -338,10 +341,33 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                     if own_data and not payload.planning_input_id and business_context and workspace:
                         # Workspace metadata stays local and is never included in a model request.
                         planner.business_type = business_context(workspace, token)
-                    intent = validate_intent(planner, q, capabilities=capabilities, handled=handled, uploaded=own_data,
-                                             has_context=conv['previous'] is not None)
-                    q = intent.request
-                    if workforce_changes and availability_request(message):
+                    if not budget:
+                        intent = validate_intent(planner, q, capabilities=capabilities, handled=handled, uploaded=own_data,
+                                                 has_context=conv['previous'] is not None)
+                        q = intent.request
+                    if budget and not payload.planning_input_id:
+                        reply = Reply("Review and approve current demand before calculating a hard-budget proposal.")
+                    elif budget and (previous.role or any(value is not None for value in
+                                      (previous.demand_change_pct, previous.units_per_worker, previous.role_cap))):
+                        reply = Reply("This conversation has a role or scenario assumption. Start a budget review from the approved baseline.")
+                    elif budget:
+                        def existing_scope():
+                            run = planner.resolve(start=None, days=None, location=None)["run"]
+                            if (run["scope"]["role"] or run["assumptions"]["confidence"] != planner.settings["confidence_label"]
+                                or any(run["assumptions"].get(key) is not None
+                                       for key in ("demand_change_pct", "units_per_worker", "role_cap"))):
+                                raise ValueError("The selected schedule uses assumptions that require separate review.")
+                            return run
+
+                        source = existing_scope if planner.resolve and (payload.run_id or conv.get("last_run_id")) else None
+                        values, trace = reviewed_budget(message, budget, planner, payload.planning_input_id, selected_schedule=source)
+                        reply = Reply("Review the exact paid-wage cap, scope and coverage policy before calculating.")
+                        action = {"kind": "adaptive_review", "mode": "budget", "parent_run_id": None, **values}
+                        intent = IntentValidation(q, tuple(Requirement(key, str(value), "supported") for key, value in values.items()))
+                        if threads is not None:
+                            action["formulation"] = trace
+                            action["formulation_ref"] = {"conversation_id": cid, "formulation_id": trace["id"]}
+                    elif workforce_changes and availability_request(message):
                         reply, action = availability_reply(workforce_changes, workspace, token, None, message)
                         if not workspace:
                             action = None
@@ -349,6 +375,8 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                         if combined_request(message):
                             workflow = blocked_workflow(q, own_data)
                         reply = Reply(intent.problem)
+                    elif unquantified_wage_ceiling(message):
+                        reply = Reply("What exact USD wage cap should this review use?")
                     elif workforce_review:
                         reply = Reply('Open Employee rosters to confirm the staffing plan, roster and availability. You can then calculate and review a named proposal.')
                         action = {'mode': 'workforce'}
@@ -365,24 +393,9 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                         if action and q.location:
                             action['location'] = q.location
                         if action and action['mode'] == 'budget' and 'budget_cents' in action:
-                            def existing_scope():
-                                result = planner.resolve(start=None, days=None, location=None)
-                                run = result['run']
-                                if (run['scope']['role'] or run['assumptions']['confidence'] != planner.settings['confidence_label']
-                                    or any(run['assumptions'].get(key) is not None
-                                           for key in ('demand_change_pct', 'units_per_worker', 'role_cap'))):
-                                    raise ValueError('The selected schedule uses assumptions that require separate review.')
-                                return run
-
-                            source = existing_scope if planner.resolve and (payload.run_id or conv.get('last_run_id')) else None
-                            trace = reviewed_budget(message, action, q, payload.planning_input_id, selected_schedule=source)
-                            if trace is None:
-                                reply = Reply('State one exact direct-wage cap, such as “The hard budget is $500 for Monday.” '
-                                              'Review any other requirements in the workspace before calculating.')
-                                action = None
-                            elif threads is not None:
-                                action['formulation'] = trace
-                                action['formulation_ref'] = {'conversation_id': cid, 'formulation_id': trace['id']}
+                            reply = Reply('State one exact direct-wage cap, such as “The hard budget is $500 for Monday.” '
+                                          'Review any other requirements in the workspace before calculating.')
+                            action = None
                     elif handoff and not own_data:
                         reply = Reply("Review and approve current demand before calculating a replan or hard-budget proposal.")
                     elif combined_request(message):

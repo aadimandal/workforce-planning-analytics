@@ -13,8 +13,12 @@ NAME = r"(?:[\w.'’\-]+(?: [\w.'’\-]+){0,5}?)"
 DAY = r"(?:\d{4}-\d{2}-\d{2}|today|tomorrow|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
 TIME = r"(?:[01]\d|2[0-3]):[0-5]\d"
 DAY_NAMES = ('monday','tuesday','wednesday','thursday','friday','saturday','sunday')
-ABSENCE = re.compile(rf"(?P<name>{NAME}) (?:cannot|can['’]t) work (?:on )?(?P<day>{DAY})|"
-                     rf"(?P<person>{NAME}) (?:is|will be) (?:unavailable|(?:going )?on vacation|away|taking vacation) (?:on )?(?P<date>{DAY})", re.I)
+ABSENCE = re.compile(
+    rf"(?P<name>{NAME}) (?:(?:cannot|can['’]t) work|"
+    rf"(?:is|will be) (?:unavailable|(?:going )?on vacation|away|taking vacation)) (?:on )?(?P<day>{DAY})"
+    rf"(?: from (?P<start>{TIME}) (?:to|through) (?P<end>{TIME}))?"
+    r"(?: at (?P<location>[\w][\w _\-]{0,60}))?", re.I,
+)
 WINDOW = re.compile(rf"(?P<name>{NAME}) can work (?:on )?(?P<day>{DAY}) from (?P<start>{TIME}) (?:to|through) (?P<end>{TIME})"
                     r"(?: at (?P<location>[\w][\w _\-]{0,60}))?", re.I)
 WEEKENDS = re.compile(rf"(?P<name>{NAME}) is only available on weekends(?: now)?(?: from (?P<day>\d{{4}}-\d{{2}}-\d{{2}}))?", re.I)
@@ -22,6 +26,7 @@ CHANGE_CUE = re.compile(r"\b(?:cannot|can['’]t) work\b|\b(?:is|are|will be) (?
                         r"|\bcan work (?:an? additional|an? extra|on |today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-)"
                         r"|\b(?:availability change|change (?:their |the )?availability|move the affected shifts)\b", re.I)
 UNRESOLVED_NAMES = re.compile(r"\b(?:employees?|workers?|staff|people|someone|anyone|everyone|they|he|she|and|or)\b", re.I)
+IDENTITY = re.compile(r"(?:employee|worker) id (?P<id>[A-Za-z0-9][A-Za-z0-9_.-]{0,63})", re.I)
 
 
 @dataclass(frozen=True)
@@ -33,7 +38,10 @@ class ChangeIntent:
     location_id: str | None = None
 
     def payload(self):
-        return {'employee_name':self.name,'operation':self.operation,
+        identity = {'employee_name': self.name}
+        if match := IDENTITY.fullmatch(self.name):
+            identity = {'worker_id': match['id']}
+        return {**identity, 'operation':self.operation,
                 'start':self.start.isoformat(timespec='minutes'),'end':self.end.isoformat(timespec='minutes'),
                 'location_id':self.location_id}
 
@@ -60,6 +68,14 @@ def scoped_dates(date_text, start, end, today):
     return day,day
 
 
+def resolve_location(location, choices):
+    normalized = re.sub(r'[-_\s]+', ' ', location).casefold()
+    matches = [choice for choice in choices if re.sub(r'[-_\s]+', ' ', choice).casefold() == normalized]
+    if len(matches) != 1:
+        raise ValueError('Choose a location from the selected roster.')
+    return matches[0]
+
+
 def interpret_availability(message, context, *, today=None):
     text = message.strip().rstrip('.?!').strip()
     start,end = map(date.fromisoformat,(context['start_date'],context['end_date']))
@@ -68,9 +84,14 @@ def interpret_availability(message, context, *, today=None):
     if not any((absent,extra,weekends)):
         raise ValueError('Give one employee and one change. For added availability, include the exact date and start and end times. Review any assignment release separately.')
     if absent:
-        name, word = absent['name'] or absent['person'], absent['day'] or absent['date']
-        first,last = scoped_dates(word,start,end,today)
-        change = ChangeIntent(name,'unavailable',datetime.combine(first,time()),datetime.combine(last+timedelta(days=1),time()))
+        first,last = scoped_dates(absent['day'],start,end,today)
+        location = resolve_location(absent['location'], context['locations']) if absent['location'] else None
+        if absent['start'] and first != last:
+            raise ValueError('Enter one exact date for a partial-day absence.')
+        begin = datetime.combine(first, time.fromisoformat(absent['start']) if absent['start'] else time())
+        finish = (datetime.combine(first, time.fromisoformat(absent['end'])) if absent['end'] else
+                  datetime.combine(last + timedelta(days=1), time()))
+        change = ChangeIntent(absent['name'], 'unavailable', begin, finish, location)
     elif extra:
         first,last = scoped_dates(extra['day'],start,end,today)
         if first!=last:
@@ -78,11 +99,7 @@ def interpret_availability(message, context, *, today=None):
         location = extra['location']
         choices = context['locations']
         if location:
-            normalized = re.sub(r'[-_\s]+',' ',location).casefold()
-            matches = [choice for choice in choices if re.sub(r'[-_\s]+',' ',choice).casefold()==normalized]
-            if len(matches)!=1:
-                raise ValueError('Choose a location from the selected roster.')
-            location = matches[0]
+            location = resolve_location(location, choices)
         elif len(choices)==1:
             location = choices[0]
         else:
@@ -92,7 +109,7 @@ def interpret_availability(message, context, *, today=None):
     else:
         first = date.fromisoformat(weekends['day']) if weekends['day'] else max(start,today)
         change = ChangeIntent(weekends['name'],'weekends_only',datetime.combine(first,time()),datetime.combine(end+timedelta(days=1),time()))
-    if UNRESOLVED_NAMES.search(change.name):
+    if not IDENTITY.fullmatch(change.name) and UNRESOLVED_NAMES.search(change.name):
         raise ValueError('Which employee should this review use? Enter one employee name at a time.')
     if change.start.date()<start or change.end>datetime.combine(end+timedelta(days=1),time()) or change.start>=change.end:
         raise ValueError(f'Use a valid period inside the selected roster, {start} through {end} in {context["timezone"]}.')
@@ -106,7 +123,7 @@ def availability_reply(service, workspace, token, parent, message):
     try:
         context = service.context(workspace,token,parent)
         change = interpret_availability(message,context).payload()
-        review = service.propose(workspace, token, {'parent_schedule_id':parent,**change})
+        review = service.propose(workspace, token, {'parent_schedule_id':parent,**change}, source_statement=message)
     except ValueError as error:
         return Reply(str(error)),None
     except HTTPException as error:

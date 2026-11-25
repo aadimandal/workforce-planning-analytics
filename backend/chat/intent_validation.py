@@ -37,7 +37,12 @@ BUSINESSES = tuple(re.compile(pattern, re.I) for pattern in (
     r'\b(?:clinic|salon|appointment[- ]based business)\b',
 ))
 BUSINESS_DECLARATION = re.compile(r'\b(?:i|we)\s+(?:run|operate|own|manage)\s+(?:(?:a|an|the|our)\s+)?([^,.;!?]+)|\b(?:switch to|set up|what about|use|using|from|for|at|in)\s+(?:(?:my|our|the|a|an)\s+)?([^,.;!?]+)', re.I)
-QUALIFIED_LOCATION = re.compile(r'\b(?i:at|in|for|from)\s+(?:(?i:the)\s+)?([A-Z][\w-]*)\s+((?i:location|site|store|studio|warehouse|branch))\b')
+QUALIFIED_LOCATION = re.compile(
+    r'\b(?:at|in|for|from)\s+(?:(?:the|a|an|our)\s+)?(?:(?:non[- ]?existent|unlisted|unknown|new)\s+)?'
+    r'([a-z][\w-]*(?:\s+(?!(?:at|on|in|for|from|to|through|during|by)\b)[a-z][\w-]*){0,2}?)'
+    r'\s+(location|site|store|studio|warehouse|branch)\b', re.I,
+)
+GENERIC_LOCATION = re.compile(r'(?:all|any|every|each|both|my|this|that|same|selected|approved)', re.I)
 WAGE_SCOPE = re.compile(r'\b(?i:wages|payroll|labou?r costs?)\s+(?i:for)\s+(?:(?i:the)\s+)?([A-Z][\w-]*(?: [A-Z][\w-]*)?)\b')
 BUSINESS_SWITCH = re.compile(r'\b(?:switch|change|move)\b.{0,36}\bworkspace\b|\b(?:different|another|other|first|second) (?:workspace|company|business)\b|\b(?:in|from|for) (?:the )?workspace\b', re.I)
 UNSUPPORTED_STAFFING = re.compile(r'\b(?:avoid|exclude|forbid|never)\b.{0,32}\b(?:shifts?|staff|workers?)\b|\bschedule (?:nothing|no (?:staff|shifts?))\b|\b(?:only|exclusively)\s+(?:mornings?|afternoons?|evenings?|overnight|full[- ]time|part[- ]time)\b|\b(?:shift swaps?|consecutive days|split shifts?|on call|payroll taxes|labor burden|labour burden)\b', re.I)
@@ -194,6 +199,8 @@ def validate_intent(planner, q: Query, *, capabilities=PUBLISHED_CAPABILITIES, h
             add('business', business, 'confirmation_required', f'{current} Select or configure a workspace for {business} before I plan staffing there.')
 
     for location in QUALIFIED_LOCATION.finditer(message):
+        if GENERIC_LOCATION.fullmatch(location[1]):
+            continue
         known = {re.sub(r'[\s_-]+', '', value.casefold()) for value in planner.locations}
         requested_names = {re.sub(r'[\s_-]+', '', name.casefold()) for name in (location[1], location[1] + location[2])}
         if known.isdisjoint(requested_names):

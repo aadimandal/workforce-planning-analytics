@@ -96,6 +96,44 @@ def test_competing_availability_confirmations_use_compare_and_swap():
         assert len(checked(owner.get(endpoint))["schedules"]) == 1
 
 
+def test_chat_availability_provenance_survives_confirmation_and_repair_workbook():
+    with TestClient(app) as owner:
+        endpoint, source, roster, availability, parent, assigned = scenario(owner)
+        route = endpoint + "/availability-changes"
+        statement = "Employee ID synthetic-01 is unavailable on 2026-03-11 from 08:30 to 09:00 at North."
+        reply = checked(owner.post("/api/chat", json={
+            "workspace_id": endpoint.split("/")[3], "workforce_schedule_id": parent["schedule"]["id"],
+            "message": statement, "provider": {"mode": "rules"},
+        }))
+        assert not reply["run_id"] and not reply["facts"]
+        review = checked(owner.get(f"{route}/{reply['action']['review_id']}"))
+        assert review["formulation"]["source"]["statement"] == statement
+        fields = {item["field"]: item["value"] for item in review["formulation"]["requirements"]}
+        assert fields == {"worker_id": "synthetic-01", "operation": "unavailable", "location_id": "north",
+                          "start": "2026-03-11T08:30:00", "end": "2026-03-11T09:00:00"}
+        assert checked(owner.get(endpoint))["availability"]["id"] == availability["id"]
+        applied = checked(confirm(owner, route, review))
+        active = {"id": applied["approval"]["availability_id"]}
+        assert all(row["confirmation"] == "confirmed" and row["result"]["availability_id"] == active["id"]
+                   for row in applied["formulation"]["requirements"])
+        options = {"parent_schedule_id": parent["schedule"]["id"], "availability_change_id": review["id"],
+                   "repair_objective": "minimum_disruption"}
+        denied = checked(submit(owner, endpoint, source, roster, active, **options))
+        assert denied["code"] == "protected_commitment_conflict"
+        releases = endpoint + "/commitment-releases"
+        release = checked(owner.post(releases, json={"availability_change_id": review["id"], "reason": "Synthetic absence",
+            "assignments": [{"assignment_id": assigned["synthetic-01"]["id"], "cancellation_pay_cents": 1200}]}))
+        checked(confirm(owner, releases, release))
+        repair = checked(submit(owner, endpoint, source, roster, active, release_id=release["id"], **options))
+        assert {row["worker_id"] for row in repair["result"]["assignments"]} == {"synthetic-02"}
+        book = load_workbook(BytesIO(workbook(owner, repair["schedule"])), read_only=True)
+        try:
+            rows = list(book["Availability requirements"].values)
+            assert all(row[0] == statement and row[-1] == active["id"] for row in rows[1:])
+        finally:
+            book.close()
+
+
 def test_confirmed_release_budget_repair_and_application_preserve_unrelated_commitment():
     with TestClient(app) as owner, TestClient(app) as other:
         endpoint, source, roster, _, parent, assigned = scenario(owner)

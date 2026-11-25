@@ -66,6 +66,10 @@ def parse(message: str, locations: list[str], roles: list[str], previous: Query 
     what_if = re.search(r"what if|suppose|if (demand|bookings|business)|scenario where|\b(increase|decrease|grow|drop|fall|rise)s?\b", text)
     if scores:
         q.intent = scores[0]
+        if q.intent == "schedule" and re.search(
+            r"\bhow many (?:employees?|workers?|people|staff)\b[^.?!]{0,48}\b(?:on (?:a )?shift|on duty|working at once)\b", text
+        ):
+            q.intent = "staffing"
         # "how many trainers do I need to cover the gap" → staffing beats gaps; "how many bookings" → forecast
         if q.intent == "gaps" and "staffing" in scores and re.search(r"how many", text):
             q.intent = "staffing"

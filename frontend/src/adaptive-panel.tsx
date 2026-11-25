@@ -3,7 +3,8 @@ import {api, json} from './studio-api';
 
 type BudgetFormulation = {
   source: {statement: string};
-  requirements: {field: string; value: string | number | null; units: string; confirmation: string}[];
+  requirements: {field: string; value: string | number | null; units: string; confirmation: string;
+    source_text?: string; classification?: string; operator?: string}[];
 };
 
 export type AdaptiveAction = {
@@ -74,8 +75,9 @@ function RequirementTrace({formulation}: {formulation: BudgetFormulation}) {
   return <details><summary>Requirements from chat</summary>
     <blockquote>{formulation.source.statement}</blockquote>
     <ul>{formulation.requirements.map(row => <li key={row.field}>
-      {row.field.replaceAll('_', ' ')} · {row.field === 'budget_cents' ? dollars(Number(row.value)) :
-        String(row.value ?? 'All approved locations').replaceAll('_', ' ')}
+      {row.field === 'budget_cents' ? `Paid-wage cap ${row.operator === '<=' ? '≤ ' : ''}${dollars(Number(row.value))}` :
+        `${row.field.replaceAll('_', ' ')} · ${String(row.value ?? 'All approved locations').replaceAll('_', ' ')}`}
+      {row.source_text && <div>From “{row.source_text}” · {row.classification}</div>}
     </li>)}</ul>
   </details>;
 }

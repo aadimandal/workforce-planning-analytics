@@ -1,5 +1,7 @@
 """Durable, workspace-scoped named schedules and exact commitment approvals."""
 from collections import defaultdict
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 from io import StringIO
@@ -16,13 +18,14 @@ from fastapi.responses import Response
 from pydantic import Field, ValidationError, model_validator
 
 from backend.named_scheduling import compile_named_source
-from backend.planning_runs import dumps, fingerprint, records
+from backend.planning_runs import PlanningRun, dumps, fingerprint, records
 from backend.session_access import actor
 from backend.workforce_changes import Identifier, WorkforceChanges, add_workforce_change_routes
 from backend.workforce_export import build_workforce_workbook
 from backend.workforce_inputs import (MAX_IMPORT_BYTES, TEMPLATES, parse_availability, parse_roster, validate_roster_scope,
                                       validation_message, worker_profiles)
-from planning_engine.named import MAX_BUDGET_CENTS, NamedRoster, PolicyInput, ProtectedShift, solve_named, split_by_week
+from planning_engine.frontier import calculate_repair_frontier
+from planning_engine.named import MAX_BUDGET_CENTS, MAX_CHOICES, NamedRoster, PolicyInput, ProtectedShift, solve_named, split_by_week
 
 
 Kind = Literal["roster", "availability"]
@@ -52,6 +55,31 @@ class ScheduleRequest(PolicyInput):
 
 class ApprovalRequest(PolicyInput):
     protected_assignment_ids: tuple[Identifier, ...] = Field(max_length=250)
+
+
+class RepairFrontierRequest(PolicyInput):
+    availability_change_id: Identifier
+    release_id: Identifier | None = None
+    budget_cents: Annotated[int, Field(ge=0, le=MAX_BUDGET_CENTS, strict=True)] | None = None
+    maximum_assignment_edits: Annotated[int, Field(ge=0, le=2 * MAX_CHOICES, strict=True)] | None = None
+
+
+@dataclass(frozen=True)
+class ScheduleContext:
+    source: PlanningRun
+    scope: dict
+    evidence: dict
+    roster: dict
+    availability: dict
+    previous: dict | None
+    basis: dict
+    cutoff: str
+    change: dict | None
+    pending: list
+    elapsed: list
+    budget: int | None
+    obligations: list
+    outstanding: int
 
 
 SCHEMA = (
@@ -97,6 +125,13 @@ def named_diagnosis(failure):
     }
     if failure.get("budget", {}).get("minimum_budget_cents") is not None:
         diagnosis["proof"] = "The solver established the minimum paid wages under the selected policy."
+    elif failure.get("work_time_conflicts"):
+        diagnosis["proof"] = "Approved outside-plan paid time already exceeds the recorded working-time limit."
+    elif capacity := failure.get("capacity_evidence"):
+        if capacity["findings"]:
+            diagnosis["proof"] = "At least one required interval exceeds a proved upper bound on usable staffing."
+        else:
+            diagnosis["proof"] = "The joint model is infeasible. Individual interval bounds did not isolate the conflict."
     return diagnosis
 
 
@@ -321,7 +356,7 @@ class Workforce:
                 pending.append(item)
         return pending, elapsed, budget
 
-    def propose(self, workspace, token, spec):
+    def prepare_schedule(self, workspace, token, spec):
         source, manifest, roster, availability, previous, basis, cutoff = self.setup(workspace, token, spec)
         scope = manifest["scope"]
         with self.db.transaction(write=False):
@@ -340,6 +375,72 @@ class Workforce:
         outstanding = sum(item["cancellation_pay_cents"] * 60 for item in obligations)
         if outstanding > 60 * MAX_BUDGET_CENTS:
             raise HTTPException(422, "Keep cumulative cancellation obligations within the supported wage range.")
+        return ScheduleContext(source, scope, evidence, roster, availability, previous, basis, cutoff,
+                               change, pending, elapsed, budget, obligations, outstanding)
+
+    @contextmanager
+    def solver_slot(self):
+        if not self.capacity.acquire(blocking=False):
+            raise HTTPException(409, "A named schedule is being calculated. Try again when it finishes.")
+        try:
+            yield
+        finally:
+            self.capacity.release()
+
+    def prepare_model(self, context, coverage_policy):
+        workforce = NamedRoster.model_validate({
+            "timezone": context.roster["timezone"], "workweek_start_weekday": context.roster["workweek_start_weekday"],
+            "workers": worker_profiles(context.roster, context.availability), "coverage_policy": coverage_policy,
+            "protected_shifts": [solver_shift(row) for row in context.pending],
+        })
+        forecast, requirements, fixed, constraints = compile_named_source(context.source)
+        paid_start = forecast["bucket_start"].min() - pd.Timedelta(minutes=constraints.pre_shift_buffer_minutes)
+        paid_end = forecast["bucket_start"].max() + pd.Timedelta(minutes=constraints.bucket_minutes + constraints.post_shift_buffer_minutes)
+        elapsed = validate_elapsed_minutes(context.elapsed, paid_start.to_pydatetime(), paid_end.to_pydatetime(),
+                                           context.roster, context.availability)
+        return forecast, requirements, fixed, constraints, workforce, elapsed
+
+    @staticmethod
+    def repair_reference(previous):
+        return tuple(ProtectedShift.model_validate(solver_shift(row, prior_assignment=True))
+                     for row in previous["result"]["assignments"])
+
+    def repair_frontier(self, workspace, token, request):
+        with self.db.transaction(write=False):
+            self.access.require(token, workspace)
+            change = self.changes.read(workspace, "availability", request.availability_change_id)
+            if not change["approval"]:
+                raise HTTPException(409, "Confirm the availability change before comparing repair trade-offs.")
+            parent = self.schedule(workspace, change["parent_schedule_id"])["schedule"]
+            if parent["coverage_policy"] != "required":
+                raise HTTPException(422, "Compare repair trade-offs only for a parent that requires full coverage.")
+            spec = ScheduleRequest(source_run_id=change["source_run_id"], roster_id=change["roster_id"],
+                                   availability_id=change["approval"]["availability_id"],
+                                   parent_schedule_id=change["parent_schedule_id"], coverage_policy="required",
+                                   availability_change_id=change["id"], release_id=request.release_id,
+                                   budget_cents=request.budget_cents, repair_objective="minimum_disruption")
+            context = self.prepare_schedule(workspace, token, spec)
+        with self.solver_slot():
+            _, requirements, fixed, constraints, workforce, _ = self.prepare_model(context, spec.coverage_policy)
+            comparison = calculate_repair_frontier(
+                requirements, workforce, constraints, fixed, prior=self.repair_reference(context.previous),
+                budget_cents=context.budget, outstanding_wage_cent_minutes=context.outstanding,
+                maximum_assignment_edits=request.maximum_assignment_edits,
+            )
+        with self.db.transaction(write=False):
+            self.fresh(workspace, token, spec, context.evidence["id"], parent)
+            self.changes.repair_context(workspace, spec, context.previous)
+        return {**comparison, "scope": context.scope, "parent_schedule_id": parent["id"],
+                "approved_parent_budget_cents": parent["budget_cents"],
+                "availability_change_id": change["id"], "release_id": spec.release_id,
+                "source_run_id": context.source.id, "planning_input_id": context.evidence["id"]}
+
+    def propose(self, workspace, token, spec):
+        context = self.prepare_schedule(workspace, token, spec)
+        source, scope, evidence = context.source, context.scope, context.evidence
+        roster, availability, previous = context.roster, context.availability, context.previous
+        basis, cutoff, change = context.basis, context.cutoff, context.change
+        pending, budget, obligations, outstanding = context.pending, context.budget, context.obligations, context.outstanding
         request = spec.model_dump(mode="json", exclude={"budget_cents"})
         for key in ("availability_change_id", "release_id", "repair_objective"):
             if request[key] is None:
@@ -348,27 +449,14 @@ class Workforce:
         existing = self.db.one("SELECT id FROM workforce_schedules WHERE workspace_id=? AND request_key=?", (workspace, identity))
         if existing:
             return self.schedule(workspace, existing["id"])
-        workforce = NamedRoster.model_validate({
-            "timezone": roster["timezone"], "workweek_start_weekday": roster["workweek_start_weekday"],
-            "workers": worker_profiles(roster, availability), "coverage_policy": spec.coverage_policy,
-            "protected_shifts": [solver_shift(row) for row in pending],
-        })
-        if not self.capacity.acquire(blocking=False):
-            raise HTTPException(409, "A named schedule is being calculated. Try again when it finishes.")
-        try:
-            forecast, requirements, fixed, constraints = compile_named_source(source)
-            paid_start = forecast["bucket_start"].min() - pd.Timedelta(minutes=constraints.pre_shift_buffer_minutes)
-            paid_end = forecast["bucket_start"].max() + pd.Timedelta(minutes=constraints.bucket_minutes + constraints.post_shift_buffer_minutes)
-            elapsed = validate_elapsed_minutes(elapsed, paid_start.to_pydatetime(), paid_end.to_pydatetime(), roster, availability)
+        with self.solver_slot():
+            forecast, requirements, fixed, constraints, workforce, elapsed = self.prepare_model(context, spec.coverage_policy)
             options = {"budget_cents": budget}
             if outstanding:
                 options["outstanding_wage_cent_minutes"] = outstanding
             if spec.repair_objective == "minimum_disruption":
-                options["repair_reference"] = tuple(ProtectedShift.model_validate(solver_shift(row, prior_assignment=True))
-                                                    for row in previous["result"]["assignments"])
+                options["repair_reference"] = self.repair_reference(previous)
             solved = solve_named(requirements, workforce, constraints, fixed, **options)
-        finally:
-            self.capacity.release()
         with self.db.transaction(write=False):
             self.fresh(workspace, token, spec, evidence["id"], previous["schedule"] if previous else None)
         if solved["solver_status"] != "optimal":
@@ -416,6 +504,8 @@ class Workforce:
                       "scipy_version": scipy.__version__, "retained_commitments": pending, "elapsed_commitments": elapsed}
         if obligations:
             provenance["cancellation_obligations"] = obligations
+        if change and change.get("formulation"):
+            provenance["availability_formulation"] = change["formulation"]
         workbook = build_workforce_workbook(schedule, result, provenance, roster)
         with self.db.transaction() as conn:
             self.fresh(workspace, token, spec, evidence["id"], previous["schedule"] if previous else None)
@@ -550,6 +640,15 @@ def install_workforce(app, db, access, read_run, planning_inputs):
     def propose(workspace: str, spec: ScheduleRequest, request: Request):
         try:
             return service.propose(workspace, actor(request), spec)
+        except ValidationError as error:
+            raise HTTPException(422, validation_message(error)) from error
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+
+    @router.post("/repair-frontier")
+    def repair_frontier(workspace: str, spec: RepairFrontierRequest, request: Request):
+        try:
+            return service.repair_frontier(workspace, actor(request), spec)
         except ValidationError as error:
             raise HTTPException(422, validation_message(error)) from error
         except ValueError as error:

@@ -25,6 +25,15 @@ def test_find_typed_change_with_exact_bounds(message,operation,start,end):
         assert parsed['location_id']=='north_site'
 
 
+def test_dated_partial_absence_binds_explicit_identity_and_site():
+    statement = 'Employee ID worker-17 is unavailable on 2026-02-06 from 08:00 to 11:30 at North Site.'
+    assert availability_request(statement)
+    assert interpret_availability(statement, CONTEXT).payload() == {
+        'worker_id':'worker-17', 'operation':'unavailable', 'start':'2026-02-06T08:00',
+        'end':'2026-02-06T11:30', 'location_id':'north_site',
+    }
+
+
 @pytest.mark.parametrize(('message','expected'), (
     ('Two employees are unavailable tomorrow.','one employee'),
     ('Alex can work an additional four hours on Friday.','exact date'),
@@ -32,6 +41,8 @@ def test_find_typed_change_with_exact_bounds(message,operation,start,end):
     ('Maria cannot work Saturday. Cancel her protected assignment.','one employee'),
     ('Alex can work Friday from 08:00 to 12:00.','location'),
     ('Alex can work Friday from 20:00 to 08:00 at South.','valid period'),
+    ('Employee ID worker-17 cannot work Friday from 08:00 to 10:00 at West Studio.','location'),
+    ('Employee ID worker-17 cannot work Friday from 08:00 to 10:00 at South or North Site.','location'),
     ('Maria cannot work tomorrow.','inside the selected roster'),
 ))
 def test_change_rejects_scope_it_cannot_map(message,expected):
@@ -49,9 +60,10 @@ def test_resolver_keeps_ambiguous_candidates_local_and_returns_no_plan():
         def context(self, *args):
             return CONTEXT
 
-        def propose(self, workspace, token, spec):
+        def propose(self, workspace, token, spec, *, source_statement):
             assert (workspace,token)==('owned','trusted')
             assert spec['parent_schedule_id']=='parent' and spec['employee_name']=='Maria'
+            assert source_statement == 'Maria cannot work Saturday.'
             raise HTTPException(422,{'code':'ambiguous_employee','candidates':[{'worker_id':'one','display_name':'Maria A'},
                                                                             {'worker_id':'two','display_name':'Maria B'}]})
     reply,action = availability_reply(Service(),'owned','trusted','parent','Maria cannot work Saturday.')

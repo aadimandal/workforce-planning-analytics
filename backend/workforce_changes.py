@@ -111,6 +111,23 @@ def interval(starts, ends):
     return datetime.fromisoformat(starts), datetime.fromisoformat(ends)
 
 
+def availability_formulation(statement, change):
+    mappings = {
+        "worker_id": ("employee ID", "workforce_changes.find_employee"),
+        "operation": ("availability policy", "workforce_changes.changed_entries"),
+        "start": ("local date-time", "planning_engine.named.placements"),
+        "end": ("local date-time, exclusive", "planning_engine.named.placements"),
+        "location_id": ("location ID", "planning_engine.named.placements"),
+    }
+    return {"schema_version": 1, "source": {"kind": "chat", "statement": statement},
+            "timezone": change["timezone"],
+            "requirements": [
+                {"field": key, "value": change[key], "units": units, "classification": "hard",
+                 "implementation": implementation, "validation": "supported", "confirmation": "required"}
+                for key, (units, implementation) in mappings.items()
+            ]}
+
+
 def removals(spec):
     if spec.operation == "unavailable":
         return [(spec.start, spec.end)]
@@ -285,6 +302,13 @@ class WorkforceChanges:
         content = json.loads(row["review"])
         event = json.loads(row["approval"]) if row["approval"] else None
         status = "approved" if event else "proposed"
+        if kind == "availability" and event and content.get("formulation"):
+            requirements = content["formulation"]["requirements"]
+            content["formulation"]["requirements"] = [
+                {**item, "confirmation": "confirmed",
+                 "result": {"status": "applied_to_availability", "availability_id": event["availability_id"]}}
+                for item in requirements
+            ]
         if kind == "release" and event:
             child = self.db.one("SELECT s.id,a.approval FROM workforce_schedules s JOIN workforce_approvals a ON s.id=a.schedule_id "
                                 "WHERE s.workspace_id=? AND json_extract(s.body,'$.release_id')=?", (workspace, identifier))
@@ -335,7 +359,7 @@ class WorkforceChanges:
     def public(review):
         return {key: value for key, value in review.items() if key != "entries"}
 
-    def propose(self, workspace, token, spec):
+    def propose(self, workspace, token, spec, *, source_statement=None):
         spec = AvailabilityChangeRequest.model_validate(spec)
         with self.db.transaction(write=False):
             parent = self.parent(workspace, token, spec.parent_schedule_id)
@@ -353,6 +377,8 @@ class WorkforceChanges:
                 "change": {**spec.model_dump(mode="json", exclude={"employee_name", "parent_schedule_id"}),
                            "worker_id": person["worker_id"], "display_name": person["display_name"], "timezone": roster["timezone"]},
                 "impact": impact_of(parent, roster, availability, after, spec, person["worker_id"])}
+        if source_statement:
+            body["formulation"] = availability_formulation(source_statement, body["change"])
         if len(body["impact"]["proposed_availability"]) > 128:
             fail("availability_limit", "The proposed effective availability exceeds the solver's per-employee window limit.")
         with self.db.transaction() as conn:

@@ -11,7 +11,6 @@ def test_unreviewed_monetary_constraints_never_generate_a_labor_plan():
         workspace = checked(client.post("/api/workspaces"))["id"]
         context = {"workspace_id": workspace, "planning_input_id": approved_data(client, workspace)}
         statements = (
-            "Payroll must never go above 920.33 USD for Friday.",
             "Spend exactly £615.01, including all shift starts.",
             "At North make wages 786 Canadian dollars and seasonally trim hours.",
             "When paying for Thursday, impose a ceiling of $1,241.56.",
@@ -30,6 +29,10 @@ def test_unreviewed_monetary_constraints_never_generate_a_labor_plan():
         checked_cap = checked(client.post("/api/chat", json={**context, "message": "The hard budget is $700.50."}))
         assert checked_cap["run_id"] is None
         assert checked_cap["action"]["budget_cents"] == 70050
+
+        reviewed_cap = checked(client.post("/api/chat", json={**context,
+                                      "message": "Payroll must never go above 920.33 USD for Friday."}))
+        assert reviewed_cap["action"]["budget_cents"] == 92033 and not reviewed_cap["run_id"]
 
         read = checked(client.post("/api/chat", json={**context, "message": "Show wages and paid hours for Friday."}))
         assert read["run_id"] and read["facts"]

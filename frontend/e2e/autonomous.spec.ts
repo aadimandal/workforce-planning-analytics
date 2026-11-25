@@ -63,6 +63,14 @@ test('conversation reviews availability and exact paid release before creating a
   await review.getByRole('button',{name:'Calculate repair proposal'}).click();
   await expect(review.getByRole('alert')).toContainText('Minimum feasible budget $331.25');
   await review.getByLabel('Optional hard wage cap in USD').fill('331.25');
+  await review.getByText('Compare cost and assignment changes',{exact:true}).click();
+  await review.getByLabel('Optional assignment-change limit').fill('1');
+  await review.getByRole('button',{name:'Compare cost and edits'}).click();
+  const frontier = review.getByRole('region',{name:'Repair trade-offs'});
+  await expect(frontier).toContainText('a separate wage cap of $331.25');
+  await expect(frontier.getByRole('row',{name:/Fewest changes with up to 2%/})).toContainText('Full coverage');
+  await expect(frontier.getByRole('row',{name:/Lowest wages with at most 1 change/})).toContainText('assignment-change limit');
+  expect((await responseJson(await page.request.get(workforce))).schedules).toHaveLength(1);
   await review.getByRole('button',{name:'Calculate repair proposal'}).click();
   await expect(review).toContainText('$331.25 total modeled wages · 0 uncovered worker-intervals');
   await expect(review).toContainText('6 exact assignments preserved · 2 removals and additions');
