@@ -5,9 +5,9 @@ import json
 import re
 from dataclasses import replace
 
-import pandas as pd
-
-from .answers import Reply, answer, day_label
+from .answers import Reply, answer, day_label, resolve_window
+from .history_window import resolve_history_window
+from .intent_validation import MULTIPLE_LOCATIONS, validate_intent
 from .parser import Query, parse
 from .planner import Planner
 from .providers import Provider
@@ -58,36 +58,43 @@ def system_prompt(planner: Planner) -> str:
 
 def history_args(planner, q):
     text = q.raw.lower()
-    end = planner.history_end
-    if "last month" in text:
-        end = end.replace(day=1) - pd.Timedelta(days=1)
-        start = end.replace(day=1)
-    elif "last week" in text:
-        end -= pd.Timedelta(days=end.weekday() + 1)
-        start = end - pd.Timedelta(days=6)
-    else:
-        start = end - pd.Timedelta(days=27)
-    if q.history_range:
-        start, end = map(pd.Timestamp, q.history_range)
-    dates = re.findall(r"\b\d{4}-\d\d?-\d\d?\b", text)
-    if dates:
-        start, end = pd.Timestamp(dates[0]), pd.Timestamp(dates[-1])
+    window = resolve_history_window(planner, q)
+    if window.problem:
+        raise ToolError(window.problem)
     group = next((key for key in ("weekday", "month", "week", "hour", "location") if "by " + key in text), q.history_group or "day")
-    q.history_range, q.history_group = (str(start.date()), str(end.date())), group
-    args = dict(start_date=str(start.date()), end_date=str(end.date()), group_by=group)
+    args = dict(start_date=str(window.start), end_date=str(window.end), group_by=group)
     if q.location:
         args["location"] = q.location
     return args
 
 
+def observed_reply(planner, q, args):
+    window = resolve_history_window(planner, q)
+    reply, details = execute_tool(planner, 'booking_history', args)
+    q.history_range, q.history_group = (args['start_date'], args['end_date']), args['group_by']
+    reply.text += f" I used {window.label}, with {window.reference} as the reference date."
+    reply.source_evidence['reference_date'] = str(window.reference)
+    reply.source_evidence['history_mode'] = window.mode
+    return reply, details
+
+
 def rules_reply(planner, q):
     if q.problem:
         return Reply(q.problem)
+    if q.intent == 'acknowledgment':
+        return Reply('You’re welcome.')
     if not q.recognized:
         return Reply("Which planning question should I check: demand, staffing, wages, schedule, or coverage?")
     if q.intent == "history":
-        reply, _ = execute_tool(planner, "booking_history", history_args(planner, q))
+        try:
+            reply, _ = observed_reply(planner, q, history_args(planner, q))
+        except ToolError as exc:
+            return Reply(str(exc))
         reply.tools_used, reply.query = ["booking_history"], q
+        return reply
+    if q.intent == 'settings':
+        reply, _ = execute_tool(planner, 'planning_settings', {})
+        reply.tools_used = ['planning_settings']
         return reply
     reply = answer(planner, q)
     if reply.run_id:
@@ -107,7 +114,7 @@ def combine(replies):
 def operation_for(query):
     if query is None or not query.recognized:
         return None
-    return "booking_history" if query.intent == "history" else NAMES.get(query.intent)
+    return {"history": "booking_history", "settings": "planning_settings"}.get(query.intent, NAMES.get(query.intent))
 
 
 def structured_agent(provider, planner, history, q, previous):
@@ -135,7 +142,7 @@ def structured_agent(provider, planner, history, q, previous):
         return rules_reply(planner, q)
     try:
         args = history_args(planner, q) if expected == "booking_history" else {}
-        reply, _ = execute_tool(planner, expected, args, context=q)
+        reply, _ = observed_reply(planner, q, args) if expected == 'booking_history' else execute_tool(planner, expected, args, context=q)
     except (ValueError, KeyError, TypeError) as exc:
         return Reply(f"I couldn't complete the requested operation. {exc}")
     reply.query = q
@@ -144,16 +151,41 @@ def structured_agent(provider, planner, history, q, previous):
     return reply
 
 
+def proposal_matches(planner, query, name, args):
+    if name != operation_for(query):
+        return False
+    if name == 'booking_history':
+        resolved = history_args(planner, query)
+        return all(resolved.get(key) == value for key, value in args.items())
+    for key, value in args.items():
+        if key == 'when':
+            proposed = parse(value, planner.locations, planner.roles)
+            if resolve_window(planner, proposed)[:2] != resolve_window(planner, query)[:2]:
+                return False
+        elif key in {'location', 'role'}:
+            choices = planner.locations if key == 'location' else planner.roles
+            if _match(value, choices, key) != getattr(query, key):
+                return False
+        elif value != getattr(query, 'confidence' if key == 'protection' else key):
+            return False
+    return True
+
+
 def run_agent(provider: Provider, planner: Planner, history: list[dict], message: str, query: Query | None = None,
-              *, previous_query: Query | None = None) -> Reply:
+              *, previous_query: Query | None = None, validated: bool = False) -> Reply:
     q = query or parse(message, planner.locations, planner.roles)
-    if q.problem:
-        return Reply(q.problem)
+    if not validated:
+        intent = validate_intent(planner, q)
+        if intent.problem:
+            return Reply(intent.problem)
+        q = intent.request
+    if q.intent == 'acknowledgment':
+        return rules_reply(planner, q)
     if provider.structured_routing:
         return structured_agent(provider, planner, history, q, previous_query)
     transcript = list(history) + [{"role": "user", "text": message}]
     results, seen = [], set()
-    multiple = bool(re.search(r"which (site|location)|each (site|location)|compare (?:the )?(?:sites|locations)", message, re.I))
+    multiple = bool(MULTIPLE_LOCATIONS.search(message))
     for _ in range(MAX_STEPS):
         step = provider.complete(system_prompt(planner), transcript, TOOLS)
         calls = step.get("tool_calls")
@@ -170,6 +202,8 @@ def run_agent(provider: Provider, planner: Planner, history: list[dict], message
                     validate_call(planner, name, args)
                 except ToolError as exc:
                     return Reply(f"The model proposed invalid tool arguments. {exc}", rejected_proposal=isinstance(exc, ProposalFormatError))
+                if not multiple and not proposal_matches(planner, q, name, args):
+                    continue
                 # A known metric and the manager's resolved scope take precedence over model defaults.
                 chosen = name
                 context = q
@@ -193,7 +227,8 @@ def run_agent(provider: Provider, planner: Planner, history: list[dict], message
                 key = (chosen, context.location, json.dumps(args, sort_keys=True))
                 if key in seen:
                     continue
-                reply, payload = execute_tool(planner, chosen, args, context=context)
+                reply, payload = (observed_reply(planner, q, args) if chosen == 'booking_history'
+                                  else execute_tool(planner, chosen, args, context=context))
                 reply.tools_used = [chosen]
                 if reply.query is None:
                     reply.query = q

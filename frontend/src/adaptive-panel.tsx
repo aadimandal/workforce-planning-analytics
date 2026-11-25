@@ -6,6 +6,9 @@ export type AdaptiveAction = {
   mode: 'budget' | 'rolling';
   parent_run_id?: string | null;
   budget_cents?: number;
+  start_date?: string;
+  horizon_days?: number;
+  location?: string;
   demand_adjustment?: {day: string; percent: number};
 };
 
@@ -65,6 +68,7 @@ export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}
   const [through, setThrough] = useState(parent?.run?.adaptive?.protected_through ?? '');
   const [start, setStart] = useState('');
   const [horizon, setHorizon] = useState('');
+  const [location, setLocation] = useState('');
   const [cadence, setCadence] = useState('');
   const [extra, setExtra] = useState('0');
   const initialBudget = action?.budget_cents ?? parent?.budget?.limit_cents;
@@ -92,6 +96,9 @@ export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}
   useEffect(() => {
     if (!action) return;
     if (action.budget_cents !== undefined) setBudget((action.budget_cents / 100).toFixed(2));
+    setStart(action.start_date ?? '');
+    setHorizon(action.horizon_days === undefined ? '' : String(action.horizon_days));
+    setLocation(action.location ?? '');
     if (action.demand_adjustment) {
       setAdjustmentDay(action.demand_adjustment.day);
       setAdjustment(String(action.demand_adjustment.percent));
@@ -140,6 +147,7 @@ export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}
       const request = {
         planning_input_id: inputId, parent_run_id: parent?.run_id, start_date: start || null,
         horizon_days: horizon ? Number(horizon) : null, cadence_days: cadence ? Number(cadence) : null,
+        location: parent ? null : location || null,
         coverage_policy: coverage, budget_cents: amount, protect_days: parent ? Number(extra) : 0,
         prefer_existing: !!parent && prefer,
         demand_adjustment: adjustmentDay ? {day:adjustmentDay, percent:Number(adjustment)} : null
@@ -229,6 +237,7 @@ export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}
               {parent && <label>Demand change percent <input type="number" min="-100" max="1000" step="any" value={adjustment}
                 onChange={event=>setAdjustment(event.target.value)}/></label>}
             </div>
+            {!parent&&location&&<p>Location requested in chat: {location}.</p>}
             <p className="hint">With no start date, planning begins after the last approved observation date.</p>
             {parent && <label className="check"><input type="checkbox" checked={prefer} onChange={event=>setPrefer(event.target.checked)}/>
               Keep the original editable pattern when it reaches the same optimum</label>}

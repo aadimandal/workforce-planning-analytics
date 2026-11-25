@@ -16,15 +16,17 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from backend.planning_runs import fingerprint
-from .answers import answer, day_label
+from .answers import answer, day_label, resolve_window
 import os
 
 from .agent import rules_reply, run_agent
 from .answers import Reply, money, number
-from .adaptive import answer_adaptive, describe as describe_adaptive, proposal_handoff
+from .adaptive import BUDGET as ADAPTIVE_BUDGET, REPLAN, answer_adaptive, describe as describe_adaptive, proposal_handoff
+from .workforce import answer_workforce, describe_workforce
+from .intent_validation import PUBLISHED_CAPABILITIES, fixed_source_problem, validate_intent
 from .parser import Query, parse
 from .conversations import ConversationHistory
-from .workflows import ATTACHMENT, combined_request, execute_workflow, unsupported_constraint
+from .workflows import ATTACHMENT, blocked_workflow, combined_request, execute_workflow, unsupported_constraint
 from .providers import Provider, provider_from_env
 from .planner import Planner
 
@@ -44,6 +46,8 @@ DEMO_CONFIG = {
     "backtest_settings": {"metric": "wape", "training_days": 56, "folds": 2, "evaluation_horizon_days": 7, "forecast_days": 7, "models": ["seasonal_median", "seasonal_ewma", "holt_winters"]},
 }
 logger = logging.getLogger(__name__)
+WORKFORCE_REVIEW = re.compile(r"\s*(?:please )?(?:assign|schedule) (?:named employees|actual employees|real employees|employees|my employees)"
+                              r"(?: (?:based on|using|according to) (?:their |the |approved |current )*(?:availability|roster))?[.!?]?\s*", re.I)
 
 
 class ChatContext(BaseModel):
@@ -56,6 +60,7 @@ class ChatContext(BaseModel):
     run_id: str | None = None
     planning_input_id: str | None = None
     adaptive_run_id: str | None = None
+    workforce_schedule_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     operational_workspace_id: str | None = None
     operational_run_id: str | None = None
 
@@ -84,13 +89,14 @@ def ai_allowed(provider: Provider | None, own_data: bool) -> tuple[bool, str]:
 
 def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callable[[], Provider | None] = provider_from_env,
                  *, resolve_plan=None, authorize=None, operational=None, conversation_db=None, workspace_access=None,
-                 canonical_source=None, adaptive_result=None) -> APIRouter:
+                 canonical_source=None, adaptive_result=None, capabilities=None, business_context=None, workforce_result=None) -> APIRouter:
     router = APIRouter(prefix="/api/chat", tags=["chat"])
     planners, conversations, local_books = {}, {}, {}
     lock = Lock()
     turn_locks = [Lock() for _ in range(64)]
     threads = ConversationHistory(conversation_db) if conversation_db else None
     provider = provider_factory()
+    capabilities = capabilities or PUBLISHED_CAPABILITIES
     sample = pd.read_csv(SAMPLE, parse_dates=["bucket_start"])
 
     def owner(request: Request, response: Response):
@@ -150,6 +156,11 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                                session_token=token, run_id=ctx.run_id, sample_demand=None if dataset_id else frame, **source)
         try:
             planner = Planner(frame, config, label, resolve=resolver, settings=settings)
+            if approved:
+                planner.approved_horizon = settings['forecast_days']
+                planner.config['timezone'] = record['timezone']
+                planner.business_type = next((item['value'] for item in record['confirmed_operational_requirements']
+                                              if item['field'] == 'business_type' and item['status'] == 'confirmed'), None)
             if ctx.run_id and resolver:
                 source = resolver(start=None, days=None, location=None)
                 scope, assumptions = source["scope"], source["run"]["assumptions"]
@@ -188,17 +199,20 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
 
     def intro(ctx, token):
         verify_workspace(ctx, token)
+        if selected := workforce_source(ctx, token):
+            return {'reply':'Ask about the selected employee roster.', 'suggestions':[], 'ai':None,
+                    'data':describe_workforce(selected), 'capabilities':capabilities}
         if selected := adaptive_source(ctx, token):
             return {"reply": "Ask about this saved planning proposal.", "suggestions": [], "ai": None,
-                    "data": describe_adaptive(selected)}
+                    "data": describe_adaptive(selected), "capabilities": capabilities}
         if op_target(ctx):
             result = operational(ctx.operational_workspace_id, ctx.operational_run_id, token, "summary")
-            return {"reply": "Ask about this operational plan.", "suggestions": [], "ai": None, "data": op_describe(result)}
+            return {"reply": "Ask about this operational plan.", "suggestions": [], "ai": None, "data": op_describe(result), "capabilities": capabilities}
         planner, _ = planner_for(ctx, token)
         reply = answer(planner, parse("help", planner.locations, planner.roles))
         use_ai, _ = ai_allowed(provider, bool(ctx.dataset_id or ctx.planning_input_id))
         return {"reply": reply.text, "suggestions": reply.suggestions, "data": describe(planner),
-                "ai": provider.describe() if use_ai else None}
+                "ai": provider.describe() if use_ai else None, "capabilities": capabilities}
 
     def adaptive_source(ctx, token):
         if not ctx.adaptive_run_id:
@@ -209,6 +223,16 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
         ):
             raise HTTPException(422, "Select only one saved adaptive plan in its workspace.")
         return adaptive_result(ctx.workspace_id, ctx.adaptive_run_id, token)
+
+    def workforce_source(ctx, token):
+        if not ctx.workforce_schedule_id:
+            return None
+        if not ctx.workspace_id or not workforce_result or any(
+            getattr(ctx, field) is not None for field in
+            ('dataset_id', 'config', 'settings', 'run_id', 'planning_input_id', 'adaptive_run_id', 'operational_run_id', 'operational_workspace_id')
+        ):
+            raise HTTPException(422, 'Select only the saved employee roster and its workspace.')
+        return workforce_result(ctx.workspace_id, ctx.workforce_schedule_id, token)
 
     @router.post("/intro")
     def post_intro(ctx: ChatContext, request: Request, response: Response):
@@ -227,9 +251,12 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
             raise HTTPException(422, "Type a question of up to 1,000 characters.")
         token = owner(request, response)
         workspace = verify_workspace(payload, token)
+        saved_workforce = workforce_source(payload, token)
         saved_adaptive = adaptive_source(payload, token)
         op = op_target(payload)
-        if saved_adaptive:
+        if saved_workforce:
+            key = fingerprint([token, workspace, payload.workforce_schedule_id, 'workforce'])
+        elif saved_adaptive:
             key = fingerprint([token, workspace, payload.adaptive_run_id, "adaptive"])
         elif op:
             key = fingerprint([token, payload.operational_workspace_id, payload.operational_run_id])
@@ -258,12 +285,22 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
             workflow = []
             engine = "rules"
             action = None
-            if saved_adaptive:
-                reply, action = answer_adaptive(saved_adaptive, message)
+            intent = None
+            if saved_workforce:
+                reply, action = answer_workforce(saved_workforce, message)
+                data = describe_workforce(saved_workforce)
+            elif saved_adaptive:
                 data = describe_adaptive(saved_adaptive)
+                problem = fixed_source_problem(message, data['locations'], data['roles'])
+                if problem:
+                    reply = Reply(problem)
+                else:
+                    reply, action = answer_adaptive(saved_adaptive, message)
             elif op:
                 selected = conv.get("op_run", payload.operational_run_id)
-                reply, meta = operational_answer(operational, payload.operational_workspace_id, selected, token, message)
+                problem = fixed_source_problem(message, operational=True)
+                reply, meta = ((Reply(problem), {}) if problem else
+                               operational_answer(operational, payload.operational_workspace_id, selected, token, message))
                 if reply.run_id:
                     conv["op_run"] = reply.run_id
                 data = op_describe(meta)
@@ -275,9 +312,39 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 use_ai, note = ai_allowed(provider, own_data)
                 try:
                     handoff = proposal_handoff(message, payload.run_id or conv.get("last_run_id"))
+                    workforce_review = WORKFORCE_REVIEW.fullmatch(message) and workspace and capabilities.get('named_scheduling') == 'review'
+                    handled = set()
+                    if workforce_review:
+                        handled.add('named_scheduling')
                     if handoff and payload.planning_input_id:
+                        if REPLAN.search(message):
+                            handled.add('sequential_planning')
+                        if ADAPTIVE_BUDGET.search(message):
+                            handled.add('hard_budget')
+                    if own_data and not payload.planning_input_id and business_context and workspace:
+                        # Workspace metadata stays local and is never included in a model request.
+                        planner.business_type = business_context(workspace, token)
+                    intent = validate_intent(planner, q, capabilities=capabilities, handled=handled, uploaded=own_data,
+                                             has_context=conv['previous'] is not None)
+                    q = intent.request
+                    if intent.problem:
+                        if combined_request(message):
+                            workflow = blocked_workflow(q, own_data)
+                        reply = Reply(intent.problem)
+                    elif workforce_review:
+                        reply = Reply('Open Employee rosters to confirm the staffing plan, roster and availability. You can then calculate and review a named proposal.')
+                        action = {'mode': 'workforce'}
+                    elif handoff and payload.planning_input_id:
                         reply, action = handoff
                         note = ""
+                        if action and (q.role or (q.location and action['mode'] == 'rolling') or q.demand_change_pct is not None):
+                            reply = Reply('Review this scenario against the approved scope first. This chat review cannot carry the requested role, location or demand adjustment into the same proposal.')
+                            action = None
+                        if action and q.explicit_time:
+                            start, days, _ = resolve_window(planner, q)
+                            action.update(start_date=str(start.date()), horizon_days=days)
+                        if action and q.location:
+                            action['location'] = q.location
                     elif handoff and not own_data:
                         reply = Reply("Review and approve current demand before calculating a replan or hard-budget proposal.")
                     elif combined_request(message):
@@ -288,7 +355,9 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                         reply = Reply(reason)
                     elif use_ai:
                         try:
-                            reply = run_agent(provider, planner, conv["history"], message, q, previous_query=conv["previous"])
+                            visible = [{"role":turn["role"], "text":turn["text"]}
+                                       for turn in conv["history"] if turn.get("model_visible")]
+                            reply = run_agent(provider, planner, visible, message, q, previous_query=conv["previous"], validated=True)
                             engine = "ai" if reply.model_routed else "rules"
                             if reply.rejected_proposal and q.recognized and not q.problem:
                                 # Discard the invalid proposal. Only the separate,
@@ -320,7 +389,9 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                     local_books[run.id] = (token, run.workbook)
                     reply.download_url = f"/api/chat/workbooks/{run.id}"
                 data = describe(planner)
-            conv["history"] = (conv["history"] + [{"role": "user", "text": message}, {"role": "assistant", "text": reply.text}])[-12:]
+            model_visible = bool(intent and not intent.problem and not action)
+            conv["history"] = (conv["history"] + [{"role":"user", "text":message, "model_visible":model_visible},
+                                                  {"role":"assistant", "text":reply.text, "model_visible":model_visible}])[-12:]
             result = {"conversation_id": cid, "reply": reply.text, "blocks": reply.blocks,
                       "suggestions": reply.suggestions, "download_url": reply.download,
                       "data": data, "understood": reply.tools_used, "engine": engine,
@@ -333,6 +404,8 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 result["planning_input_id"] = saved_adaptive["run"]["planning_input"]["id"]
             if action:
                 result["action"] = action
+            if intent:
+                result["intent_validation"] = intent.as_dict()
             if threads is not None:
                 context_keys = ChatContext.model_fields.keys()
                 context = payload.model_dump(include=set(context_keys), exclude_none=True)

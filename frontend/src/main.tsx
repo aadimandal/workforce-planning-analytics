@@ -9,6 +9,7 @@ import {Icon} from './studio-icons';
 import {BusinessRecord,FileLibrary,type Columns} from './intake-review';
 import {PlanningInputReview,type PlanningInputReference} from './planning-input-review';
 import {AdaptivePanel,type AdaptiveAction,type AdaptiveRun} from './adaptive-panel';
+import {WorkforcePanel} from './workforce-panel';
 import {uploadFile} from './upload-file';
 import {OperationStatus, type Operation} from './operation-status';
 import {addRole, addRule, editRole, editRule, forecastSettings, preparationSettings, removeRole, removeRule, shiftValue} from './config-model';
@@ -59,6 +60,8 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
  const [approvedInput,setApprovedInput]=useState(detail.planning_input??null);
  const [adaptiveAction,setAdaptiveAction]=useState<AdaptiveAction|null>(null);
  const [adaptiveChat,setAdaptiveChat]=useState<string|null>(null);
+ const [namedChat,setNamedChat]=useState<string|null>(null);
+ const [namedArtifact,setNamedArtifact]=useState<string|null>(null);
  const [savedConfig,setSavedConfig]=useState('');
  const [operationalArtifact,setOperationalArtifact]=useState<{run_id:string;download_url:string;summary:Row;plan:{shifts:Row[]}}|null>(null);
  const [savedPlans,setSavedPlans]=useState<SavedPlan[]>([]),[planListError,setPlanListError]=useState('');
@@ -67,6 +70,7 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
    setThread(id);setSelection(old=>({id,key:old.key+1}));setPage('Ask the planner');
    setOperationalChat(null);
    setAdaptiveChat(null);
+   setNamedChat(null);
  }
 
  const [catalog,setCatalog]=useState<ModelInfo[]>([]);
@@ -367,6 +371,7 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
   'Demand & risk':['Forecast settings','How far ahead to plan, and how much cushion to keep for busier days.'],
   'Generate plan':['Run the plan','Forecast demand, then minimize uncovered staffing requirements and estimated wages.'],
   'Results':['Saved plans','Reopen a completed plan to review shifts, coverage, costs, and its workbook.'],
+  'Employee rosters':['Employee rosters','Import availability, review assignments, and approve commitments.'],
   'Results & Analysis':['Results and analysis','Open saved planning runs and explore them by period, product and measure.'],
   'Planning guide':['Guide','How the planner works and how to get a reliable schedule.']};
  const stale=!!result&&(resultSnapshot!==inputSnapshot||(!!approvedInput&&
@@ -384,6 +389,8 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
  </ol>}
  {page==='Dashboard'&&<p className="aside-note">Prefer to just ask? <button className="link" onClick={()=>setPage('Ask the planner')}>Ask the planner</button> how many people you need, when, and what it costs.</p>}
  {page==='Import data'&&<FileLibrary workspace={workspace} onMap={mapAttachment}/>}
+ {page==='Employee rosters'&&<WorkforcePanel workspace={workspace} planningInput={canonicalPending?null:approvedInput?.id??null} selected={namedArtifact}
+   onAsk={id=>{chooseThread(null);setNamedChat(id)}}/>}
  {page==='Import data'&&dataset&&!pending&&<PlanningInputReview key={dataset.id+':'+revision+':'+configVersion}
    workspace={workspace} dataset={dataset} revision={revision} configurationVersion={configVersion}
    approved={approvedInput} needsSavedSettings={needsSavedSettings} onApprove={input=>{
@@ -481,14 +488,15 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
  <div hidden={page!=='Results & Analysis'}><ResultsExplorer base={base} workspace={page==='Results & Analysis'?workspace:''}
    onAsk={(workspaceId,runId)=>{chooseThread(null);setOperationalChat({workspaceId,runId});setPage('Ask the planner')}}/></div>
  <div className="chat-host" hidden={page!=='Ask the planner'}>
-   {(operationalChat||adaptiveChat)&&<p><button className="link" onClick={()=>chooseThread(null)}>Switch to the basic planner</button></p>}
-   <ChatPanel key={selection.key} selected={selection.id} paused={(pending||canonicalPending)&&!operationalChat&&!adaptiveChat} context={operationalChat?{workspace_id:workspace,operational_workspace_id:operationalChat.workspaceId,operational_run_id:operationalChat.runId}:
+   {(operationalChat||adaptiveChat||namedChat)&&<p><button className="link" onClick={()=>chooseThread(null)}>Switch to the basic planner</button></p>}
+   <ChatPanel key={selection.key} selected={selection.id} paused={(pending||canonicalPending)&&!operationalChat&&!adaptiveChat&&!namedChat} context={namedChat?{workspace_id:workspace,workforce_schedule_id:namedChat}:operationalChat?{workspace_id:workspace,operational_workspace_id:operationalChat.workspaceId,operational_run_id:operationalChat.runId}:
      adaptiveChat?{workspace_id:workspace,adaptive_run_id:adaptiveChat}:
      approvedInput?{workspace_id:workspace,planning_input_id:approvedInput.id,run_id:result&&!stale&&result.run?.kind==='basic'?result.run_id:undefined}:
      dataset?{workspace_id:workspace,dataset_id:dataset.id,dataset_name:activeName,revision,config:cfg??undefined,settings:cfg?.backtest_settings,
      run_id:result&&!stale&&result.dataset_id===dataset.id&&result.dataset_revision===revision?result.run_id:undefined}:{workspace_id:workspace}}
      onReply={id=>{setThread(id);setHistoryVersion(n=>n+1)}} onOpenRun={openRun} onAdaptiveReview={reviewAdaptive}
-     onUseOwnData={()=>setPage('Import data')} onMapFile={mapAttachment} onBusinessSettings={()=>setPage('Business configuration')}/>
+     onUseOwnData={()=>setPage('Import data')} onMapFile={mapAttachment} onBusinessSettings={()=>setPage('Business configuration')}
+     onWorkforceReview={id=>{setNamedArtifact(id??null);setPage('Employee rosters')}}/>
  </div>
  </article>{page!=='Ask the planner'&&status!=='Ready'&&<footer role="status" className="statusline">{status}</footer>}</StudioShell>
 }

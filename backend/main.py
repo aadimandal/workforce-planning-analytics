@@ -293,6 +293,7 @@ def workspace_runs(identifier: str, http: Request):
         access.require(actor(http), identifier)
         rows = db.execute("SELECT id, json_extract(manifest,'$.kind') kind, json_extract(manifest,'$.created_at') created_at, "
                           "json_extract(manifest,'$.scope') scope, json_extract(manifest,'$.parent_run_id') parent_run_id "
+                          ", json_extract(manifest,'$.planning_input.id') planning_input_id "
                           "FROM planning_runs WHERE workspace_id=? ORDER BY rowid DESC", (identifier,))
         return {"runs": [{**row, "scope": json.loads(row["scope"])} for row in rows]}
 
@@ -1015,15 +1016,37 @@ from backend.chat import build_router as build_chat_router  # noqa: E402
 from backend.business_intake import install_intake  # noqa: E402
 from backend.adaptive_planning import AdaptivePlanning, install_adaptive  # noqa: E402
 from backend.named_scheduling import install_named_scheduling  # noqa: E402
+from backend.workforce_management import install_workforce  # noqa: E402
 
 install_intake(app, access, store)
 adaptive = AdaptivePlanning(store, runs, access, planning_inputs, read_run, input_reference, validate_inputs)
 install_adaptive(app, adaptive, submit_job, JobStatus)
 install_named_scheduling(app, access, read_run, guard_input)
+workforce = install_workforce(app, store, access, read_run, planning_inputs)
 operational_chat = install_operating_periods(app, store, runs, access)
+
+
+def confirmed_business_type(workspace, token):
+    with store.transaction(write=False):
+        access.require(token, workspace)
+        _, records = store.config(workspace, 'business-intake')
+    return next((item['value'] for item in records or [] if item['field'] == 'business_type' and item['status'] == 'confirmed'), None)
+
+
+def authorized_roster_result(workspace, identifier, token):
+    with store.transaction(write=False):
+        access.require(token, workspace)
+        return workforce.schedule(workspace, identifier)
+
+
+running_capabilities = {'role_capacity': 'supported', 'named_scheduling': 'review', 'named_approval': 'supported',
+                        'protected_named_commitments': 'review', 'hard_budget': 'review', 'sequential_planning': 'review',
+                        'queue_modeling': 'supported', 'queue_optimization': 'unavailable', 'employee_constraints': 'review'}
 app.include_router(build_chat_router(dataset_lookup=store.dataset, resolve_plan=resolve_plan, authorize=authorize_chat,
                                      operational=operational_chat, conversation_db=store, workspace_access=access,
-                                     canonical_source=selected_input, adaptive_result=adaptive.selected_result))
+                                     canonical_source=selected_input, adaptive_result=adaptive.selected_result,
+                                     capabilities=running_capabilities, business_context=confirmed_business_type,
+                                     workforce_result=authorized_roster_result))
 
 
 # Serve the built React app (frontend/dist) from this server, so one command runs everything:

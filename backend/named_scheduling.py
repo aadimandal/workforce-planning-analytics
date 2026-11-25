@@ -30,7 +30,7 @@ class NamedScheduleRequest(PolicyInput):
         return value
 
 
-def named_preview(source, roster):
+def compile_named_source(source):
     manifest = source.manifest
     config = manifest["configuration"]
     forecast = frame(source.result()["forecast"])
@@ -47,11 +47,18 @@ def named_preview(source, roster):
     bucket = config["bucket_minutes"]
     fixed = compile_fixed_coverage(forecast, fixed_windows, roles, bucket_minutes=bucket)
     shift = config.get("shift_constraints", {})
-    result = solve_named(requirements, roster, ShiftConstraints(
+    constraints = ShiftConstraints(
         bucket, shift.get("minimum_hours", 2), shift.get("maximum_hours", 8),
         shift.get("start_increment_minutes", bucket), shift.get("pre_shift_buffer_minutes", 0),
         shift.get("post_shift_buffer_minutes", 0),
-    ), fixed)
+    )
+    return forecast, requirements, fixed, constraints
+
+
+def named_preview(source, roster):
+    manifest = source.manifest
+    forecast, requirements, fixed, constraints = compile_named_source(source)
+    result = solve_named(requirements, roster, constraints, fixed)
     normalized_roster = roster.model_dump(mode="json")
     for worker in normalized_roster["workers"]:
         worker["skills"].sort()

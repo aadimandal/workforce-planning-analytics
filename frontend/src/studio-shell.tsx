@@ -7,7 +7,8 @@ export const pages:Record<string,{label:string;icon:IconName}> = {
   'Dashboard':{label:'Workspace overview',icon:'home'}, 'Import data':{label:'Data library',icon:'data'},
   'Business configuration':{label:'Team & rules',icon:'building'}, 'Demand & risk':{label:'Forecast settings',icon:'bars'},
   'Generate plan':{label:'Generate plan',icon:'calendar'}, 'Results':{label:'Saved plans',icon:'plans'},
-  'Results & Analysis':{label:'Results explorer',icon:'diagram'},'Planning guide':{label:'Planning guide',icon:'guide'}
+  'Results & Analysis':{label:'Results explorer',icon:'diagram'},'Planning guide':{label:'Planning guide',icon:'guide'},
+  'Employee rosters':{label:'Employee rosters',icon:'building'}
 };
 export function Dialog({title,close,children}:{title:string;close:()=>void;children:React.ReactNode}) {
   const ref=useRef<HTMLDialogElement>(null);
@@ -113,7 +114,7 @@ export function StudioShell({workspace,workspaces,onSelect,onWorkspaceAction,pag
         <button className="new-thread" onClick={()=>selectThread(null)}><Icon name="compose"/>New conversation</button>
         <button className="side-link search-link" onClick={()=>show('search')}><Icon name="search"/>Search conversations<kbd>⌘ K</kbd></button>
         <div className="side-caption">Workspace</div>
-        {nav('Ask the planner')}{nav('Results')}{nav('Import data')}
+        {nav('Ask the planner')}{nav('Results')}{nav('Import data')}{nav('Employee rosters')}
         <div className="side-caption">Planning tools</div>
         {['Dashboard','Business configuration','Demand & risk','Generate plan','Results & Analysis'].map(nav)}
         <div className="side-caption recent-caption">Recent conversations</div>

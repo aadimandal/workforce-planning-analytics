@@ -90,7 +90,7 @@ def test_different_or_abstained_model_label_uses_independent_rules(local_planner
 def test_unrelated_request_cannot_receive_numeric_typed_result(local_planner):
     provider, requests = scripted_route('{"operation":"plan_summary"}')
     reply = run_agent(provider, local_planner, [], "List the moons of Jupiter.")
-    assert requests and not reply.model_routed and not reply.facts and not reply.run_id
+    assert not requests and not reply.model_routed and not reply.facts and not reply.run_id and not reply.download
 
 
 def test_unknown_site_blocks_even_a_correct_model_label_before_transport(local_planner):

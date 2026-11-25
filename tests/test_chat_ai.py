@@ -149,8 +149,14 @@ class RouterAiTest(unittest.TestCase):
         self.assertTrue(all(f["run_id"] == first["run_id"] for f in first["facts"]))
         self.assertEqual(first["blocks"][0]["type"], "timeline")
         self.assertEqual(client.get(first["download_url"]).status_code, 200)
-        client.post("/api/chat", json={"message": "thanks", "conversation_id": first["conversation_id"]})
+        follow_up = client.post("/api/chat", json={"message": "And Saturday?", "conversation_id": first["conversation_id"]}).json()
         self.assertEqual([t["role"] for t in model.seen[-1]][:2], ["user", "assistant"])
+        self.assertEqual(follow_up["scope"]["start"], "2026-05-02")
+        self.assertEqual(follow_up["understood"], ["shift_schedule"])
+        calls = len(model.seen)
+        thanks = client.post("/api/chat", json={"message": "thanks", "conversation_id": first["conversation_id"]}).json()
+        self.assertFalse(thanks["run_id"])
+        self.assertEqual(len(model.seen), calls)
 
     def test_falls_back_to_rules_when_the_ai_fails(self):
         class Broken(Provider):

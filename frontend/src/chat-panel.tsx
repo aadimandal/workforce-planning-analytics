@@ -1,18 +1,18 @@
 import React, {useEffect, useRef, useState} from 'react';
 import type {AdaptiveAction} from './adaptive-panel';
 import {aiLabel, clockNow, emphasis, formatValue, hourLabel, niceMax, paragraphs, timelineRange, type AiInfo,
-  type BarsBlock, type Block, type ChatReply, type DataInfo, type Message, type TableBlock, type TimelineBlock} from './chat-model';
+  type BarsBlock, type Block, type ChatAction, type ChatReply, type DataInfo, type Message, type TableBlock, type TimelineBlock} from './chat-model';
 
 import {api,base,json,threadPath} from './studio-api';
 import {Icon,Mark} from './studio-icons';
 import {BusinessReview,FileReview,type Columns,type Profile,type Proposal} from './intake-review';
 import {uploadFile} from './upload-file';
 
-type Context = {workspace_id:string;dataset_id?:string;revision?:number;config?:unknown;settings?:unknown;run_id?:string;dataset_name?:string;planning_input_id?:string;adaptive_run_id?:string;operational_workspace_id?:string;operational_run_id?:string};
+type Context = {workspace_id:string;dataset_id?:string;revision?:number;config?:unknown;settings?:unknown;run_id?:string;dataset_name?:string;planning_input_id?:string;adaptive_run_id?:string;workforce_schedule_id?:string;operational_workspace_id?:string;operational_run_id?:string};
 type Props = {context:Context;selected:string|null;paused:boolean;onReply:(id:string)=>void;onOpenRun:(id:string)=>void;onUseOwnData:()=>void;
-  onAdaptiveReview:(action:AdaptiveAction)=>void;onMapFile:(file:File,sheet:string|null,columns:Columns)=>void;onBusinessSettings:()=>void};
+  onAdaptiveReview:(action:AdaptiveAction)=>void;onMapFile:(file:File,sheet:string|null,columns:Columns)=>void;onBusinessSettings:()=>void;onWorkforceReview:(id?:string)=>void};
 type Retry = {requestId:string;conversationId:string|null;context:Context;text:string};
-type Entry = Message & {profile?:Profile;proposal?:Proposal;action?:AdaptiveAction;workingSteps?:ChatReply['workflow'];retry?:Retry};
+type Entry = Message & {profile?:Profile;proposal?:Proposal;action?:ChatAction;workingSteps?:ChatReply['workflow'];retry?:Retry};
 const COLORS = ['#ab5137', '#568272', '#6d7296', '#ba8e48'];
 const NEUTRAL = '#B7C1CE';
 const seriesColor = (name:string, j:number) => /average|usual|recent|last/i.test(name) ? NEUTRAL : COLORS[j % COLORS.length];
@@ -105,7 +105,7 @@ const workflows=[
   {kind:'staffing',title:'Build a staffing plan',detail:'Match shifts to demand.',prompt:"Show me next week’s staffing plan."},
   {kind:'scenario',title:'Explore a scenario',detail:'Test a change in demand.',prompt:'What if bookings go up 20%?'}
 ] as const;
-export function ChatPanel({context,selected,paused,onReply,onOpenRun,onAdaptiveReview,onMapFile,onUseOwnData,onBusinessSettings}:Props){
+export function ChatPanel({context,selected,paused,onReply,onOpenRun,onAdaptiveReview,onMapFile,onUseOwnData,onBusinessSettings,onWorkforceReview}:Props){
   const workspace=context.workspace_id;
   const [messages,setMessages]=useState<Entry[]>([]),[input,setInput]=useState(''),[busy,setBusy]=useState('');
   const [file,setFile]=useState<File|null>(null),[fileError,setFileError]=useState(''),[drag,setDrag]=useState(false);
@@ -152,7 +152,8 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onAdaptiveR
   function add(entry:Omit<Entry,'id'|'time'>){if(active.current)setMessages(v=>[...v,{...entry,id:counter.current++,time:clockNow()}])}
   async function send(value:string,retry?:Retry){
     const text=value.trim(),attached=retry?null:file;
-    const setup=!retry&&(mode==='setup'||/^(?:I (?:run|own|operate) |(?:actually,? )?(?:our |my )?[^?!.]{1,30} (?:earn|earns) \$|change the minimum number of |never schedule an employee )/i.test(text));
+    const businessPlusPlan=/^(?:I|we) (?:run|own|operate|manage)\b[\s\S]*(?:[,;.!]|\band\b)\s*(?:please\s+)?(?:plan|schedule|staff|forecast|calculate)\b/i.test(text);
+    const setup=!retry&&!businessPlusPlan&&(mode==='setup'||/^(?:I (?:run|own|operate) |(?:actually,? )?(?:our |my )?[^?!.]{1,30} (?:earn|earns) \$|change the minimum number of |never schedule an employee )/i.test(text));
     const attempt:Retry=retry??{requestId:crypto.randomUUID(),conversationId:cid.current,context:stored.current??context,text};
     if(lock.current||loading||loadError||(!text&&!attached))return;
     if(!attached&&!setup&&blocked)return;
@@ -190,22 +191,22 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onAdaptiveR
   const started=messages.length>0||loading||!!loadError;
   const last=messages.at(-1);
   const localSource=stored.current??context;
-  const changed=!!stored.current && !stored.current.adaptive_run_id && ((stored.current.dataset_id??null)!==(context.dataset_id??null)||(stored.current.revision??null)!==(context.revision??null)
+  const changed=!!stored.current && !stored.current.adaptive_run_id && !stored.current.workforce_schedule_id && ((stored.current.dataset_id??null)!==(context.dataset_id??null)||(stored.current.revision??null)!==(context.revision??null)
     ||(stored.current.planning_input_id??null)!==(context.planning_input_id??null)||(!!context.dataset_id&&!samePolicy(stored.current.config,context.config)));
-  const blocked=((restoringSettings||paused)&&!localSource.adaptive_run_id)||stale||changed;
-  const capLabel=localSource.adaptive_run_id?'Saved planning proposal':localSource.operational_run_id?'Operational planning run':localSource.planning_input_id?'Approved planning input':localSource.dataset_id?'Workspace data':'Synthetic sample';
+  const blocked=((restoringSettings||paused)&&!localSource.adaptive_run_id&&!localSource.workforce_schedule_id)||stale||changed;
+  const capLabel=localSource.workforce_schedule_id?'Saved employee roster':localSource.adaptive_run_id?'Saved planning proposal':localSource.operational_run_id?'Operational planning run':localSource.planning_input_id?'Approved planning input':localSource.dataset_id?'Workspace data':'Synthetic sample';
   const isSetup=mode==='setup';
   return <section className={'conversation'+(started?' in-progress':'')} aria-label="Ask the planner">
     {!started&&<div className="welcome"><div className="welcome-inner">
       <div className="welcome-symbol"><Mark large/></div>
-      <h1>What are we <em>planning</em> today?</h1>
-      <p>Explore demand, build staffing plans, and compare scenarios for your business.</p>
+      <h1>{context.workforce_schedule_id?'Review an employee roster':<>What are we <em>planning</em> today?</>}</h1>
+      <p>{context.workforce_schedule_id?'Ask about the saved roster’s wages, paid hours, coverage, or commitments.':'Explore demand, build staffing plans, and compare scenarios for your business.'}</p>
       <div className="workflow-label">Start with a workflow</div>
-      <div className="workflow-grid">{workflows.map((w,i)=><button type="button" key={w.kind} className={'workflow '+w.kind} disabled={!!busy||blocked} onClick={()=>void send(context.operational_run_id?['Show the cost and modeled waiting time','Show the cheapest feasible alternative','What if I reduce checkout staffing to one?'][i]:w.prompt)}>
+      <div className="workflow-grid">{workflows.map((w,i)=><button type="button" key={w.kind} className={'workflow '+w.kind} disabled={!!busy||blocked} onClick={()=>void send(context.workforce_schedule_id?['Show the roster summary','Show the protected assignments','Download the roster'][i]:context.operational_run_id?['Show the cost and modeled waiting time','Show the cheapest feasible alternative','What if I reduce checkout staffing to one?'][i]:w.prompt)}>
         <span className="art-row"><Illustration kind={w.kind}/><Icon name="arrow" size={14}/></span>
-        <strong>{context.operational_run_id?['Review service costs','Compare alternatives','Explore a scenario'][i]:w.title}</strong><small>{context.operational_run_id?['See modeled wait and wages.','Review evaluated plans.','Test a checkout limit.'][i]:w.detail}</small>
+        <strong>{context.workforce_schedule_id?['Review roster totals','Check commitments','Download schedule'][i]:context.operational_run_id?['Review service costs','Compare alternatives','Explore a scenario'][i]:w.title}</strong><small>{context.workforce_schedule_id?['See exact wages and paid hours.','View the protection count.','Open the saved workbook.'][i]:context.operational_run_id?['See modeled wait and wages.','Review evaluated plans.','Test a checkout limit.'][i]:w.detail}</small>
       </button>)}</div>
-      {!context.operational_run_id&&<div className="extra-starters"><button onClick={()=>{setMode('setup');textarea.current?.focus()}}>Set up my business</button><span>·</span><button onClick={()=>picker.current?.click()}>Analyze a spreadsheet</button><span>·</span><button onClick={()=>void send('How much will next week cost?')} disabled={blocked}>Review labor costs</button></div>}
+      {!context.operational_run_id&&!context.workforce_schedule_id&&<div className="extra-starters"><button onClick={()=>{setMode('setup');textarea.current?.focus()}}>Set up my business</button><span>·</span><button onClick={()=>picker.current?.click()}>Analyze a spreadsheet</button><span>·</span><button onClick={()=>void send('How much will next week cost?')} disabled={blocked}>Review labor costs</button></div>}
     </div></div>}
     {started&&<div className="message-log" ref={log} role="log" aria-label="Conversation" aria-live="polite">
       {loading&&<p role="status">Opening conversation…</p>}{loadError&&<p role="alert">{loadError} <button onClick={()=>setReload(n=>n+1)}>Retry loading</button></p>}
@@ -221,7 +222,8 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onAdaptiveR
             {!!Object.keys(m.assumptions??{}).length&&<dl className="mapping-list">{Object.entries(m.assumptions!).map(([k,v])=><React.Fragment key={k}><dt>{k.replaceAll('_',' ')}</dt><dd>{typeof v==='object'?JSON.stringify(v):String(v)}</dd></React.Fragment>)}</dl>}
             {!!m.facts?.length&&<Table block={{type:'table',title:'Verified plan metrics',columns:['Metric','Value','Unit','Run'],rows:m.facts.map(f=>[f.metric.replaceAll('_',' '),f.value,f.unit,f.run_id])}}/>}</details>}
           {!!m.workingSteps?.length&&<details><summary>Workflow steps</summary><ul>{m.workingSteps.map((s,i)=><li key={i}>{s.label} · {s.status}</li>)}</ul></details>}
-          {m.action&&<button type="button" onClick={()=>onAdaptiveReview(m.action!)}>{m.action.mode==='budget'?'Review hard budget':'Review replan'}</button>}
+          {m.action&&<button type="button" onClick={()=>{if(m.action?.mode==='workforce')onWorkforceReview(m.action.schedule_id);else if(m.action)onAdaptiveReview(m.action)}}>
+            {m.action.mode==='workforce'?'Review employee roster':m.action.mode==='budget'?'Review hard budget':'Review replan'}</button>}
           {(m.run_id||m.download)&&<div className="artifact-actions">{m.run_id&&!localSource.operational_run_id&&<button onClick={()=>onOpenRun(m.run_id!)}><Icon name="plans" size={15}/>Open planning result</button>}
             {m.download&&<a className="button" href={m.download}><Icon name="file" size={15}/>Download this schedule (Excel)</a>}</div>}
         </div>
@@ -248,7 +250,7 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onAdaptiveR
           </div>{busy==='Waiting for the planner'?<button type="button" className="stop-wait" onClick={()=>pending.current?.abort()}>Stop waiting</button>:<button type="submit" className="send-btn" aria-label="Ask" title="Send message" disabled={!!busy||loading||!!loadError||(!file&&!input.trim())||(!file&&!isSetup&&blocked)}><Icon name="up" size={19}/></button>}
         </div>
       </form>
-      <div className="composer-foot"><span title={intro?aiLabel(intro.ai):'Connecting to planner'}><Icon name="layers" size={13}/>{capLabel}{intro?.ai?' · '+intro.ai.model:' · Built-in planner'}</span><span><kbd>↵</kbd> Send <i>·</i> <kbd>⇧ ↵</kbd> New line</span></div>
+      <div className="composer-foot"><span title={intro?aiLabel(intro.ai):'Connecting to planner'}><Icon name="layers" size={13}/>{capLabel}{intro?.ai?' · '+intro.ai.model:' · Built-in planner'}{intro&&!intro.ai?' (no model)':''}</span><span><kbd>↵</kbd> Send <i>·</i> <kbd>⇧ ↵</kbd> New line</span></div>
     </div>
   </section>;
 }

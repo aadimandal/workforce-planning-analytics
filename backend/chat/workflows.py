@@ -47,6 +47,18 @@ def unsupported_constraint(message):
     return None
 
 
+def blocked_workflow(query, uploaded):
+    if query.problem:
+        steps = [('scope', 'Resolve planning scope', 'blocked')]
+    elif not uploaded and ATTACHMENT.search(query.raw.casefold()):
+        steps = [('input', 'Check active uploaded demand', 'blocked')]
+    else:
+        steps = [('input', 'Check active demand and configuration' if uploaded else 'Check synthetic example inputs', 'completed'),
+                 ('constraints', 'Check requested staffing constraints', 'blocked')]
+    steps += [('forecast', 'Forecast demand', 'skipped'), ('staffing', 'Calculate staffing', 'skipped')]
+    return [WorkflowStep(operation=operation, label=label, status=status).model_dump() for operation, label, status in steps]
+
+
 def execute_workflow(planner, query, uploaded):
     steps = []
 
