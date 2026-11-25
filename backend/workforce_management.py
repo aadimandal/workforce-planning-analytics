@@ -13,18 +13,18 @@ import pandas as pd
 import scipy
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
-from pydantic import Field, StringConstraints, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from backend.named_scheduling import compile_named_source
 from backend.planning_runs import dumps, fingerprint, records
 from backend.session_access import actor
+from backend.workforce_changes import Identifier, WorkforceChanges, add_workforce_change_routes
 from backend.workforce_export import build_workforce_workbook
 from backend.workforce_inputs import (MAX_IMPORT_BYTES, TEMPLATES, parse_availability, parse_roster, validate_roster_scope,
                                       validation_message, worker_profiles)
-from planning_engine.named import NamedRoster, PolicyInput, solve_named, split_by_week
+from planning_engine.named import MAX_BUDGET_CENTS, NamedRoster, PolicyInput, ProtectedShift, solve_named, split_by_week
 
 
-Identifier = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{32}$")]
 Kind = Literal["roster", "availability"]
 MediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -34,8 +34,20 @@ class ScheduleRequest(PolicyInput):
     roster_id: Identifier
     availability_id: Identifier
     parent_schedule_id: Identifier | None = None
-    budget_cents: Annotated[int, Field(ge=0, le=100_000_000_000, strict=True)] | None = None
+    budget_cents: Annotated[int, Field(ge=0, le=MAX_BUDGET_CENTS, strict=True)] | None = None
     coverage_policy: Literal["required", "minimize_shortages"] = "required"
+    availability_change_id: Identifier | None = None
+    release_id: Identifier | None = None
+    repair_objective: Literal["minimum_disruption", "lowest_cost"] | None = None
+
+    @model_validator(mode="after")
+    def repair_scope(self):
+        if (self.availability_change_id is None) != (self.repair_objective is None) or (
+                self.release_id is not None and self.availability_change_id is None):
+            raise ValueError("A release or explicit repair objective requires a confirmed availability change and its parent.")
+        if self.availability_change_id is not None and self.parent_schedule_id is None:
+            raise ValueError("Select the exact approved parent schedule for repair.")
+        return self
 
 
 class ApprovalRequest(PolicyInput):
@@ -97,6 +109,13 @@ def exact_commitment(row, schedule, approval_id):
             "approval_id": approval_id, "commitment_version": uuid4().hex}
 
 
+def solver_shift(row, *, prior_assignment=False):
+    item = {key: row[key] for key in ("worker_id", "role_id", "location_id", "coverage_start", "coverage_end", "hourly_wage_cents")}
+    item["paid_start"] = row["shift_start" if prior_assignment else "paid_start"]
+    item["paid_end"] = row["shift_end" if prior_assignment else "paid_end"]
+    return item
+
+
 def add_reconciliation(prior, current, previous_scope, current_scope):
     def dates(scope):
         return {day.date().isoformat() for day in pd.date_range(scope["start"], scope["end"])}
@@ -132,6 +151,7 @@ class Workforce:
         with db.transaction() as conn:
             for instruction in SCHEMA:
                 conn.execute(instruction)
+        self.changes = WorkforceChanges(self)
 
     def latest(self, workspace, kind):
         row = self.db.one("SELECT snapshot FROM workforce_snapshots WHERE workspace_id=? AND kind=? ORDER BY version DESC LIMIT 1",
@@ -205,16 +225,17 @@ class Workforce:
             anchor = self.schedule(workspace, identifier)["schedule"]
             if anchor["budget_cents"] is None:
                 raise HTTPException(422, "Choose a saved named proposal with an explicit hard wage cap.")
-            basis = ("source_run_id", "roster_id", "availability_id", "parent_schedule_id", "coverage_policy")
+            basis = ("source_run_id", "roster_id", "availability_id", "parent_schedule_id", "coverage_policy", "release_id")
             query = " AND ".join(f"json_extract(body,'$.{key}') IS ?" for key in basis)
             rows = conn.execute(f"SELECT id, body, result FROM workforce_schedules WHERE workspace_id=? "
                                 "AND json_extract(body,'$.budget_cents') IS NOT NULL AND " + query +
-                                " ORDER BY rowid DESC LIMIT 24", (workspace, *(anchor[key] for key in basis))).fetchall()
+                                " ORDER BY rowid DESC LIMIT 24", (workspace, *(anchor.get(key) for key in basis))).fetchall()
             points = []
             for row in rows:
                 result = json.loads(row["result"])
                 points.append({"schedule_id": row["id"], "limit_cents": json.loads(row["body"])["budget_cents"],
-                               "wage_cent_minutes": result["labor_cost_sixtieth_cents"], "weighted_shortage": result["weighted_shortage"],
+                               "wage_cent_minutes": result.get("total_wage_cent_minutes", result["labor_cost_sixtieth_cents"]),
+                               "weighted_shortage": result["weighted_shortage"],
                                "uncovered_worker_intervals": result["uncovered_worker_slots"]})
         def criteria(point):
             return point["wage_cent_minutes"], point["weighted_shortage"]
@@ -250,7 +271,7 @@ class Workforce:
         cutoff = max(entry["end_date"] for entry in approved["observation_windows"])
         return source, manifest, roster, availability, parent, basis, cutoff
 
-    def get_locks(self, previous, scope, basis, cutoff, roster, spec):
+    def get_locks(self, previous, scope, basis, cutoff, roster, spec, released=()):
         if not previous:
             return [], [], spec.budget_cents
         earlier = previous["schedule"]
@@ -269,6 +290,8 @@ class Workforce:
         first_unobserved = datetime.combine(date.fromisoformat(cutoff) + timedelta(days=1), time())
         pending, elapsed = [], list(previous["provenance"].get("elapsed_commitments", []))
         for item in earlier["approval"]["commitments"]:
+            if item["id"] in released:
+                continue
             if datetime.fromisoformat(item["paid_end"]) <= first_unobserved:
                 elapsed.append(item)
             elif not scope["start"] <= item["coverage_start"][:10] <= scope["end"]:
@@ -280,17 +303,34 @@ class Workforce:
     def propose(self, workspace, token, spec):
         source, manifest, roster, availability, previous, basis, cutoff = self.setup(workspace, token, spec)
         scope = manifest["scope"]
-        pending, elapsed, budget = self.get_locks(previous, scope, basis, cutoff, roster, spec)
+        with self.db.transaction(write=False):
+            change, release = self.changes.repair_context(workspace, spec, previous)
+        released = {item["assignment_id"] for item in release["commitments"]} if release else set()
+        pending, elapsed, budget = self.get_locks(previous, scope, basis, cutoff, roster, spec, released)
         evidence = manifest["planning_input"]
-        identity = fingerprint([spec.model_dump(mode="json", exclude={"budget_cents"}), budget])
+        historical_costs = previous["provenance"].get("cancellation_obligations", []) if previous else []
+        if any(item["cancellation_pay_cents"] for item in historical_costs) and any(
+            scope[key] != previous["schedule"]["scope"][key] for key in ("start", "end")
+        ):
+            raise HTTPException(422, "Keep the same budget dates while this approved schedule has recorded cancellation pay.")
+        obligations = historical_costs + ([{**entry, "release_id": release["id"], "reason": release["reason"],
+                                           "release_approval_id": release["approval"]["id"]}
+                                          for entry in release["commitments"]] if release else [])
+        outstanding = sum(item["cancellation_pay_cents"] * 60 for item in obligations)
+        if outstanding > 60 * MAX_BUDGET_CENTS:
+            raise HTTPException(422, "Keep cumulative cancellation obligations within the supported wage range.")
+        request = spec.model_dump(mode="json", exclude={"budget_cents"})
+        for key in ("availability_change_id", "release_id", "repair_objective"):
+            if request[key] is None:
+                del request[key]
+        identity = fingerprint([request, budget])
         existing = self.db.one("SELECT id FROM workforce_schedules WHERE workspace_id=? AND request_key=?", (workspace, identity))
         if existing:
             return self.schedule(workspace, existing["id"])
         workforce = NamedRoster.model_validate({
             "timezone": roster["timezone"], "workweek_start_weekday": roster["workweek_start_weekday"],
             "workers": worker_profiles(roster, availability), "coverage_policy": spec.coverage_policy,
-            "protected_shifts": [{key: row[key] for key in ("worker_id", "role_id", "location_id", "coverage_start", "coverage_end",
-                                "paid_start", "paid_end", "hourly_wage_cents")} for row in pending],
+            "protected_shifts": [solver_shift(row) for row in pending],
         })
         if not self.capacity.acquire(blocking=False):
             raise HTTPException(409, "A named schedule is being calculated. Try again when it finishes.")
@@ -299,7 +339,13 @@ class Workforce:
             paid_start = forecast["bucket_start"].min() - pd.Timedelta(minutes=constraints.pre_shift_buffer_minutes)
             paid_end = forecast["bucket_start"].max() + pd.Timedelta(minutes=constraints.bucket_minutes + constraints.post_shift_buffer_minutes)
             elapsed = validate_elapsed_minutes(elapsed, paid_start.to_pydatetime(), paid_end.to_pydatetime(), roster, availability)
-            solved = solve_named(requirements, workforce, constraints, fixed, budget_cents=budget)
+            options = {"budget_cents": budget}
+            if outstanding:
+                options["outstanding_wage_cent_minutes"] = outstanding
+            if spec.repair_objective == "minimum_disruption":
+                options["repair_reference"] = tuple(ProtectedShift.model_validate(solver_shift(row, prior_assignment=True))
+                                                    for row in previous["result"]["assignments"])
+            solved = solve_named(requirements, workforce, constraints, fixed, **options)
         finally:
             self.capacity.release()
         with self.db.transaction(write=False):
@@ -313,14 +359,31 @@ class Workforce:
         display_names = {row["worker_id"]: row["display_name"] for row in roster["employees"]}
         result["assignments"] = [{**row, "id": assignment_key(row), "display_name": display_names[row["worker_id"]]}
                                  for row in result.pop("shifts")]
+        if change or obligations:
+            result.update(outstanding_wage_cent_minutes=outstanding,
+                          total_wage_cent_minutes=result["labor_cost_sixtieth_cents"] + outstanding,
+                          total_modeled_wage_cost=(result["labor_cost_sixtieth_cents"] + outstanding) / 6000)
         if previous:
             result["comparison"] = add_reconciliation(previous["result"], result, previous["schedule"]["scope"], scope)
+        if change:
+            result["repair_objective"] = spec.repair_objective
+            if "repair" not in result:
+                old, new = ({tuple(row[key] for key in ("worker_id", "location_id", "role_id", "coverage_start", "coverage_end",
+                             "shift_start", "shift_end")) for row in plan["assignments"]} for plan in (previous["result"], result))
+                result["repair"] = {"reference_assignments": len(old), "preserved_assignments": len(old & new),
+                                    "removed_assignments": len(old - new), "added_assignments": len(new - old),
+                                    "changed_assignments": len(old ^ new)}
+            result["repair"].update(affected_employee_ids=sorted({row["worker_id"] for row in change["impact"]["affected_assignments"]}),
+                                    additional_modeled_wages_cent_minutes=result["labor_cost_sixtieth_cents"] + outstanding
+                                    - previous["result"].get("total_wage_cent_minutes", previous["result"]["labor_cost_sixtieth_cents"]))
         identifier = uuid4().hex
         schedule = {"id": identifier, "source_run_id": source.id, "parent_schedule_id": spec.parent_schedule_id,
                     "root_schedule_id": previous["schedule"]["root_schedule_id"] if previous else identifier,
                     "roster_id": roster["id"], "availability_id": availability["id"], "scope": scope, "budget_cents": budget,
                     "coverage_policy": spec.coverage_policy, "created_at": now(), "download_url": public_url(workspace, identifier),
                     "inherited_assignment_ids": [row["id"] for row in pending], "parent_approval_id": previous["schedule"]["approval"]["id"] if previous else None}
+        if change:
+            schedule.update(availability_change_id=change["id"], release_id=spec.release_id, repair_objective=spec.repair_objective)
         if set(schedule["inherited_assignment_ids"]) != {row["id"] for row in result["assignments"] if row["protected"]}:
             raise RuntimeError("A named proposal could not reconcile exact prior commitments.")
         provenance = {"planning_input": evidence, "scope_basis": basis, "observation_cutoff": cutoff,
@@ -328,6 +391,8 @@ class Workforce:
                       "requirements_fingerprint": fingerprint(requirements), "roster_fingerprint": roster["fingerprint"],
                       "availability_fingerprint": availability["fingerprint"], "solver": "scipy.optimize.milp (HiGHS)",
                       "scipy_version": scipy.__version__, "retained_commitments": pending, "elapsed_commitments": elapsed}
+        if obligations:
+            provenance["cancellation_obligations"] = obligations
         workbook = build_workforce_workbook(schedule, result, provenance, roster)
         with self.db.transaction() as conn:
             self.fresh(workspace, token, spec, evidence["id"], previous["schedule"] if previous else None)
@@ -359,6 +424,10 @@ class Workforce:
             self.inputs.require_current(workspace, provenance["planning_input"]["id"])
             if schedule["parent_schedule_id"] and schedule["current_schedule_id"] != schedule["parent_schedule_id"]:
                 raise HTTPException(409, "Another approved plan has superseded the proposal's parent. Review a new revision.")
+            if release_id := schedule.get("release_id"):
+                release = self.changes.read(workspace, "release", release_id)
+                if release["status"] != "approved" or release["parent_schedule_id"] != schedule["parent_schedule_id"]:
+                    raise HTTPException(409, "The exact commitment release is unavailable for this repair.")
             assignments = {row["id"]: row for row in result["assignments"]}
             if selected - assignments.keys():
                 raise HTTPException(422, "Selected commitments must belong to this exact proposal.")
@@ -371,6 +440,8 @@ class Workforce:
                         "approval_method": "authorized workspace session", "schedule_id": identifier, "roster_id": schedule["roster_id"],
                         "availability_id": schedule["availability_id"], "planning_input_id": provenance["planning_input"]["id"],
                         "result_fingerprint": fingerprint(result)}
+            if schedule.get("availability_change_id"):
+                approval.update(availability_change_id=schedule["availability_change_id"], release_id=schedule["release_id"])
             workbook = build_workforce_workbook(schedule, result, provenance, roster, approval=approval)
             conn.execute("INSERT INTO workforce_approvals VALUES(?,?,?)", (identifier, dumps(approval), workbook))
             conn.execute("INSERT INTO workforce_heads VALUES(?,?) ON CONFLICT(root_schedule_id) "
@@ -486,5 +557,6 @@ def install_workforce(app, db, access, read_run, planning_inputs):
         selected = found["proposal"] if stage == "proposal" else (found["approved"] or found["proposal"])
         return Response(selected, media_type=MediaType, headers={"Content-Disposition": 'attachment; filename="employee-schedule.xlsx"'})
 
+    add_workforce_change_routes(router, service.changes)
     app.include_router(router)
     return service

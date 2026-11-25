@@ -72,10 +72,16 @@ def build_workforce_workbook(schedule, result, provenance, roster, approval=None
     ]
     if result.get("budget"):
         overview_rows.append(("Hard wage cap (USD)", result["budget"]["limit_cents"] / 100))
+    if "outstanding_wage_cent_minutes" in result:
+        overview_rows.extend([
+            ("Declared cancellation pay (USD)", result["outstanding_wage_cent_minutes"] / 6000),
+            ("Total modeled wage cost including cancellation pay (USD)", result["total_wage_cent_minutes"] / 6000),
+        ])
     overview = sheet("Schedule overview", ("Measure", "Value"), overview_rows)
     for cell in overview["A"][1:]:
         if "USD" in cell.value:
-            overview.cell(cell.row, 2).number_format = WAGE_FORMAT
+            overview.cell(cell.row, 2).number_format = (EXACT_WAGE_FORMAT if cell.value.startswith("Total modeled")
+                                                         else WAGE_FORMAT)
 
     sheet("Employee assignments", ("Employee", "Location", "Role", "Active start", "Active end", "Paid start", "Paid end",
           "Paid hours", "Applicable hourly wage (USD)", "Estimated wages (USD)", "Protected"),
@@ -120,6 +126,23 @@ def build_workforce_workbook(schedule, result, provenance, roster, approval=None
                                     ("Revised matching dates", comparison["current_matched"]),
                                     ("Appended dates", comparison["appended"]))), (("Estimated wages (USD)", EXACT_WAGE_FORMAT),))
 
+    if repair := result.get("repair"):
+        sheet("Repair summary", ("Measure", "Value"), (
+            ("Objective", "Minimum disruption" if result["repair_objective"] == "minimum_disruption" else "Lowest cost"),
+            ("Original assignments", repair["reference_assignments"]), ("Exact assignments preserved", repair["preserved_assignments"]),
+            ("Assignment removals", repair["removed_assignments"]), ("Assignment additions", repair["added_assignments"]),
+            ("Uncovered worker-intervals", result["uncovered_worker_slots"]),
+        ))
+    if obligations := provenance.get("cancellation_obligations"):
+        sheet("Released commitments", ("Employee", "Location", "Role", "Original paid start", "Original paid end", "Original paid minutes",
+              "Original hourly wage (USD)", "Declared cancellation pay (USD)", "Release reason"),
+              ((label(item["display_name"], original["worker_id"]),
+                original["location_id"], original["role_id"], datetime.fromisoformat(original["paid_start"]),
+                datetime.fromisoformat(original["paid_end"]), original["paid_minutes"], original["hourly_wage_cents"] / 100,
+                item["cancellation_pay_cents"] / 100, item["reason"])
+               for item in obligations for original in (item["original"],)),
+              (("Original hourly wage (USD)", WAGE_FORMAT), ("Declared cancellation pay (USD)", WAGE_FORMAT)))
+
     assumptions = [
         ("Wages", "Modeled direct USD wages include exact paid minutes at the applicable hourly rate."),
         ("Rounding", "Displayed totals use cents. Assignment wages show four decimals. The hard cap uses integer cent-minutes."),
@@ -132,8 +155,10 @@ def build_workforce_workbook(schedule, result, provenance, roster, approval=None
         assumptions.append(("Revision comparison", f"Shortages use {comparison['common_intervals']} matching location/time intervals. "
                     f"The previous schedule has {comparison['previous_only_intervals']} and the revision has "
                     f"{comparison['current_only_intervals']} additional unmatched intervals on the matched dates."))
+    if obligations:
+        assumptions.append(("Cancellation pay", "Confirmed money-only obligations count against the hard cap. They do not add assigned hours or coverage."))
     sheet("Assumptions", ("Topic", "Meaning"), assumptions)
-    sheet("Technical evidence", ("Reference", "Value"), (
+    technical_evidence = [
         ("Schedule version", schedule["id"]), ("Parent schedule", schedule["parent_schedule_id"]),
         ("Approval version", approval["id"] if approval else None),
         ("Source forecast run", schedule["source_run_id"]), ("Approved planning input", provenance["planning_input"]["id"]),
@@ -142,7 +167,11 @@ def build_workforce_workbook(schedule, result, provenance, roster, approval=None
         ("Roster version", roster["id"]), ("Availability version", schedule["availability_id"]),
         ("Solver", provenance["solver"]), ("SciPy version", provenance["scipy_version"]),
         ("Reconciled cost in cent-minutes", result["labor_cost_sixtieth_cents"]),
-    ))
+    ]
+    if schedule.get("availability_change_id"):
+        technical_evidence.extend([("Availability change review", schedule["availability_change_id"]),
+                                   ("Authorized commitment release", schedule["release_id"])])
+    sheet("Technical evidence", ("Reference", "Value"), technical_evidence)
     output = BytesIO()
     book.save(output)
     return output.getvalue()

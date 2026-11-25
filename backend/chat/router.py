@@ -23,6 +23,7 @@ from .agent import rules_reply, run_agent
 from .answers import Reply, money, number
 from .adaptive import BUDGET as ADAPTIVE_BUDGET, REPLAN, answer_adaptive, describe as describe_adaptive, proposal_handoff
 from .workforce import answer_workforce, describe_workforce
+from .availability import availability_reply, availability_request
 from .intent_validation import PUBLISHED_CAPABILITIES, fixed_source_problem, validate_intent
 from .parser import Query, parse
 from .conversations import ConversationHistory
@@ -89,7 +90,8 @@ def ai_allowed(provider: Provider | None, own_data: bool) -> tuple[bool, str]:
 
 def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callable[[], Provider | None] = provider_from_env,
                  *, resolve_plan=None, authorize=None, operational=None, conversation_db=None, workspace_access=None,
-                 canonical_source=None, adaptive_result=None, capabilities=None, business_context=None, workforce_result=None) -> APIRouter:
+                 canonical_source=None, adaptive_result=None, capabilities=None, business_context=None,
+                 workforce_result=None, workforce_changes=None) -> APIRouter:
     router = APIRouter(prefix="/api/chat", tags=["chat"])
     planners, conversations, local_books = {}, {}, {}
     lock = Lock()
@@ -287,7 +289,10 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
             action = None
             intent = None
             if saved_workforce:
-                reply, action = answer_workforce(saved_workforce, message)
+                if workforce_changes and availability_request(message):
+                    reply, action = availability_reply(workforce_changes, workspace, token, payload.workforce_schedule_id, message)
+                else:
+                    reply, action = answer_workforce(saved_workforce, message)
                 data = describe_workforce(saved_workforce)
             elif saved_adaptive:
                 data = describe_adaptive(saved_adaptive)
@@ -327,7 +332,11 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                     intent = validate_intent(planner, q, capabilities=capabilities, handled=handled, uploaded=own_data,
                                              has_context=conv['previous'] is not None)
                     q = intent.request
-                    if intent.problem:
+                    if workforce_changes and availability_request(message):
+                        reply, action = availability_reply(workforce_changes, workspace, token, None, message)
+                        if not workspace:
+                            action = None
+                    elif intent.problem:
                         if combined_request(message):
                             workflow = blocked_workflow(q, own_data)
                         reply = Reply(intent.problem)

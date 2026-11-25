@@ -28,7 +28,7 @@ def history_mode(message: str) -> str | None:
         return 'calendar_week'
     if re.search(r'\b(?:latest|last|most recent|past) (?:seven|7) (?:observed |historical )?days\b', message, re.I):
         return 'observed_days'
-    if re.search(r'\b(?:current|latest|this) (?:partial|incomplete|observed|historical) week\b|\bweek to date\b', message, re.I):
+    if re.search(r'\b(?:current|latest|this) (?:(?:partial|incomplete)(?: historical)?|observed|historical) week\b|\bweek to date\b', message, re.I):
         return 'partial_week'
     if re.search(r'\b(?:last|past) week\b|\b(?:last|most recent|latest) complete (?:historical |observed )?week\b', message, re.I):
         return 'complete_week'

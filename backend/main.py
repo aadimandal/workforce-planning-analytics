@@ -1041,12 +1041,13 @@ def authorized_roster_result(workspace, identifier, token):
 
 running_capabilities = {'role_capacity': 'supported', 'named_scheduling': 'review', 'named_approval': 'supported',
                         'protected_named_commitments': 'review', 'hard_budget': 'review', 'sequential_planning': 'review',
-                        'queue_modeling': 'supported', 'queue_optimization': 'unavailable', 'employee_constraints': 'review'}
+                        'queue_modeling': 'supported', 'queue_optimization': 'unavailable', 'employee_constraints': 'review',
+                        'availability_change': 'review', 'commitment_release': 'review', 'schedule_repair': 'review'}
 app.include_router(build_chat_router(dataset_lookup=store.dataset, resolve_plan=resolve_plan, authorize=authorize_chat,
                                      operational=operational_chat, conversation_db=store, workspace_access=access,
                                      canonical_source=selected_input, adaptive_result=adaptive.selected_result,
                                      capabilities=running_capabilities, business_context=confirmed_business_type,
-                                     workforce_result=authorized_roster_result))
+                                     workforce_result=authorized_roster_result, workforce_changes=workforce.changes))
 
 
 # Serve the built React app (frontend/dist) from this server, so one command runs everything:

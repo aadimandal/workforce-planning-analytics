@@ -20,10 +20,10 @@ KEYWORDS = [
     ("accuracy", r"accura|how (good|reliable|right)|error|wape|\bmae\b|trust|backtest|which model"),
     ("compare", r"compare|comparison|protection level|scenarios?|options?|cautious vs|vs\.? conservative|how much (more|extra) .*(safe|cautious|conservative)"),
     ("gaps", r"gap|short(age|-?staffed)?|under ?staff|over ?staff|idle|quiet|slow|empty|low (demand|bookings)|fill|unbooked|dead time"),
-    ("cost", r"cost|budget|spend|payroll|labou?r (cost|bill)|how much (will|does|would) .* (cost|pay)|\$|dollars?"),
+    ("cost", r"cost|budget|spend|payroll|\bwages?\b|labou?r (cost|bill)|how much (will|does|would) .* (cost|pay)|\$|dollars?"),
     ("peak", r"busiest|peak|rush|most (people|athletes|customers|bookings)|highest"),
     ("schedule", r"schedule|shifts?|roster|rota|timetable|who works|who(?:'s| is) working|working hours|start times?"),
-    ("staffing", r"how many (people|staff|employees|workers|trainers|coaches|members of staff|baristas|managers|\w+s)\b|staff(ing)? (need|required)|need(ed)? .*(staff|people|trainers|employees)|headcount|required|look like|looking|overview|summary|\bplan\b|ready for"),
+    ("staffing", r"how many (people|staff|employees|workers|trainers|coaches|members of staff|baristas|managers|\w+s)\b|staff(ing)? (need|required|requirements?)|need(ed)? .*(staff|people|trainers|employees)|headcount|required|look like|looking|overview|summary|\bplan\b|ready for"),
     ("forecast", r"forecast|predict|expect|how busy|demand|bookings?|athletes|customers|visitors|traffic|volume"),
     ("data", r"what data|which data|data (do|are) you|dataset|history|uploaded|source"),
 ]

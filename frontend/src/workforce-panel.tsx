@@ -12,7 +12,7 @@ type Schedule = {id:string; status:'proposed'|'approved'|'superseded'; source_ru
 type Totals = {wage_cent_minutes:number; paid_minutes:number; uncovered_worker_slots:number; assignments:number};
 type Comparison = {matched_dates:string[]; appended_dates:string[]; previous_matched:Totals; current_matched:Totals; appended:Totals;
   previous_only_intervals:number; current_only_intervals:number; removed_assignment_ids:string[]; added_assignment_ids:string[]};
-type Plan = {schedule:Schedule; result:{assignments:Assignment[]; estimated_labor_cost:number; paid_hours:number; active_hours:number;
+type Plan = {schedule:Schedule; result:{assignments:Assignment[]; estimated_labor_cost:number; total_modeled_wage_cost?:number; outstanding_wage_cent_minutes?:number; paid_hours:number; active_hours:number;
   uncovered_worker_slots:number; comparison?:Comparison}};
 type Infeasible = {solver_status:string; reason?:string; budget?:{minimum_budget_cents?:number; additional_budget_cents?:number}};
 type BudgetPoint = {schedule_id:string; limit_cents:number; wage_cent_minutes:number; weighted_shortage:number; uncovered_worker_intervals:number; efficient:boolean};
@@ -162,6 +162,7 @@ export function WorkforcePanel({workspace,planningInput,selected,onAsk}:{workspa
         <div><dt>Active hours</dt><dd>{plan.result.active_hours.toLocaleString()}</dd></div>
         <div><dt>Paid hours</dt><dd>{plan.result.paid_hours.toLocaleString()}</dd></div>
         <div><dt>Uncovered worker-intervals</dt><dd>{plan.result.uncovered_worker_slots}</dd></div></dl>
+      {plan.result.outstanding_wage_cent_minutes!==undefined&&<p>Total modeled wages {money((plan.result.total_modeled_wage_cost??plan.result.estimated_labor_cost)*100)}, including {money(plan.result.outstanding_wage_cent_minutes/60)} in cancellation pay.</p>}
       {shifts.length?<div className="table workforce-assignments" tabIndex={0} aria-label="Employee assignments"><table><thead><tr>
         <th scope="col">Employee</th><th scope="col">Location</th><th scope="col">Role</th><th scope="col">Active shift</th>
         <th scope="col">Paid interval</th><th scope="col">Protect</th></tr></thead><tbody>{shifts.map((shift,i)=>{

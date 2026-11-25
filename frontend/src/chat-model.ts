@@ -1,5 +1,6 @@
 // Chat types and pure helpers (no React) so they can be unit tested.
 import type {AdaptiveAction} from './adaptive-panel';
+import type {AvailabilityAction} from './availability-review';
 export type BarsBlock = {type:'bars'; title:string; labels:string[]; series:{name:string; values:number[]}[]; unit?:string};
 export type TableBlock = {type:'table'; title:string; columns:string[]; rows:(string|number)[][]};
 export type TimelineBlock = {type:'timeline'; title:string; items:{label:string; start:string; end:string; group:string}[]};
@@ -8,7 +9,7 @@ export type Block = BarsBlock | TableBlock | TimelineBlock | NoteBlock;
 export type DataInfo = {label:string; history_end:string; plan_start:string; plan_start_label:string; locations:string[]; roles:string[]};
 export type RunFact = {run_id:string; metric:string; value:number; unit:string; scope:Record<string,unknown>; comparison?:string};
 export type Provenance = {source_evidence?:{kind?:string;fingerprint?:string}; run_id?:string|null; facts?:RunFact[]; scope?:Record<string,unknown>; assumptions?:Record<string,unknown>};
-export type ChatAction = AdaptiveAction | {mode:'workforce';schedule_id?:string};
+export type ChatAction = AdaptiveAction | AvailabilityAction | {mode:'workforce';schedule_id?:string};
 export type ChatReply = Provenance & {conversation_id:string; action?:ChatAction; workflow?:{operation:string;label:string;status:'completed'|'blocked'|'failed'|'skipped';run_id?:string|null}[]; reply:string; blocks:Block[]; suggestions:string[]; download_url:string|null; data:DataInfo; understood:string[]; engine:'ai'|'rules'; ai:{provider:string; model:string; local:boolean}|null};
 export type Message = Provenance & {id:number; from:'manager'|'planner'; text:string; blocks?:Block[]; suggestions?:string[]; download?:string|null; error?:boolean; time:string; engine?:'ai'|'rules'};
 

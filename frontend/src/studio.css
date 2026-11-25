@@ -183,3 +183,9 @@ th,tbody tr:hover td{background:var(--rule-soft)}
 .workforce-summary dd{margin:4px 0 0;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
 .workforce-assignments td:nth-child(4),.workforce-assignments td:nth-child(5){white-space:nowrap;font-variant-numeric:tabular-nums}
 .workforce-form .actions{flex-wrap:wrap}
+.availability-review{margin:14px 0 6px;max-width:100%;min-width:0}
+.availability-review h3,.availability-review h4{margin:0 0 6px}
+.availability-review .availability-windows{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));margin:12px 0}
+.availability-windows>div{background:var(--board);border:1px solid var(--rule);border-radius:8px;padding:10px;min-width:0}
+.availability-review form{margin:12px 0}
+.availability-review ul{max-height:160px;overflow:auto;overflow-wrap:anywhere}

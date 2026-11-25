@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import type {AdaptiveAction} from './adaptive-panel';
+import {AvailabilityReview} from './availability-review';
 import {aiLabel, clockNow, emphasis, formatValue, hourLabel, niceMax, paragraphs, timelineRange, type AiInfo,
   type BarsBlock, type Block, type ChatAction, type ChatReply, type DataInfo, type Message, type TableBlock, type TimelineBlock} from './chat-model';
 
@@ -222,7 +223,11 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onAdaptiveR
             {!!Object.keys(m.assumptions??{}).length&&<dl className="mapping-list">{Object.entries(m.assumptions!).map(([k,v])=><React.Fragment key={k}><dt>{k.replaceAll('_',' ')}</dt><dd>{typeof v==='object'?JSON.stringify(v):String(v)}</dd></React.Fragment>)}</dl>}
             {!!m.facts?.length&&<Table block={{type:'table',title:'Verified plan metrics',columns:['Metric','Value','Unit','Run'],rows:m.facts.map(f=>[f.metric.replaceAll('_',' '),f.value,f.unit,f.run_id])}}/>}</details>}
           {!!m.workingSteps?.length&&<details><summary>Workflow steps</summary><ul>{m.workingSteps.map((s,i)=><li key={i}>{s.label} · {s.status}</li>)}</ul></details>}
-          {m.action&&<button type="button" onClick={()=>{if(m.action?.mode==='workforce')onWorkforceReview(m.action.schedule_id);else if(m.action)onAdaptiveReview(m.action)}}>
+          {m.action?.mode==='availability'&&<AvailabilityReview workspace={workspace} action={m.action} onRoster={onWorkforceReview}/>}
+          {m.action&&m.action.mode!=='availability'&&<button type="button" onClick={()=>{
+            if(m.action?.mode==='workforce')onWorkforceReview(m.action.schedule_id);
+            else if(m.action&&m.action.mode!=='availability')onAdaptiveReview(m.action);
+          }}>
             {m.action.mode==='workforce'?'Review employee roster':m.action.mode==='budget'?'Review hard budget':'Review replan'}</button>}
           {(m.run_id||m.download)&&<div className="artifact-actions">{m.run_id&&!localSource.operational_run_id&&<button onClick={()=>onOpenRun(m.run_id!)}><Icon name="plans" size={15}/>Open planning result</button>}
             {m.download&&<a className="button" href={m.download}><Icon name="file" size={15}/>Download this schedule (Excel)</a>}</div>}

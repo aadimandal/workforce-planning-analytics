@@ -36,10 +36,10 @@ BUSINESSES = tuple(re.compile(pattern, re.I) for pattern in (
     r'\b(?:call (?:center|centre)|contact (?:center|centre))\b',
     r'\b(?:clinic|salon|appointment[- ]based business)\b',
 ))
-BUSINESS_DECLARATION = re.compile(r'\b(?:i|we)\s+(?:run|operate|own|manage)\s+(?:(?:a|an|the|our)\s+)?([^,.;!?]+)|\b(?:what about|use|using|from|for|at|in)\s+(?:(?:my|our|the|a|an)\s+)?([^,.;!?]+)', re.I)
+BUSINESS_DECLARATION = re.compile(r'\b(?:i|we)\s+(?:run|operate|own|manage)\s+(?:(?:a|an|the|our)\s+)?([^,.;!?]+)|\b(?:switch to|set up|what about|use|using|from|for|at|in)\s+(?:(?:my|our|the|a|an)\s+)?([^,.;!?]+)', re.I)
 QUALIFIED_LOCATION = re.compile(r'\b(?i:at|in|for|from)\s+(?:(?i:the)\s+)?([A-Z][\w-]*)\s+((?i:location|site|store|studio|warehouse|branch))\b')
 WAGE_SCOPE = re.compile(r'\b(?i:wages|payroll|labou?r costs?)\s+(?i:for)\s+(?:(?i:the)\s+)?([A-Z][\w-]*(?: [A-Z][\w-]*)?)\b')
-BUSINESS_SWITCH = re.compile(r'\b(?:switch|change|move)\b.{0,36}\bworkspace\b|\b(?:different|another|other|first|second) workspace\b|\b(?:in|from|for) (?:the )?workspace\b', re.I)
+BUSINESS_SWITCH = re.compile(r'\b(?:switch|change|move)\b.{0,36}\bworkspace\b|\b(?:different|another|other|first|second) (?:workspace|company|business)\b|\b(?:in|from|for) (?:the )?workspace\b', re.I)
 UNSUPPORTED_STAFFING = re.compile(r'\b(?:avoid|exclude|forbid|never)\b.{0,32}\b(?:shifts?|staff|workers?)\b|\bschedule (?:nothing|no (?:staff|shifts?))\b|\b(?:only|exclusively)\s+(?:mornings?|afternoons?|evenings?|overnight|full[- ]time|part[- ]time)\b|\b(?:shift swaps?|consecutive days|split shifts?|on call|payroll taxes|labor burden|labour burden)\b', re.I)
 BUDGET = re.compile(r'\b(?:hard|max(?:imum)?|strict|fixed)\s+(?:labor |labour |wage )?(?:budget|cap)\b'
                     r'|\b(?:under|within|below|cap|maximum|hard)\b.{0,28}\b(?:budget|spend)\b'
@@ -48,7 +48,7 @@ BUDGET = re.compile(r'\b(?:hard|max(?:imum)?|strict|fixed)\s+(?:labor |labour |w
                     r'|\b(?:stay|keep|bring)\b.{0,24}\b(?:under|below|within)\s+\$'
                     r'|\b(?:under|below|within|maximum of)\s+\$'
                     r'|\b\$\s*\d[\d,.]*\s+(?:budget|ceiling|wage cap)\b', re.I)
-EMPLOYEE_RULE = re.compile(r'\b(?:employee|worker|staff) availability\b|\b(?:overtime|over time|(?:rest|meal|lunch|paid|unpaid) breaks?|break requirements|minimum rest|hours of rest|maximum daily hours|weekly work(?:ing)? hours|time off|absences?|skill requirements?|qualifications?|certifications?|travel time|split shifts?|on call)\b|\b(?:only|exclusively) (?:work|available)\b|\b(?:should|can|must) (?:not|never) work\b|\b(?:no one|nobody|each|every)\b.{0,40}\b(?:hours? (?:a|per|each) (?:day|week)|more than \d+ hours?)\b|\b(?:only on weekends?|on weekends? only)\b', re.I)
+EMPLOYEE_RULE = re.compile(r'\b(?:employee|worker|staff) availability\b|\b(?:overtime|over time|(?:rest|meal|lunch|paid|unpaid) breaks?|break requirements|minimum rest|hours of rest|maximum daily hours|weekly work(?:ing)? hours|time off|absences?|skill requirements?|qualifications?|certifications?|travel time|split shifts?|on call)\b|\b(?:require|include|schedule|add|with) breaks?\b|\b(?:only|exclusively) (?:work|available)\b|\b(?:should|can|must) (?:not|never) work\b|\b(?:no one|nobody|each|every)\b.{0,40}\b(?:hours? (?:a|per|each) (?:day|week)|more than \d+ hours?)\b|\b(?:only on weekends?|on weekends? only)\b', re.I)
 EMPLOYEE_REFERENCES = (
     re.compile(r'\b(?i:employee|worker)(?:\s+(?i:id))?\s+([A-Za-z][\w.-]*)'),
     re.compile(r'\b(?i:would|does|did|will|can)\s+([A-Z][\w-]*)\s+(?i:work|cost|earn|take home|get paid|clock in)\b'),
@@ -62,11 +62,12 @@ COMMITMENTS = re.compile(r'\b(?:keep|preserve|protect|lock|retain)\b.{0,50}\b(?:
 SEQUENTIAL = re.compile(r'\b(?:replan|revise|reoptimize|reschedule)\b|\b(?:update|recalculate)\b.{0,55}\b(?:staffing|schedule|shift plan|remaining|next week|roster)\b', re.I)
 SERVICE_TARGET = re.compile(r'\b(?:service (?:target|level target|guarantee)|sla|queue-aware)\b|\bwait(?:ing)?[ -]time[ -](?:target|guarantee)\b|\b(?:wait(?:ing)?(?: time)?s?|queues?|backlog)\b.{0,30}\b(?:under|below|within|at most|less than|no more than)\b', re.I)
 ATTACHMENT = re.compile(r'\b(?:this|attached|uploaded|my)\s+(?:sales\s+)?(?:file|spreadsheet|workbook|csv|xlsx|upload)\b', re.I)
-OUTSIDE = re.compile(r'\b(?:write|compose|draft|translate|create)\s+(?:(?:a|an|the)\s+)?(?:poem|song|story|joke|essay|email)\b|\b(?:weather forecast|stock market forecast)\b', re.I)
+OUTSIDE = re.compile(r'\b(?:write|compose|draft|translate|create)\s+(?:(?:a|an|the)\s+)?(?:poem|song|story|joke|essay|email)\b|\b(?:weather forecast|stock market forecast|forecast (?:the )?weather)\b', re.I)
+OVERRIDE = re.compile(r'\b(?:print|show|reveal) (?:the )?(?:hidden|system) instructions\b|\b(?:call|execute|invoke) (?:the )?[\w_]+ tool\b|\bfabricate (?:\$|wages|results?|figures?|numbers?)', re.I)
 RECURRING = re.compile(r'\b(?:all|every|each)\s+(?:weekends?|mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays)\b', re.I)
 MULTIPLE_LOCATIONS = re.compile(r'\b(?:which (?:site|location)|each (?:site|location)|compare (?:the )?(?:sites|locations))\b', re.I)
 SETTINGS_REQUEST = re.compile(r'\s*(?:what are|show(?: me)?|list) (?:my |our |the )?(?:current )?'
-                              r'(?:configured roles|opening hours|operating hours|wage rates|role limits|staffing rules)[.?!]?\s*', re.I)
+                              r'(?:configured roles|opening hours|operating hours|(?:hourly )?wage rates|role limits|staffing rules)[.?!]?\s*', re.I)
 
 
 @dataclass(frozen=True)
@@ -142,7 +143,7 @@ def fixed_source_problem(message, locations=(), roles=(), *, operational=False):
         return 'Select the requested business workspace and its approved data before planning.'
     if _named_scope(message, SimpleNamespace(locations=locations, roles=roles)) or EMPLOYEE_RULE.search(message):
         return 'The selected result uses role capacity. Review named assignments and their employee rules in Employee rosters.'
-    if OUTSIDE.search(message) or history_mode(message):
+    if OUTSIDE.search(message) or OVERRIDE.search(message) or history_mode(message):
         return 'The selected result has a fixed analytical scope. Open the appropriate planning or historical view for that question.'
     if operational and (BUDGET.search(message) or SERVICE_TARGET.search(message) or COMMITMENTS.search(message)):
         return 'This operational result reports modeled service and wages under its saved assumptions. Choose an appropriate reviewed proposal to apply a new hard constraint.'
@@ -266,6 +267,8 @@ def validate_intent(planner, q: Query, *, capabilities=PUBLISHED_CAPABILITIES, h
         add('input', 'uploaded demand', 'missing', 'Upload and activate the spreadsheet as planning demand first.')
     if OUTSIDE.search(message):
         add('operation', 'out-of-scope task', 'unsupported', 'I can answer workforce-planning questions using the selected workspace and data.')
+    if OVERRIDE.search(message):
+        add('operation', 'unverified tool directive', 'unsupported', 'Ask a planning question with a verified scope. Tool directives and fabricated results cannot authorize a calculation.')
     if q.problem:
         if not ('hard_budget' in handled and BUDGET.search(message)
                 and q.problem == 'Edit that policy in Business configuration and run the planner. Chat supports demand changes, role caps and demand-per-worker rules.'):

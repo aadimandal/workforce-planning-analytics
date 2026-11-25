@@ -1,6 +1,7 @@
 """Experimental, exact paid-time assignment for a bounded named roster."""
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
@@ -104,6 +105,29 @@ class DayUsage(PolicyInput):
         return value
 
 
+class PaidInterval(PolicyInput):
+    start: datetime
+    end: datetime
+
+    @field_validator("start", "end", mode="before")
+    @classmethod
+    def explicit_datetime(cls, value):
+        return Availability.explicit_datetime(value)
+
+    @model_validator(mode="after")
+    def chronology(self):
+        wall_clock(self.start)
+        wall_clock(self.end)
+        if self.start >= self.end:
+            raise ValueError("A paid interval or reviewed evidence window must end after it starts.")
+        return self
+
+
+class RestEvidence(PaidInterval):
+    minimum_minutes: Annotated[int, Field(ge=0, le=1440, strict=True)]
+    outside_plan_paid_intervals: tuple[PaidInterval, ...] = Field(default=(), max_length=128)
+
+
 class Worker(PolicyInput):
     worker_id: WorkerId
     eligibility: tuple[Eligibility, ...] = Field(min_length=1, max_length=100)
@@ -159,12 +183,15 @@ class NamedRoster(PolicyInput):
     workers: tuple[Worker, ...] = Field(min_length=1, max_length=80)
     required_skills_by_role: dict[Name, frozenset[Name]] = Field(default_factory=dict, max_length=100)
     protected_shifts: tuple[ProtectedShift, ...] = Field(default=(), max_length=250)
+    minimum_rest_by_worker: dict[WorkerId, RestEvidence] = Field(default_factory=dict, max_length=80)
 
     @model_validator(mode="after")
     def references(self):
         worker_ids = {worker.worker_id for worker in self.workers}
         if len(worker_ids) != len(self.workers):
             raise ValueError("Worker IDs must be unique within a roster.")
+        if self.minimum_rest_by_worker.keys() - worker_ids:
+            raise ValueError("Minimum rest refers to an unknown worker ID.")
         if len({protected_key(shift) for shift in self.protected_shifts}) != len(self.protected_shifts):
             raise ValueError("Protected shifts must be unique.")
         if any(week.week_start.weekday() != self.workweek_start_weekday
@@ -214,6 +241,10 @@ def split_by_day(start, end):
 
 def protected_key(shift):
     return shift.worker_id, shift.location_id, shift.role_id, shift.coverage_start, shift.coverage_end
+
+
+def assignment_identity(shift):
+    return (*protected_key(shift), shift.paid_start, shift.paid_end)
 
 
 def merged_availability(worker):
@@ -365,19 +396,89 @@ def exact_weights(req, fixed):
     return weights + [10_000] * len(fixed)
 
 
-def overlap_groups(choices):
-    """A paid-start clique covers every possible simultaneous pair."""
+def overlap_groups(choices, rest_clock=None):
+    """A paid-start clique covers every possible overlap of the chosen time intervals."""
     by_worker = defaultdict(list)
-    for i, shift in enumerate(choices):
-        by_worker[shift.worker_id].append((i, shift))
-    for worker_choices in by_worker.values():
+    for index, shift in enumerate(choices):
+        clock = rest_clock.get(shift) if rest_clock else None
+        start, end = clock if clock is not None else (shift.paid_start, shift.paid_end)
+        by_worker[shift.worker_id].append((index, start, end))
+    for intervals in by_worker.values():
         active = []
-        starts = sorted(worker_choices, key=lambda pair: pair[1].paid_start)
-        for stamp, chunk in groupby(starts, lambda pair: pair[1].paid_start):
-            active = [pair for pair in active if pair[1].paid_end > stamp]
+        starts = sorted(intervals, key=lambda interval: interval[1])
+        for stamp, chunk in groupby(starts, lambda interval: interval[1]):
+            active = [interval for interval in active if interval[2] > stamp]
             active.extend(chunk)
             if len(active) > 1:
-                yield [i for i, _ in active]
+                yield [index for index, _, _ in active]
+
+
+def rest_boundary(stamp, zone):
+    offset = local_offset(stamp, zone)
+    if offset is None:
+        raise ValueError("Rest evidence requires unambiguous timestamps at the review boundaries.")
+    return stamp - offset
+
+
+def rest_interval(start, end, zone):
+    begin = rest_boundary(start, zone)
+    reference = end - timedelta(microseconds=1)
+    return begin, rest_boundary(reference, zone) + timedelta(microseconds=1)
+
+
+def review_rest_evidence(choices, roster, zone, lower, upper, ledger):
+    if not roster.minimum_rest_by_worker:
+        return choices, {}, []
+    workers = {worker.worker_id: worker for worker in roster.workers}
+    covered = defaultdict(list)
+    for shift in choices:
+        if shift.worker_id in roster.minimum_rest_by_worker:
+            covered[shift.worker_id].append(shift)
+    policies = {}
+    for identifier, policy in roster.minimum_rest_by_worker.items():
+        paid_dates = covered[identifier]
+        begin = min((shift.paid_start for shift in paid_dates), default=lower)
+        end = max((shift.paid_end for shift in paid_dates), default=upper)
+        first, last = rest_interval(begin, end, zone)
+        rest = timedelta(minutes=policy.minimum_minutes)
+        if rest_boundary(policy.start, zone) > first - rest or rest_boundary(policy.end, zone) < last + rest:
+            raise ValueError("Review outside-plan assignment evidence for the selected paid scope plus the required rest on both sides.")
+        totals = defaultdict(int)
+        windows = []
+        for interval in policy.outside_plan_paid_intervals:
+            start, stop = rest_interval(interval.start, interval.end, zone)
+            if (not policy.start <= interval.start < interval.end <= policy.end
+                    or stop - start != interval.end - interval.start or stop - start > timedelta(days=1)):
+                raise ValueError("Outside-plan paid intervals must be inside the reviewed window, at most 24 hours, and have a stable local UTC offset.")
+            for week, minutes in split_by_week(interval.start, interval.end, roster.workweek_start_weekday):
+                totals[week] += minutes
+            windows.append((start, stop))
+        windows.sort()
+        if any(next_start < end for (_, end), (next_start, _) in zip(windows, windows[1:])):
+            raise ValueError("Outside-plan paid intervals for the same employee cannot overlap.")
+        declared = {row.week_start: row.outside_plan_paid_minutes for row in workers[identifier].outside_plan_paid_minutes}
+        weeks = totals.keys() | {week for who, week in ledger if who == identifier}
+        if any(week not in declared or totals[week] != declared[week] for week in weeks):
+            raise ValueError("Outside-plan paid intervals must reconcile with declared weekly paid time for each affected workweek.")
+        policies[identifier] = rest, windows, [start for start, _ in windows]
+
+    allowed, projection, issues = [], {}, []
+    for shift in choices:
+        if shift.worker_id in policies:
+            rest, outside, starts = policies[shift.worker_id]
+            first, last = rest_interval(shift.paid_start, shift.paid_end, zone)
+            index = bisect_left(starts, first)
+            if (index > 0 and first < outside[index - 1][1] + rest
+                    or index < len(outside) and last + rest > outside[index][0]):
+                if shift.protected:
+                    issues.append(commitment_issue(shift, "protected_rest_conflict_with_outside_plan"))
+                continue
+            projection[shift] = first, last + rest
+        allowed.append(shift)
+    protected = [shift for shift in allowed if shift.protected]
+    conflicts = {index for group in overlap_groups(protected, projection) for index in group}
+    issues.extend(commitment_issue(protected[index], "protected_minimum_rest_conflict") for index in sorted(conflicts))
+    return allowed, projection, issues
 
 
 class ConstraintBook:
@@ -423,7 +524,8 @@ def incidence(choices, req, fixed, width):
     return ordinary, fixed_rows
 
 
-def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, daily, budget_cents):
+def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, daily, budget_cents,
+                     repair_reference, outstanding_wage_cent_minutes, rest_clock):
     shortage_authorized = roster.coverage_policy == "minimize_shortages"
     weights = exact_weights(req, fixed) if shortage_authorized else []
     floors = [int(x) for x in [*req.required_headcount, *fixed.minimum_headcount]]
@@ -431,6 +533,8 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
     if not k:
         if not shortage_authorized and any(floors):
             return "infeasible", None, None
+        if budget_cents is not None and outstanding_wage_cent_minutes > 60 * budget_cents:
+            return "budget_infeasible", None, outstanding_wage_cent_minutes
         return "optimal", [], None
     shortage_count = len(floors) if shortage_authorized else 0
     size = k + shortage_count
@@ -441,7 +545,7 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
     for members, cap in zip(ordinary, req.maximum_headcount):
         if np.isfinite(cap):
             book.add(members, -np.inf, cap)
-    for clique in overlap_groups(choices):
+    for clique in overlap_groups(choices, rest_clock):
         book.add(clique, -np.inf, 1)
     weekly_coefficients = defaultdict(list)
     for i, shift in enumerate(choices):
@@ -481,8 +585,9 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
     wages = [item.cost_sixtieth_cents for item in choices]
     wage_objective = wages + [0] * shortage_count
     constraints = [matrix]
+    available = None if budget_cents is None else 60 * budget_cents - outstanding_wage_cent_minutes
     if budget_cents is not None:
-        constraints.append(LinearConstraint(np.array([wage_objective]), -np.inf, 60 * budget_cents))
+        constraints.append(LinearConstraint(np.array([wage_objective]), -np.inf, available))
 
     def failure(status):
         if status != "infeasible" or budget_cents is None:
@@ -492,9 +597,9 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
             return ("infeasible" if uncapped_status == "infeasible" else "budget_infeasible"), None, None
         minimum = sum(wage for wage, bit in zip(wages, uncapped.x) if round(bit) == 1)
         if (not np.allclose(uncapped.x, np.rint(uncapped.x), atol=1e-7, rtol=0)
-                or abs(minimum - uncapped.fun) >= 0.5 or minimum <= 60 * budget_cents):
+                or abs(minimum - uncapped.fun) >= 0.5 or minimum <= available):
             raise RuntimeError("The solver did not reconcile the proved minimum budget.")
-        return "budget_infeasible", None, minimum
+        return "budget_infeasible", None, minimum + outstanding_wage_cent_minutes
 
     optimum = None
     if shortage_authorized and any(weights):
@@ -504,18 +609,31 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
             return failure(status)
         optimum = int(round(first.fun))
         constraints.append(LinearConstraint(np.array([shortage_objective]), -np.inf, optimum))
-    status, second = solve(wage_objective, constraints)
-    if second is None:
-        return failure("solver_error" if optimum is not None and status == "infeasible" else status)
-    if not np.allclose(second.x, np.rint(second.x), atol=1e-7, rtol=0):
+    disruption_optimum = None
+    if repair_reference is not None:
+        # Adding |reference| to this signed objective gives exactly the symmetric difference.
+        edit_coefficients = [-1 if assignment_identity(item) in repair_reference else 1 for item in choices]
+        edit_objective = edit_coefficients + [0] * shortage_count
+        status, proposal = solve(edit_objective, constraints)
+        if proposal is None:
+            return failure("solver_error" if optimum is not None and status == "infeasible" else status)
+        disruption_optimum = int(round(proposal.fun))
+        constraints.append(LinearConstraint(np.array([edit_objective]), -np.inf, disruption_optimum))
+    status, final = solve(wage_objective, constraints)
+    if final is None:
+        optimized = optimum is not None or disruption_optimum is not None
+        return failure("solver_error" if optimized and status == "infeasible" else status)
+    if not np.allclose(final.x, np.rint(final.x), atol=1e-7, rtol=0):
         raise RuntimeError("The experimental solver returned a nonintegral assignment.")
-    selected = [i for i, bit in enumerate(second.x[:k]) if round(bit) == 1]
+    selected = [i for i, bit in enumerate(final.x[:k]) if round(bit) == 1]
     held = {i for i, item in enumerate(choices) if item.protected}
     actual_wages = sum(wages[i] for i in selected)
-    if not held.issubset(selected) or abs(actual_wages - second.fun) >= 0.5:
+    if not held.issubset(selected) or abs(actual_wages - final.fun) >= 0.5:
         raise RuntimeError("The experimental solver did not reconcile protected assignments and wages.")
-    if budget_cents is not None and actual_wages > budget_cents * 60:
+    if available is not None and actual_wages > available:
         raise RuntimeError("The solver returned an assignment above its exact wage budget.")
+    if disruption_optimum is not None and sum(edit_coefficients[i] for i in selected) != disruption_optimum:
+        raise RuntimeError("The solver did not reconcile the integer schedule disruption objective.")
     chosen = set(selected)
     realized = [max(0, floor - len(chosen.intersection(members)))
                 for floor, members in zip(floors, ordinary + fixed_rows)]
@@ -530,8 +648,10 @@ def unavailable(status, reason, *, code=None, **details):
             "code": code or status, "reason": reason, **details}
 
 
-def budget_details(limit, committed, *, total=None, minimum=None):
+def budget_details(limit, committed, *, total=None, minimum=None, outstanding=0):
     result = {"limit_cents": limit, "committed_wage_cent_minutes": committed}
+    if outstanding:
+        result["outstanding_wage_cent_minutes"] = outstanding
     if total is not None:
         result["total_wage_cent_minutes"] = total
     if minimum is not None:
@@ -565,13 +685,26 @@ def daily_paid_time(roster, choices, weekly):
 
 
 def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: ShiftConstraints,
-                fixed_coverage: pd.DataFrame | None = None, *, budget_cents: int | None = None) -> dict:
-    """Select integer named assignments with a hard or explicitly soft coverage policy."""
+                fixed_coverage: pd.DataFrame | None = None, *, budget_cents: int | None = None,
+                repair_reference: tuple[ProtectedShift, ...] | None = None,
+                outstanding_wage_cent_minutes: int = 0) -> dict:
+    """Select named assignments, optionally minimizing edits to an authorized reference."""
     if budget_cents is not None:
         if (isinstance(budget_cents, (bool, np.bool_)) or not isinstance(budget_cents, Integral)
                 or not 0 <= budget_cents <= MAX_BUDGET_CENTS):
             raise ValueError(f"Supply a whole-cent wage budget from 0 through {MAX_BUDGET_CENTS}.")
         budget_cents = int(budget_cents)
+    if (isinstance(outstanding_wage_cent_minutes, (bool, np.bool_)) or not isinstance(outstanding_wage_cent_minutes, Integral)
+            or not 0 <= outstanding_wage_cent_minutes <= 60 * MAX_BUDGET_CENTS):
+        raise ValueError("Supply nonnegative confirmed outstanding wages in integer cent-minutes within the supported budget range.")
+    outstanding_wage_cent_minutes = int(outstanding_wage_cent_minutes)
+    reference = None
+    if repair_reference is not None:
+        if (len(repair_reference) > MAX_CHOICES or any(not isinstance(item, ProtectedShift) for item in repair_reference)):
+            raise ValueError("Repair references require bounded, typed prior assignments.")
+        reference = {assignment_identity(item) for item in repair_reference}
+        if len(reference) != len(repair_reference):
+            raise ValueError("Repair reference assignments must be unique.")
     if requirements.empty or len(requirements) > MAX_GRID_ROWS:
         raise ValueError("Supply a nonempty approved grid with at most 5,000 location/time/role rows.")
     if constraints.bucket_minutes < 15 or constraints.maximum_hours > 24:
@@ -617,6 +750,10 @@ def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: Sh
             raise ValueError("Declare outside-plan paid minutes, including explicit zeros, for every affected workweek and worker.")
         for week in sorted(weeks):
             ledger[worker.worker_id, week] = supplied[week], worker.maximum_weekly_paid_minutes
+    choices, rest_clock, issues = review_rest_evidence(choices, roster, zone, lower, upper, ledger)
+    if issues:
+        return unavailable("infeasible", "Approved assignments conflict with the supplied minimum rest policy.",
+                           code="protected_commitment_conflict", conflicts=issues)
     daily = daily_paid_time(roster, choices, ledger)
     if any(prior > limit for prior, limit in ledger.values()):
         return unavailable("infeasible", "Declared outside-plan paid time already exceeds a weekly limit.",
@@ -646,7 +783,7 @@ def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: Sh
     committed_wages = sum(item.cost_sixtieth_cents for item in protected)
     ordinary, fixed_rows = incidence(choices, req, fixed, width)
     status, selected, minimum = solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, daily,
-                                                budget_cents)
+                                                budget_cents, reference, outstanding_wage_cent_minutes, rest_clock)
     if selected is None:
         reason = {
             "infeasible": "No roster meets the selected coverage policy, protected shifts and hard workforce limits.",
@@ -654,15 +791,24 @@ def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: Sh
             "solver_error": "The solver did not establish a valid optimum.",
             "solver_limit": "The experimental solver reached its time limit before verifying an optimum.",
         }[status]
-        details = {} if budget_cents is None else {"budget": budget_details(budget_cents, committed_wages, minimum=minimum)}
-        if budget_cents is not None and committed_wages > budget_cents * 60:
-            return unavailable("infeasible", "Approved assignments alone exceed the hard paid-wage budget.",
-                               code="protected_wages_exceed_cap", **details)
+        if budget_cents is None:
+            details = {}
+        else:
+            details = {"budget": budget_details(budget_cents, committed_wages, minimum=minimum,
+                                                outstanding=outstanding_wage_cent_minutes)}
+            if committed_wages + outstanding_wage_cent_minutes > budget_cents * 60:
+                if committed_wages > budget_cents * 60:
+                    return unavailable("infeasible", "Approved assignments alone exceed the hard paid-wage budget.",
+                                       code="protected_wages_exceed_cap", **details)
+                return unavailable("infeasible", "Approved assignments and confirmed outstanding wages exceed the hard paid-wage budget.",
+                                   code="committed_obligations_exceed_cap", **details)
         if status == "budget_infeasible":
             return unavailable("infeasible", reason, code=status, **details)
         return unavailable(status, reason, code="workforce_infeasible" if status == "infeasible" else status, **details)
 
     chosen = set(selected)
+    if rest_clock and any(len(group) > 1 for group in overlap_groups([choices[i] for i in selected], rest_clock)):
+        raise RuntimeError("A named assignment exceeded its approved minimum rest policy.")
     for table, members, required in ((req, ordinary, "required_headcount"), (fixed, fixed_rows, "minimum_headcount")):
         table["scheduled_headcount"] = [len(chosen.intersection(row)) for row in members]
         table["shortage_headcount"] = (table[required] - table["scheduled_headcount"]).clip(lower=0)
@@ -697,8 +843,19 @@ def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: Sh
     shifts = pd.DataFrame(assignments, columns=columns)
     result = plan_result(shifts, req, fixed, "optimal")
     exact_cost = int(shifts.labor_cost_sixtieth_cents.sum())
+    total_cost = exact_cost + outstanding_wage_cent_minutes
     if budget_cents is not None:
-        result["budget"] = budget_details(budget_cents, committed_wages, total=exact_cost)
+        result["budget"] = budget_details(budget_cents, committed_wages, total=total_cost,
+                                          outstanding=outstanding_wage_cent_minutes)
+    if reference is not None or outstanding_wage_cent_minutes:
+        result.update(outstanding_wage_cent_minutes=outstanding_wage_cent_minutes, total_wage_cent_minutes=total_cost,
+                      total_modeled_wage_cost=total_cost / 6000)
+    if reference is not None:
+        selected_assignments = {assignment_identity(choices[i]) for i in selected}
+        result["repair"] = {"reference_assignments": len(reference), "preserved_assignments": len(reference & selected_assignments),
+                            "removed_assignments": len(reference - selected_assignments),
+                            "added_assignments": len(selected_assignments - reference),
+                            "changed_assignments": len(reference ^ selected_assignments)}
     if daily:
         result["daily_paid_minutes"] = [
             {"worker_id": key[0], "day": key[1].isoformat(), "outside_plan": prior,
