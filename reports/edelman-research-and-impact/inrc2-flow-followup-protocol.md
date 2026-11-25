@@ -1,0 +1,7 @@
+# Restricted INRC-II exact flow follow-up
+
+The initial preregistered CP-SAT comparison reached its time limit on some restricted INRC-II weeks. This follow-up uses precisely the same 30 inputs, objective, acceptance checks and independent evaluator. It was specified after seeing that CP-SAT did not prove several of the early cases. Preserve all original optimizer receipts separately.
+
+The H1/H2/H4 restricted problem has an integral network representation. Connect a source to each nurse-date node with capacity one. Connect nurse-date nodes to that date's shift-skill demand nodes when the nurse has the skill, with capacity one and shared synthetic wages. Connect each demand node to the sink with its original minimum coverage as capacity. Source supply equals total required coverage and sink demand balances it. Each positive assignment arc is one roster row. The exact solver is OR-Tools SimpleMinCostFlow. The network structure follows directly from the restricted constraint set. The complete INRC-II problem with transition and across-day constraints is outside this analysis.
+
+The follow-up accepts an optimal flow only when the schedule passes all original hard-constraint and exact wage checks. Compare against the original committed product receipts for all 30 weeks. Report any disagreement, exact completed denominator and end-to-end observed runtime. The specialized flow solver has no configured runtime limit in its Python interface. Use this as a correctness cross-check and an exploratory structural comparison.
