@@ -13,10 +13,10 @@ PREFIX = re.compile(
     re.I,
 )
 TAIL = re.compile(
-    r"(?P<schedule>\s+on (?:the|this) schedule)?"
+    r"(?:\s+on (?P<schedule>the|this) schedule)?"
     r"(?:\s+(?:for |on |from )?(?P<dates>"
-    r"next week|this week|today|tomorrow|"
-    r"(?:(?:next|this) )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
+    r"next week|"
+    r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
     r"\d{4}-\d{2}-\d{2}(?:\s+(?:to|through)\s+\d{4}-\d{2}-\d{2})?))?"
     r"(?:\s+(?:at|for|across) (?:the )?(?P<place>[\w -]+?)(?: location| site)?)?"
     r"(?:\s*[,;]?\s+and (?P<coverage>require full coverage|allow shortages))?[.!?]*",
@@ -24,7 +24,7 @@ TAIL = re.compile(
 )
 
 
-def reviewed_budget(message, action, query, input_id):
+def reviewed_budget(message, action, query, input_id, selected_schedule=None):
     """Reject residual language before handing an exact cap to the review form."""
     amount = MONEY.search(message)
     if amount is None or not PREFIX.fullmatch(message[:amount.start()]):
@@ -40,6 +40,20 @@ def reviewed_budget(message, action, query, input_id):
         return None
     if not place or place.casefold() in {'all locations', 'all sites'}:
         action.pop('location', None)
+    data_source = {'kind': 'chat', 'statement': message}
+    if match['schedule'] and selected_schedule:
+        run = selected_schedule()
+        scope = run['scope']
+        normalized_scope = {'start_date': scope['start'], 'horizon_days': scope['days'], 'location': scope['location']}
+        explicit = ['start_date', 'horizon_days'] if match['dates'] else []
+        if place:
+            explicit.append('location')
+        if any(action.get(key) != normalized_scope[key] for key in explicit):
+            return None
+        action.update(normalized_scope)
+        data_source['run_id'] = run['id']
+    elif match['schedule'] and match['schedule'].casefold() == 'this':
+        return None
     if match['coverage']:
         action['coverage_policy'] = ('require_full_coverage' if match['coverage'].casefold() == 'require full coverage'
                                      else 'allow_shortages')
@@ -55,7 +69,7 @@ def reviewed_budget(message, action, query, input_id):
         bound['location'] = None
     return {
         'id': uuid4().hex, 'schema_version': 1, 'planning_input_id': input_id,
-        'source': {'kind': 'chat', 'statement': message},
+        'source': data_source,
         'model': {'decision_variables': 'integer headcounts per candidate role shift',
                   'objective': 'minimize direct paid wages after any explicitly authorized weighted shortages'},
         'requirements': [{'field': key, 'value': value, 'units': fields[key][0], 'classification': fields[key][1],

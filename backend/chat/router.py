@@ -358,7 +358,17 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                         if action and q.location:
                             action['location'] = q.location
                         if action and action['mode'] == 'budget' and 'budget_cents' in action:
-                            trace = reviewed_budget(message, action, q, payload.planning_input_id)
+                            def existing_scope():
+                                result = planner.resolve(start=None, days=None, location=None)
+                                run = result['run']
+                                if (run['scope']['role'] or run['assumptions']['confidence'] != planner.settings['confidence_label']
+                                    or any(run['assumptions'].get(key) is not None
+                                           for key in ('demand_change_pct', 'units_per_worker', 'role_cap'))):
+                                    raise ValueError('The selected schedule uses assumptions that require separate review.')
+                                return run
+
+                            source = existing_scope if planner.resolve and (payload.run_id or conv.get('last_run_id')) else None
+                            trace = reviewed_budget(message, action, q, payload.planning_input_id, selected_schedule=source)
                             if trace is None:
                                 reply = Reply('State one exact direct-wage cap, such as “The hard budget is $500 for Monday.” '
                                               'Review any other requirements in the workspace before calculating.')

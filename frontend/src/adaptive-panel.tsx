@@ -13,7 +13,7 @@ export type AdaptiveAction = {
   budget_cents?: number;
   start_date?: string;
   horizon_days?: number;
-  location?: string;
+  location?: string | null;
   demand_adjustment?: {day: string; percent: number};
   coverage_policy?: 'require_full_coverage' | 'allow_shortages';
   formulation?: BudgetFormulation;
@@ -123,7 +123,7 @@ export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}
     setStart(action.start_date ?? '');
     setHorizon(action.horizon_days === undefined ? '' : String(action.horizon_days));
     setLocation(action.location ?? '');
-    if (action.coverage_policy) setCoverage(action.coverage_policy);
+    if (action.mode === 'budget') setCoverage(action.coverage_policy ?? 'require_full_coverage');
     if (action.demand_adjustment) {
       setAdjustmentDay(action.demand_adjustment.day);
       setAdjustment(String(action.demand_adjustment.percent));

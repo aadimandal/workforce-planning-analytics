@@ -170,6 +170,9 @@ def test_chat_budget_formulation_binds_solver_and_workbook():
             "The hard budget is $4,000 but we must spend at least $4,500.",
             "The hard budget is $4,000 and require two cashiers every evening.",
             "The hard budget is $4,000 in Canadian dollars.",
+            "The hard budget is $4,000 for today.",
+            "The hard budget is $4,000 for tomorrow.",
+            "I cannot spend more than $4,000 on this schedule.",
         ):
             blocked = checked(client.post("/api/chat", json={**context, "message": text}))
             assert not blocked.get("action") and not blocked["run_id"], blocked
@@ -206,6 +209,26 @@ def test_chat_budget_formulation_binds_solver_and_workbook():
             assert list(workbook["Requirement trace"].values)[1][:2] == ("budget_cents", 445100)
         finally:
             workbook.close()
+
+
+def test_budget_reference_keeps_exact_selected_schedule_scope():
+    with TestClient(app) as client:
+        workspace = checked(client.post("/api/workspaces"))["id"]
+        input_id = approved_data(client, workspace)
+        context = {"workspace_id": workspace, "planning_input_id": input_id}
+        calculation = checked(client.post("/api/chat", json={**context,
+                              "message": "Show staffing at the North site from 2026-03-11 through 2026-03-12."}))
+        source = checked(client.get("/api/runs/" + calculation["run_id"]))
+        assert (source["scope"]["start"], source["scope"]["days"], source["scope"]["location"]) == ("2026-03-11", 2, "north")
+        reply = checked(client.post("/api/chat", json={**context, "run_id": source["run_id"],
+                               "message": "We cannot spend more than $8,000 on this schedule."}))
+        action = reply["action"]
+        assert action["formulation"]["source"]["run_id"] == source["run_id"]
+        assert (action["start_date"], action["horizon_days"], action["location"]) == ("2026-03-11", 2, "north")
+        assert not reply["run_id"]
+        changed = checked(client.post("/api/chat", json={**context, "run_id": source["run_id"],
+                                 "message": "We cannot spend more than $8,000 on this schedule for Monday."}))
+        assert not changed.get("action") and not changed["run_id"]
 
 
 def test_replan_preserves_approved_hard_budget_and_coverage():
