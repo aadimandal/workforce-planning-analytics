@@ -151,7 +151,8 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onMapFile,o
   function add(entry:Omit<Entry,'id'|'time'>){if(active.current)setMessages(v=>[...v,{...entry,id:counter.current++,time:clockNow()}])}
   async function send(value:string,retry?:Retry){
     const text=value.trim(),attached=retry?null:file;
-    const setup=!retry&&(mode==='setup'||/^(?:I (?:run|own|operate) |(?:actually,? )?(?:our |my )?[^?!.]{1,30} (?:earn|earns) \$|change the minimum number of |never schedule an employee )/i.test(text));
+    const mixedPlanning=/[,.!?;]\s*(?:(?:please|and|then)\s+)*(?:plan|schedule|forecast|calculate|optimi[sz]e|estimate)\b/i.test(text);
+    const setup=!retry&&!mixedPlanning&&(mode==='setup'||/^(?:I (?:run|own|operate) |(?:actually,? )?(?:our |my )?[^?!.]{1,30} (?:earn|earns) \$|change the minimum number of |never schedule an employee )/i.test(text));
     const attempt:Retry=retry??{requestId:crypto.randomUUID(),conversationId:cid.current,context:stored.current??context,text};
     if(lock.current||loading||loadError||(!text&&!attached))return;
     if(!attached&&!setup&&blocked)return;
@@ -245,7 +246,7 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onMapFile,o
           </div>{busy==='Waiting for the planner'?<button type="button" className="stop-wait" onClick={()=>pending.current?.abort()}>Stop waiting</button>:<button type="submit" className="send-btn" aria-label="Ask" title="Send message" disabled={!!busy||loading||!!loadError||(!file&&!input.trim())||(!file&&!isSetup&&blocked)}><Icon name="up" size={19}/></button>}
         </div>
       </form>
-      <div className="composer-foot"><span title={intro?aiLabel(intro.ai):'Connecting to planner'}><Icon name="layers" size={13}/>{capLabel}{intro?.ai?' · '+intro.ai.model:' · Built-in planner'}</span><span><kbd>↵</kbd> Send <i>·</i> <kbd>⇧ ↵</kbd> New line</span></div>
+      <div className="composer-foot"><span title={intro?aiLabel(intro.ai):'Connecting to planner'}><Icon name="layers" size={13}/>{capLabel}{intro?.ai?' · '+intro.ai.model:' · Built-in planner (no AI model)'}</span><span><kbd>↵</kbd> Send <i>·</i> <kbd>⇧ ↵</kbd> New line</span></div>
     </div>
   </section>;
 }

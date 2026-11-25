@@ -21,6 +21,7 @@ import os
 
 from .agent import rules_reply, run_agent
 from .answers import Reply, money, number
+from .intent_validation import PUBLISHED_CAPABILITIES, fixed_scope_problem, validate_intent
 from .parser import Query, parse
 from .conversations import ConversationHistory
 from .workflows import combined_request, execute_workflow
@@ -30,6 +31,7 @@ from .planner import Planner
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLE = ROOT / "data" / "sample" / "synthetic_demand_16_weeks.csv"
 DEMO_CONFIG = {
+    "business_type": "gym",
     "bucket_minutes": 30,
     "operating_hours": {**{str(d): "14:00-20:00" for d in range(5)}, "5": "10:00-16:00", "6": "10:00-16:00"},
     "closed_weekdays": [], "closed_dates": [], "closed_date_ranges": [], "special_operating_hours": {},
@@ -175,7 +177,8 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
         reply = answer(planner, parse("help", planner.locations, planner.roles))
         use_ai, _ = ai_allowed(provider, bool(ctx.dataset_id))
         return {"reply": reply.text, "suggestions": reply.suggestions, "data": describe(planner),
-                "ai": provider.describe() if use_ai else None}
+                "ai": provider.describe() if use_ai else None,
+                "capabilities": dict(PUBLISHED_CAPABILITIES)}
 
     @router.post("/intro")
     def post_intro(ctx: ChatContext, request: Request, response: Response):
@@ -220,6 +223,7 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
             if saved_key != key:
                 raise HTTPException(409, "The selected source has changed. Start a new conversation.")
             workflow = []
+            validation = None
             engine = "rules"
             if op:
                 selected = conv.get("op_run", payload.operational_run_id)
@@ -231,10 +235,14 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 planner = planner.with_parent(conv.get("last_run_id"))
                 previous = conv["previous"] or planner.initial_query
                 q = parse(message, planner.locations, planner.roles, previous)
+                validation = validate_intent(planner, q, uploaded=bool(payload.dataset_id))
+                q = validation.request
                 use_ai, note = ai_allowed(provider, bool(payload.dataset_id))
                 try:
                     if combined_request(message):
-                        reply, workflow = execute_workflow(planner, q, bool(payload.dataset_id))
+                        reply, workflow = execute_workflow(planner, q, bool(payload.dataset_id), validation=validation)
+                    elif validation.problem:
+                        reply = Reply(validation.problem)
                     elif use_ai:
                         try:
                             reply = run_agent(provider, planner, conv["history"], message, q)
@@ -275,7 +283,8 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                       "data": data, "understood": reply.tools_used, "engine": engine,
                       "run_id": reply.run_id, "facts": reply.facts, "scope": reply.scope,
                       "assumptions": reply.assumptions, "source_evidence": reply.source_evidence,
-                      "ai": provider.describe() if engine == "ai" else None, "workflow": workflow}
+                      "ai": provider.describe() if engine == "ai" else None, "workflow": workflow,
+                      "intent_validation": validation.as_dict() if validation else None}
             if threads is not None:
                 context_keys = ChatContext.model_fields.keys()
                 context = payload.model_dump(include=set(context_keys), exclude_none=True)
@@ -332,6 +341,8 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
 
 def operational_answer(resolver, workspace, run_id, token, message):
     """Route supported operating-policy questions without guessing a changed scope."""
+    if problem := fixed_scope_problem(message):
+        return Reply(problem), {}
     text = message.lower()
     cap = None
     if re.search(r"\b(saturday|sunday|monday|tuesday|wednesday|thursday|friday|tomorrow|location|north|south|days?|weeks?|months?|percent)\b|%|\d{4}-\d\d", text):

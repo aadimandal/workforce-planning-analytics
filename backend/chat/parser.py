@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field, asdict
 
+from .history_window import history_mode
+
 INTENTS = ("help", "data", "forecast", "staffing", "schedule", "cost", "gaps", "compare", "peak", "accuracy", "download")
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 SHORT_DAYS = {d[:3]: i for i, d in enumerate(WEEKDAYS)} | {"tues": 1, "thur": 3, "thurs": 3}
@@ -82,7 +84,8 @@ def parse(message: str, locations: list[str], roles: list[str], previous: Query 
         q.intent = "cheapest"
     if "forecast" in scores and ("cost" in scores or "paid hours" in text) and not what_if:
         q.intent = "summary"
-    if re.search(r"last (month|week)|past (month|week)|historical bookings", text) and q.intent != "accuracy":
+    historical = history_mode(message)
+    if historical and q.intent != "accuracy":
         q.intent = "history"
     if re.search(r"(?:how many (?:do i|will i|are) (?:need|needed)|how many[?])", text):
         q.problem = "Do you mean scheduled shifts, workers needed at the same time, or uncovered worker-slots?"
@@ -219,7 +222,7 @@ def parse(message: str, locations: list[str], roles: list[str], previous: Query 
                 q.intent = "staffing"
     if previous is not None:
         reset = re.search(r"baseline|reset (?:all |the )?assumptions|original assumptions|normal plan", text)
-        if q.intent == "history" and previous.intent == "history" and not re.search(r"last (month|week)|past (month|week)|\d{4}-", text):
+        if q.intent == "history" and previous.intent == "history" and not historical and not q.date:
             q.history_range = previous.history_range
             q.history_group = previous.history_group
         if not q.role and not re.search(r"all roles|all staff", text):
@@ -248,7 +251,7 @@ def parse(message: str, locations: list[str], roles: list[str], previous: Query 
         q.problem = "Which quantity should that percentage change? The supported percentage scenario changes forecast demand."
     if q.units_per_worker is not None and q.units_per_worker <= 0:
         q.problem = "Units per worker must be positive."
-    q.recognized = bool(scores or q.explicit_time or explicit_location or all_sites or what_if or cap or
+    q.recognized = bool(scores or q.explicit_time or explicit_location or all_sites or what_if or cap or historical or
                         re.search(r"cheapest|lowest.cost feasible|workers? (are )?missing|missing (workers?|staff)", text) or
                         (previous and re.search(r"same|those|that|what about|and (?:on|at)", text)))
     if q.demand_change_pct is not None or q.units_per_worker is not None or q.role_cap is not None:

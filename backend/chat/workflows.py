@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from .answers import Reply, answer
+from .intent_validation import validate_intent
 from .tools import ToolError, execute_tool
 
 
@@ -19,7 +20,6 @@ class WorkflowStep(BaseModel):
 
 FORECAST = re.compile(r"\b(?:forecast|predict|project)\b")
 STAFFING = re.compile(r"\b(?:staff(?:ing)?|schedule|roster|shifts?)\b")
-ATTACHMENT = re.compile(r"\b(?:this|attached|uploaded|my)\s+(?:sales\s+)?(?:file|spreadsheet|workbook|csv|xlsx|upload)\b")
 PEAKS = re.compile(r"\b(?:busiest|peak|rush)\b")
 
 
@@ -29,19 +29,9 @@ def combined_request(message):
                 and re.search(r"\b(?:and|then|followed by|using that|from that)\b", text))
 
 
-def unsupported_constraint(message):
-    text = message.casefold()
-    if re.search(r"(?:\b(?:under|within|below|cap|maximum|hard)\b.{0,35}\b(?:budget|spend)\b"
-                 r"|\bbudget\b.{0,25}(?:\$|at most)|\b(?:spend|cost)\b.{0,30}\b(?:less than|at most|under)\b)", text):
-        return "This planner estimates wages and compares valid alternatives. It cannot enforce a labor budget as a hard constraint."
-    if re.search(r"\b(?:service target|service level target|sla)\b|\b(?:wait|waiting)\b.{0,35}\b(?:under|below|within|at most)\b", text):
-        return "A service-target calculation needs a configured operational station, arrival and service assumptions, and a selected operational run."
-    if re.search(r"\b(?:named employees?|worker availability|employee availability|overtime|break requirements|minimum rest)\b", text):
-        return "This planner calculates staffing by role. It cannot enforce individual worker availability, overtime, breaks or rest."
-    return None
-
-
-def execute_workflow(planner, query, uploaded):
+def execute_workflow(planner, query, uploaded, *, validation=None):
+    validation = validation or validate_intent(planner, query, uploaded=uploaded)
+    query = validation.request
     steps = []
 
     def step(operation, label, status, run_id=None):
@@ -51,19 +41,20 @@ def execute_workflow(planner, query, uploaded):
         step("forecast", "Forecast demand", "skipped")
         step("staffing", "Calculate staffing", "skipped")
 
-    if query.problem:
-        step("scope", "Resolve planning scope", "blocked")
+    blocked_categories = {item.category for item in validation.requirements if item.explanation}
+    if blocked_categories & {'scope', 'workspace', 'business', 'dates', 'operation'}:
+        step('scope', 'Resolve planning scope', 'blocked')
         skip_plan()
-        return Reply(query.problem), steps
-    if not uploaded and ATTACHMENT.search(query.raw.casefold()):
-        step("input", "Check active uploaded demand", "blocked")
+        return Reply(validation.problem), steps
+    if 'input' in blocked_categories:
+        step('input', 'Check active uploaded demand', 'blocked')
         skip_plan()
-        return Reply("Upload and activate the spreadsheet as planning demand before I forecast it or calculate staffing."), steps
-    step("input", "Check active demand and configuration" if uploaded else "Check synthetic example inputs", "completed")
-    if reason := unsupported_constraint(query.raw):
-        step("constraints", "Check requested staffing constraints", "blocked")
+        return Reply(validation.problem), steps
+    step('input', 'Check active demand and configuration' if uploaded else 'Check synthetic example inputs', 'completed')
+    if validation.problem:
+        step('constraints', 'Check requested staffing constraints', 'blocked')
         skip_plan()
-        return Reply(reason), steps
+        return Reply(validation.problem), steps
 
     observed = None
     if PEAKS.search(query.raw.casefold()):

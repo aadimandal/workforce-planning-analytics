@@ -142,7 +142,8 @@ def execute_tool(planner, name, args, context=None):
         result, blocks, _ = booking_history(planner, **args)
         if "error" in result:
             raise ToolError(result["error"])
-        reply = Reply(f"Observed demand at {result['location']} from {result['range']} totaled "
+        location_label = "across all locations" if result["location"] == "all" else f"at {result['location']}"
+        reply = Reply(f"Observed demand {location_label} from {result['range']} totaled "
                       f"{number(result['total_bookings'])} units across {result['days']} observed days.", blocks)
         reply.source_evidence = {"kind": "observed booking history", "fingerprint": planner.dataset_fingerprint,
                                  "scope": {"location": result["location"], "period": result["range"]},
