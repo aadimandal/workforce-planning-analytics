@@ -1,0 +1,13 @@
+# Human-team action register
+
+| Proposed owner | Required action | Acceptance evidence | Status |
+| --- | --- | --- | --- |
+| Project lead and Professor Prateek Jaiswal | Confirm current-cycle eligibility, any industry-practicum requirement, team and project ownership, public disclosure rules, competition dates and format. | Written program decision and authorized internal scope. | Pending |
+| Faculty lead and authorized study personnel | Review the dated protocol and obtain the applicable Purdue determination before recruitment or interaction. Approve study texts, retention, who holds the answer key and who may access exports. | Applicable determination and approved procedure, version-pinned study receipt. | Pending |
+| Independent challenge coordinator, two annotators and adjudicator | Author 100 supported, 50 blocked or ambiguous, and 30 multi-turn cases from the packet. Double-annotate before viewing outputs. Freeze hashes, keep the key private, and execute against the isolated candidate. | Sealed manifest, annotation agreement, adjudication record and blinded results. | Pending |
+| Cole and Nivedita, subject to allocation confirmation | Independently run Linux and Windows acceptance in clean extractions, including first-use and the original three counterexamples. Preserve blocked checks and sanitized logs. | Two externally authored platform receipts with exact package SHA and versions. | Pending |
+| Study coordinator and 10–20 eligible consenting participants, if authorized | Run the frozen alternating method design, record attempts and unresolved failures, and score mathematical validity blind. | Participant-coded export, separate approvals, paired uncertainty estimates and full completion/incorrect-authorization denominators. | Pending |
+| Project lead and authorized business owner | Decide whether to send the draft outreach, secure one business and approve only the minimum data and shadow-cycle process. The manager retains authority. | Data authorization and observed comparator, manager-time and operating outcomes. | Pending |
+| Independent nontechnical reviewers | Attempt the demo and complete the blank feedback form. | Actual responses on comprehension and risk of overclaiming. | Pending |
+
+The critical path is faculty and program determination, blinded annotation and instrument dry-running with the frozen package, then actual study and pilot if approved. The user-facing scripts, protocol, engineering checks and partner materials are complete development work. Nobody was contacted autonomously and the evidence set contains no invented external receipt.
