@@ -21,9 +21,9 @@ export function Dialog({title,close,children}:{title:string;close:()=>void;child
 type Props = {
   workspace:Workspace; workspaces:Workspace[]; onSelect:(id:string)=>void; onWorkspaceAction:(action:'create'|'rename'|'delete',name?:string)=>Promise<void>;
   page:string; setPage:(page:string)=>void; source:string; onThread:(id:string|null)=>void; activeThread:string|null;
-  historyVersion:number; locked:boolean; children:React.ReactNode;
+  historyVersion:number; locked:boolean; modelSettings:React.ReactNode; children:React.ReactNode;
 };
-export function StudioShell({workspace,workspaces,onSelect,onWorkspaceAction,page,setPage,source,onThread,activeThread,historyVersion,locked,children}:Props) {
+export function StudioShell({workspace,workspaces,onSelect,onWorkspaceAction,page,setPage,source,onThread,activeThread,historyVersion,locked,modelSettings,children}:Props) {
   const [collapsed,setCollapsed]=useState(()=>localStorage.getItem('workforce.sidebar')==='closed');
   const [drawer,setDrawer]=useState(false),[modal,setModal]=useState<''|'search'|'settings'|'create'|'manage'>('');
   const [recent,setRecent]=useState<Thread[]>([]),[found,setFound]=useState<Thread[]>([]),[query,setQuery]=useState(''),[archived,setArchived]=useState(false);
@@ -137,6 +137,7 @@ export function StudioShell({workspace,workspaces,onSelect,onWorkspaceAction,pag
         {!found.length&&<p className="muted">No matching conversations.</p>}</div></>}
       {modal==='settings'&&<><label>Appearance<select value={theme} onChange={e=>setTheme(e.target.value)}><option value="system">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
         <form onSubmit={e=>{e.preventDefault();void action(()=>onWorkspaceAction('rename',name.trim()))}}><label>Workspace name<input required maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label><button disabled={working||!name.trim()} type="submit">Save name</button></form>
+        {modelSettings}
         <div className="dialog-actions"><button onClick={()=>{setName('');show('create')}}><Icon name="plus" size={15}/>Create workspace</button><button className="danger" onClick={()=>setDeleting(true)}>Delete workspace</button></div>
         {deleting&&<div className="delete-review"><p>Delete {workspace.name} and its saved conversations, datasets and plans?</p><button disabled={working} onClick={()=>void action(()=>onWorkspaceAction('delete'))}>Confirm workspace deletion</button></div>}</>}
       {modal==='create'&&<form onSubmit={e=>{e.preventDefault();void action(()=>onWorkspaceAction('create',name.trim()))}}><label>Workspace name<input autoFocus required maxLength={100} value={name} onChange={e=>setName(e.target.value)} placeholder="Business or team name"/></label><button className="primary" disabled={working||!name.trim()}>Create workspace</button></form>}

@@ -10,8 +10,8 @@ export type DataInfo = {label:string; history_end:string; plan_start:string; pla
 export type RunFact = {run_id:string; metric:string; value:number; unit:string; scope:Record<string,unknown>; comparison?:string};
 export type Provenance = {source_evidence?:{kind?:string;fingerprint?:string}; run_id?:string|null; facts?:RunFact[]; scope?:Record<string,unknown>; assumptions?:Record<string,unknown>};
 export type ChatAction = AdaptiveAction | AvailabilityAction | {mode:'workforce';schedule_id?:string};
-export type ChatReply = Provenance & {conversation_id:string; action?:ChatAction; workflow?:{operation:string;label:string;status:'completed'|'blocked'|'failed'|'skipped';run_id?:string|null}[]; reply:string; blocks:Block[]; suggestions:string[]; download_url:string|null; data:DataInfo; understood:string[]; engine:'ai'|'rules'; ai:{provider:string; model:string; local:boolean}|null};
-export type Message = Provenance & {id:number; from:'manager'|'planner'; text:string; blocks?:Block[]; suggestions?:string[]; download?:string|null; error?:boolean; time:string; engine?:'ai'|'rules'};
+export type ChatReply = Provenance & {conversation_id:string; action?:ChatAction; workflow?:{operation:string;label:string;status:'completed'|'blocked'|'failed'|'skipped';run_id?:string|null}[]; reply:string; blocks:Block[]; suggestions:string[]; download_url:string|null; data:DataInfo; understood:string[]; engine:'ai'|'rules'; ai:AiInfo; model_status?:ModelStatus};
+export type Message = Provenance & {id:number; from:'manager'|'planner'; text:string; blocks?:Block[]; suggestions?:string[]; download?:string|null; error?:boolean; time:string; engine?:'ai'|'rules'; ai?:AiInfo; model_status?:ModelStatus};
 
 /** Round a maximum up to a tidy axis value (1, 2, 2.5, 5 × 10^n). */
 export function niceMax(value:number):number {
@@ -64,10 +64,29 @@ export function emphasis(text:string):{text:string; bold:boolean}[] {
 }
 
 export type AiInfo = {provider:string; model:string; local:boolean} | null;
+export type ModelStatus = 'quota_exhausted'|'unauthorized'|'unavailable'|'malformed'|'ineligible'|'disabled'|'unsupported';
 export function aiLabel(ai:AiInfo):string {
   if (!ai) return 'Built-in question rules (no AI model connected)';
   if (ai.provider === 'anthropic') return `AI: Claude (${ai.model})`;
   return `AI: ${ai.local ? 'local model' : 'online model'} ${ai.model}`;
+}
+
+export function modelOrigin(ai:AiInfo):string {
+  if(!ai)return 'Built-in planner';
+  return `${ai.local?'Local':'External'} · ${ai.model}`;
+}
+
+export function modelWarning(status:ModelStatus|undefined):string|undefined {
+  if(!status)return;
+  return {
+    quota_exhausted:'The model reached its free quota. Planning can continue locally.',
+    unauthorized:'The model connection could not be authorized. Check the server configuration.',
+    unavailable:'The selected model is unavailable. Planning can continue locally.',
+    malformed:'The selected model returned an invalid proposal.',
+    ineligible:'This request stays local under the external processing policy.',
+    disabled:'The selected model is disabled on this server.',
+    unsupported:'The selected model proposed an unsupported action.',
+  }[status];
 }
 
 export function clockNow():string {

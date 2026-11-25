@@ -30,6 +30,7 @@ class Reply:
     tools_used: list[str] = field(default_factory=list)
     model_routed: bool = False
     rejected_proposal: bool = False
+    model_status: str | None = None
     source_evidence: dict = field(default_factory=dict)
 
     @property

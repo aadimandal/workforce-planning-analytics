@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from backend.chat.agent import run_agent
 from backend.chat.providers import AnthropicProvider, OpenAICompatibleProvider, Provider
-from backend.chat.router import DEMO_CONFIG, SAMPLE, ai_allowed, build_router
+from backend.chat.router import DEMO_CONFIG, SAMPLE, build_router
 from backend.chat.planner import Planner
 from backend.chat.tools import TOOLS, run_tool
 
@@ -85,6 +85,13 @@ class AgentTest(unittest.TestCase):
         model = ScriptedModel([])
         run_agent(model, PLANNER, [{"role": "user", "text": "hi"}, {"role": "assistant", "text": "hello"}], "and tomorrow?")
         self.assertEqual([t["role"] for t in model.seen[0]], ["user", "assistant", "user"])
+
+    def test_multi_location_scope_does_not_allow_an_unrelated_metric(self):
+        model = ScriptedModel([[("labor_cost", {"location": "site_a"})]])
+        reply = run_agent(model, PLANNER, [], "How many bookings do you forecast for each location next week?")
+        self.assertFalse(reply.model_routed)
+        self.assertFalse(reply.tools_used or reply.run_id or reply.facts)
+        self.assertIn("Choose one location", reply.text)
 
 
 class ProviderFormatTest(unittest.TestCase):
@@ -167,10 +174,11 @@ class RouterAiTest(unittest.TestCase):
         self.assertIn("didn't respond", reply["reply"])
         self.assertIn("Estimated labor", reply["reply"])
 
-    def test_online_ai_is_not_used_with_own_data(self):
-        self.assertFalse(ai_allowed(ScriptedModel([], local=False), own_data=True)[0])
-        self.assertTrue(ai_allowed(ScriptedModel([], local=False), own_data=False)[0])
-        self.assertTrue(ai_allowed(ScriptedModel([], local=True), own_data=True)[0])
+    def test_legacy_online_provider_is_never_selected(self):
+        model = ScriptedModel([], local=False)
+        result = self.client(model).post("/api/chat", json={"message": "how many staff next week"}).json()
+        self.assertFalse(model.seen)
+        self.assertEqual(result["engine"], "rules")
 
 
 if __name__ == "__main__":

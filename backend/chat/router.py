@@ -9,7 +9,6 @@ from functools import partial
 import re
 from uuid import uuid4
 
-import httpx
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
@@ -17,9 +16,7 @@ from pydantic import BaseModel, Field
 
 from backend.planning_runs import fingerprint
 from .answers import answer, day_label, resolve_window
-import os
 
-from .agent import rules_reply, run_agent
 from .answers import Reply, money, number
 from .adaptive import BUDGET as ADAPTIVE_BUDGET, REPLAN, answer_adaptive, describe as describe_adaptive, proposal_handoff
 from .workforce import answer_workforce, describe_workforce
@@ -28,6 +25,7 @@ from .budget_formulation import reviewed_budget
 from .intent_validation import PUBLISHED_CAPABILITIES, fixed_source_problem, validate_intent
 from .parser import Query, parse
 from .conversations import ConversationHistory
+from .model_policy import ChatModels, ModelPreference
 from .workflows import ATTACHMENT, blocked_workflow, combined_request, execute_workflow, unsupported_constraint
 from .providers import Provider, provider_from_env
 from .planner import Planner
@@ -67,7 +65,11 @@ class ChatContext(BaseModel):
     operational_run_id: str | None = None
 
 
-class ChatRequest(ChatContext):
+class ChatIntro(ChatContext):
+    provider: ModelPreference | None = None
+
+
+class ChatRequest(ChatIntro):
     message: str
     conversation_id: str | None = None
     request_id: str | None = Field(default=None, min_length=1, max_length=100)
@@ -79,14 +81,11 @@ class ConversationUpdate(BaseModel):
     archived: bool | None = None
 
 
-def ai_allowed(provider: Provider | None, own_data: bool) -> tuple[bool, str]:
-    """External AI services are used with the sample data only, unless explicitly allowed (course AI policy)."""
-    if provider is None:
-        return False, ""
-    if own_data and not provider.local and os.environ.get("WPA_CHAT_EXTERNAL_REAL_DATA") != "1":
-        return False, ("Note: the online AI is switched off for your own booking data, so I used the built-in question rules. "
-                       "Use a local model (Ollama) to chat freely about real data.")
-    return True, ""
+def synthetic_source(context):
+    return all(getattr(context, key) is None for key in (
+        "dataset_id", "planning_input_id", "dataset_name", "config", "settings", "revision", "run_id",
+        "workforce_schedule_id", "adaptive_run_id", "operational_workspace_id", "operational_run_id",
+    ))
 
 
 def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callable[[], Provider | None] = provider_from_env,
@@ -98,7 +97,7 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
     lock = Lock()
     turn_locks = [Lock() for _ in range(64)]
     threads = ConversationHistory(conversation_db) if conversation_db else None
-    provider = provider_factory()
+    models = ChatModels(provider_factory())
     capabilities = capabilities or PUBLISHED_CAPABILITIES
     sample = pd.read_csv(SAMPLE, parse_dates=["bucket_start"])
 
@@ -213,9 +212,12 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
             return {"reply": "Ask about this operational plan.", "suggestions": [], "ai": None, "data": op_describe(result), "capabilities": capabilities}
         planner, _ = planner_for(ctx, token)
         reply = answer(planner, parse("help", planner.locations, planner.roles))
-        use_ai, _ = ai_allowed(provider, bool(ctx.dataset_id or ctx.planning_input_id))
-        return {"reply": reply.text, "suggestions": reply.suggestions, "data": describe(planner),
-                "ai": provider.describe() if use_ai else None, "capabilities": capabilities}
+        selected, status = models.intro(ctx.provider, synthetic_source(ctx))
+        result = {"reply": reply.text, "suggestions": reply.suggestions, "data": describe(planner),
+                  "ai": selected.describe() if selected else None, "capabilities": capabilities}
+        if status:
+            result["model_status"] = status
+        return result
 
     def adaptive_source(ctx, token):
         if not ctx.adaptive_run_id:
@@ -237,15 +239,19 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
             raise HTTPException(422, 'Select only the saved employee roster and its workspace.')
         return workforce_result(ctx.workspace_id, ctx.workforce_schedule_id, token)
 
+    @router.get("/providers")
+    def model_catalog():
+        return models.catalog()
+
     @router.post("/intro")
-    def post_intro(ctx: ChatContext, request: Request, response: Response):
+    def post_intro(ctx: ChatIntro, request: Request, response: Response):
         return intro(ctx, owner(request, response))
 
     @router.get("/intro")
     def get_intro(request: Request, response: Response):
         if request.query_params:
             raise HTTPException(422, "Use POST /api/chat/intro for uploaded dataset context.")
-        return intro(ChatContext(), owner(request, response))
+        return intro(ChatIntro(), owner(request, response))
 
     @router.post("")
     def chat(payload: ChatRequest, request: Request, response: Response):
@@ -266,7 +272,10 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
         else:
             planner, key = planner_for(payload, token)
         cid = payload.conversation_id or uuid4().hex
-        request_key = fingerprint([key, message, payload.conversation_id])
+        request_identity = [key, message, payload.conversation_id]
+        if payload.provider:
+            request_identity.append(payload.provider.model_dump(mode="json"))
+        request_key = fingerprint(request_identity)
         guard = payload.conversation_id or (token, workspace, payload.request_id or cid)
         with turn_locks[hash(guard) % len(turn_locks)]:
             expected = None
@@ -286,7 +295,7 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
             if saved_key != key:
                 raise HTTPException(409, "The selected source has changed. Start a new conversation.")
             workflow = []
-            engine = "rules"
+            used_model = model_status = None
             action = None
             intent = None
             if saved_workforce:
@@ -315,7 +324,6 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 previous = conv["previous"] or planner.initial_query
                 q = parse(message, planner.locations, planner.roles, previous)
                 own_data = bool(payload.dataset_id or payload.planning_input_id)
-                use_ai, note = ai_allowed(provider, own_data)
                 try:
                     handoff = proposal_handoff(message, payload.run_id or conv.get("last_run_id"))
                     workforce_review = WORKFORCE_REVIEW.fullmatch(message) and workspace and capabilities.get('named_scheduling') == 'review'
@@ -346,7 +354,6 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                         action = {'mode': 'workforce'}
                     elif handoff and payload.planning_input_id:
                         reply, action = handoff
-                        note = ""
                         if action and (q.role or (q.location and action['mode'] == 'rolling') or any(
                             value is not None for value in (q.demand_change_pct, q.units_per_worker, q.role_cap)
                         )):
@@ -384,24 +391,11 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                         reply = Reply("Upload and activate the spreadsheet as planning demand before I calculate from it.")
                     elif reason := unsupported_constraint(message):
                         reply = Reply(reason)
-                    elif use_ai:
-                        try:
-                            visible = [{"role":turn["role"], "text":turn["text"]}
-                                       for turn in conv["history"] if turn.get("model_visible")]
-                            reply = run_agent(provider, planner, visible, message, q, previous_query=conv["previous"], validated=True)
-                            engine = "ai" if reply.model_routed else "rules"
-                            if reply.rejected_proposal and q.recognized and not q.problem:
-                                # Discard the invalid proposal. Only the separate,
-                                # user-scoped rules operation can provide evidence.
-                                rejected = reply.text
-                                reply = rules_reply(planner, q)
-                                note = rejected + " I used the built-in question rules for your stated scope."
-                        except (ConnectionError, TimeoutError, OSError, httpx.HTTPError) as exc:
-                            logger.info("Planning intent service unavailable: %s", type(exc).__name__)
-                            note = "The AI service didn't respond. I used the built-in question rules."
-                            reply = rules_reply(planner, q)
                     else:
-                        reply = rules_reply(planner, q)
+                        visible = [{"role":turn["role"], "text":turn["text"]}
+                                   for turn in conv["history"] if turn.get("model_visible")]
+                        reply, used_model, model_status = models.answer(payload.provider, synthetic_source(payload),
+                            planner, visible, q, conv["previous"])
                 except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
                     reply = Reply(f"I couldn't complete the requested planning operation. {exc}")
                 except HTTPException:
@@ -409,8 +403,6 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 except Exception:
                     logger.exception("Planning operation failed")
                     reply = Reply("The planning operation failed. No verified result is available for this question.")
-                if note:
-                    reply.text += "\n\n" + note
                 if reply.query:
                     conv["previous"] = reply.query
                 if reply.run_id:
@@ -425,10 +417,12 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                                                   {"role":"assistant", "text":reply.text, "model_visible":model_visible}])[-12:]
             result = {"conversation_id": cid, "reply": reply.text, "blocks": reply.blocks,
                       "suggestions": reply.suggestions, "download_url": reply.download,
-                      "data": data, "understood": reply.tools_used, "engine": engine,
+                      "data": data, "understood": reply.tools_used, "engine": "ai" if used_model else "rules",
                       "run_id": reply.run_id, "facts": reply.facts, "scope": reply.scope,
                       "assumptions": reply.assumptions, "source_evidence": reply.source_evidence,
-                      "ai": provider.describe() if engine == "ai" else None, "workflow": workflow}
+                      "ai": used_model.describe() if used_model else None, "workflow": workflow}
+            if model_status:
+                result["model_status"] = model_status
             if reply.run_id and payload.planning_input_id:
                 result["planning_input_id"] = payload.planning_input_id
             if reply.run_id and saved_adaptive:

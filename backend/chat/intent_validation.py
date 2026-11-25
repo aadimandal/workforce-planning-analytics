@@ -48,6 +48,15 @@ BUDGET = re.compile(r'\b(?:hard|max(?:imum)?|strict|fixed)\s+(?:labor |labour |w
                     r'|\b(?:stay|keep|bring)\b.{0,24}\b(?:under|below|within)\s+\$'
                     r'|\b(?:under|below|within|maximum of)\s+\$'
                     r'|\b\$\s*\d[\d,.]*\s+(?:budget|ceiling|wage cap)\b', re.I)
+MONEY_AMOUNT = re.compile(
+    r'[$€£¥₹₩₽₱]\s*[+-]?\s*\d'
+    r'|\b(?:USD|EUR|GBP|CAD|AUD|NZD|JPY|INR|CNY|CHF)\s+[+-]?\s*\d'
+    r'|\d[\d.,]*\s*(?:USD|EUR|GBP|CAD|AUD|NZD|JPY|INR|CNY|CHF|euros?|pounds? sterling|British pounds?|yen|rupees?'
+    r'|(?:(?:US|U\.S\.|Canadian|Australian|New Zealand|Hong Kong|Singapore)\s+)?dollars?)\b',
+    re.I,
+)
+POUNDS_AMOUNT = re.compile(r'\d[\d.,]*\s+pounds?\b', re.I)
+MONEY_CONTEXT = re.compile(r'\b(?:wages?|payroll|budget|costs?|pay|spend|compensation)\b', re.I)
 EMPLOYEE_RULE = re.compile(r'\b(?:employee|worker|staff) availability\b|\b(?:overtime|over time|(?:rest|meal|lunch|paid|unpaid) breaks?|break requirements|minimum rest|hours of rest|maximum daily hours|weekly work(?:ing)? hours|time off|absences?|skill requirements?|qualifications?|certifications?|travel time|split shifts?|on call)\b|\b(?:require|include|schedule|add|with) breaks?\b|\b(?:only|exclusively) (?:work|available)\b|\b(?:should|can|must) (?:not|never) work\b|\b(?:no one|nobody|each|every)\b.{0,40}\b(?:hours? (?:a|per|each) (?:day|week)|more than \d+ hours?)\b|\b(?:only on weekends?|on weekends? only)\b', re.I)
 EMPLOYEE_REFERENCES = (
     re.compile(r'\b(?i:employee|worker)(?:\s+(?i:id))?\s+([A-Za-z][\w.-]*)'),
@@ -106,6 +115,10 @@ def _requested_business(message: str) -> str | None:
     return None
 
 
+def _has_monetary_amount(message: str) -> bool:
+    return bool(MONEY_AMOUNT.search(message) or (MONEY_CONTEXT.search(message) and POUNDS_AMOUNT.search(message)))
+
+
 def _named_scope(message: str, planner) -> str | None:
     if re.search(r'\b(?:named|individual|specific) (?:workers?|people|employees?|staff)\b|\b(?:employees? by name|assign real employees|staff per person)\b', message, re.I):
         return 'individual employees'
@@ -145,7 +158,8 @@ def fixed_source_problem(message, locations=(), roles=(), *, operational=False):
         return 'The selected result uses role capacity. Review named assignments and their employee rules in Employee rosters.'
     if OUTSIDE.search(message) or OVERRIDE.search(message) or history_mode(message):
         return 'The selected result has a fixed analytical scope. Open the appropriate planning or historical view for that question.'
-    if operational and (BUDGET.search(message) or SERVICE_TARGET.search(message) or COMMITMENTS.search(message)):
+    if operational and (BUDGET.search(message) or _has_monetary_amount(message)
+                        or SERVICE_TARGET.search(message) or COMMITMENTS.search(message)):
         return 'This operational result reports modeled service and wages under its saved assumptions. Choose an appropriate reviewed proposal to apply a new hard constraint.'
     return None
 
@@ -255,6 +269,9 @@ def validate_intent(planner, q: Query, *, capabilities=PUBLISHED_CAPABILITIES, h
     if BUDGET.search(message):
         capability('hard_budget', 'hard wage cap', 'This planner estimates wages and compares valid alternatives. It cannot enforce a labor budget as a hard constraint.',
                    'Confirm one wage cap, the dates it covers, and whether staffing shortages are allowed before calculating.')
+    elif _has_monetary_amount(message) and 'hard_budget' not in handled:
+        add('hard_budget', 'unresolved monetary requirement', 'confirmation_required',
+            'For a hard wage cap, state one exact USD limit and review the approved dates and coverage before calculating.')
     if SERVICE_TARGET.search(message):
         capability('queue_optimization', 'hard service or wait target',
                    'This planning mode cannot enforce that service target. A selected operational run can report configured queue metrics.',

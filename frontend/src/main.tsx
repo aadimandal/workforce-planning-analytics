@@ -5,6 +5,7 @@ import './style.css';
 import './studio.css';
 import {api,base,json,ApiError,type Workspace} from './studio-api';
 import {StudioShell} from './studio-shell';
+import {AssistantModelSettings, saveLocalChoice, storedLocalChoice, type LocalChoice, type ProviderChoice} from './assistant-model-settings';
 import {Icon} from './studio-icons';
 import {BusinessRecord,FileLibrary,type Columns} from './intake-review';
 import {PlanningInputReview,type PlanningInputReference} from './planning-input-review';
@@ -55,6 +56,10 @@ function Sheet({title,help,children}:{title:string;help?:React.ReactNode;childre
 type AppProps={detail:WorkspaceDetail;workspaces:Workspace[];onSelect:(id:string)=>void;onWorkspaceAction:(action:'create'|'rename'|'delete',name?:string)=>Promise<void>;startupError:string};
 function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProps){
  const workspace=detail.id;
+ const [localAssistant,setLocalAssistant]=useState(storedLocalChoice);
+ const [externalAssistant,setExternalAssistant]=useState(false);
+ const assistantProvider:ProviderChoice|undefined=externalAssistant?{mode:'gemini',fallback:localAssistant}:localAssistant;
+ function selectLocalAssistant(choice:LocalChoice){saveLocalChoice(choice);setLocalAssistant(choice)}
  const [thread,setThread]=useState<string|null>(null),[selection,setSelection]=useState<{id:string|null;key:number}>({id:null,key:0});
  const [historyVersion,setHistoryVersion]=useState(0),[configVersion,setConfigVersion]=useState(detail.config_version??0);
  const [approvedInput,setApprovedInput]=useState(detail.planning_input??null);
@@ -378,7 +383,9 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
    (canonicalPending||result.run?.planning_input?.id!==approvedInput.id)));
  return <StudioShell workspace={{id:workspace,name:workspaces.find(w=>w.id===workspace)?.name||detail.name}} workspaces={workspaces} onSelect={onSelect}
    onWorkspaceAction={onWorkspaceAction} page={page} setPage={setPage} source={pending?'Data under review':dataset?activeName:operationalChat?'Operational run':'Sample data'}
-   onThread={chooseThread} activeThread={thread} historyVersion={historyVersion} locked={importBusy}>
+   onThread={chooseThread} activeThread={thread} historyVersion={historyVersion} locked={importBusy}
+   modelSettings={<AssistantModelSettings local={localAssistant} setLocal={selectLocalAssistant}
+     external={externalAssistant} setExternal={setExternalAssistant}/>}>
  <article className={page==='Ask the planner'?'page page-ask':'page '+(page==='Planning guide'?'page-guide':'analytical-page')}>
  {page!=='Ask the planner'&&<div className="page-head"><h1>{HEAD[page]?.[0]??page}</h1><p>{HEAD[page]?.[1]}</p></div>}
  {operation&&(page==='Import data'||importBusy)&&<OperationStatus title="Dataset import" value={operation}/>}{error&&!(page==='Import data'&&operation?.state==='failure'&&operation.message===error)&&<div role="alert" className="error">{error}</div>}
@@ -489,7 +496,7 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
    onAsk={(workspaceId,runId)=>{chooseThread(null);setOperationalChat({workspaceId,runId});setPage('Ask the planner')}}/></div>
  <div className="chat-host" hidden={page!=='Ask the planner'}>
    {(operationalChat||adaptiveChat||namedChat)&&<p><button className="link" onClick={()=>chooseThread(null)}>Switch to the basic planner</button></p>}
-   <ChatPanel key={selection.key} selected={selection.id} paused={(pending||canonicalPending)&&!operationalChat&&!adaptiveChat&&!namedChat} context={namedChat?{workspace_id:workspace,workforce_schedule_id:namedChat}:operationalChat?{workspace_id:workspace,operational_workspace_id:operationalChat.workspaceId,operational_run_id:operationalChat.runId}:
+   <ChatPanel key={selection.key} selected={selection.id} provider={assistantProvider} paused={(pending||canonicalPending)&&!operationalChat&&!adaptiveChat&&!namedChat} context={namedChat?{workspace_id:workspace,workforce_schedule_id:namedChat}:operationalChat?{workspace_id:workspace,operational_workspace_id:operationalChat.workspaceId,operational_run_id:operationalChat.runId}:
      adaptiveChat?{workspace_id:workspace,adaptive_run_id:adaptiveChat}:
      approvedInput?{workspace_id:workspace,planning_input_id:approvedInput.id,run_id:result&&!stale&&result.run?.kind==='basic'?result.run_id:undefined}:
      dataset?{workspace_id:workspace,dataset_id:dataset.id,dataset_name:activeName,revision,config:cfg??undefined,settings:cfg?.backtest_settings,

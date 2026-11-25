@@ -15,6 +15,8 @@ from .tools import INTENT, TOOLS, ProposalFormatError, ToolError, _match, execut
 
 MAX_STEPS = 4
 NAMES = {intent: name for name, intent in INTENT.items()}
+STAFF_COMPARISON = re.compile(r"\bwhich (?:site|location) needs? more (?:people|staff|workers)\b", re.I)
+HISTORY_FOLLOWUP = re.compile(r"\band (?:is that normal|compare (?:it |that )?to (?:observed demand|booking history))\b", re.I)
 
 ROUTING_PROMPT = """Classify the manager's current request for the workforce planning server.
 Return only an object containing the operation label. The server computes the results.
@@ -83,6 +85,8 @@ def rules_reply(planner, q):
         return Reply(q.problem)
     if q.intent == 'acknowledgment':
         return Reply('You’re welcome.')
+    if MULTIPLE_LOCATIONS.search(q.raw):
+        return Reply("Choose one location for this question, or ask for a combined total across all locations.")
     if not q.recognized:
         return Reply("Which planning question should I check: demand, staffing, wages, schedule, or coverage?")
     if q.intent == "history":
@@ -118,7 +122,9 @@ def operation_for(query):
 
 
 def structured_agent(provider, planner, history, q, previous):
-    """Ollama may classify the operation. The parsed user scope authorizes its execution."""
+    """The provider proposes a label. The parsed user scope authorizes execution."""
+    if MULTIPLE_LOCATIONS.search(q.raw):
+        return rules_reply(planner, q)
     expected = operation_for(q)
     if not q.explicit_time and not q.location and re.fullmatch(
         r"\s*(?:what are|show(?: me)?|list) (?:my |our |the )?(?:current )?"
@@ -135,11 +141,10 @@ def structured_agent(provider, planner, history, q, previous):
         context["recent_user_requests"] = recent
     step = provider.complete(ROUTING_PROMPT, [{"role": "user", "text": json.dumps(context, ensure_ascii=False)}], TOOLS)
     calls = step.get("tool_calls")
-    if not expected or not isinstance(calls, list) or len(calls) != 1:
-        return rules_reply(planner, q)
-    proposal = calls[0]
-    if not isinstance(proposal, dict) or proposal.get("name") != expected or proposal.get("args") != {}:
-        return rules_reply(planner, q)
+    proposal = calls[0] if isinstance(calls, list) and len(calls) == 1 else None
+    if not expected or not isinstance(proposal, dict) or proposal.get("name") != expected or proposal.get("args") != {}:
+        status = "malformed" if step.get("routing_status") == "malformed" else "unsupported"
+        return Reply("", model_status=status) if not provider.local else replace(rules_reply(planner, q), model_status=status)
     try:
         args = history_args(planner, q) if expected == "booking_history" else {}
         reply, _ = observed_reply(planner, q, args) if expected == 'booking_history' else execute_tool(planner, expected, args, context=q)
@@ -186,18 +191,38 @@ def run_agent(provider: Provider, planner: Planner, history: list[dict], message
     transcript = list(history) + [{"role": "user", "text": message}]
     results, seen = [], set()
     multiple = bool(MULTIPLE_LOCATIONS.search(message))
+    requested = operation_for(q)
+    if multiple and requested is None and STAFF_COMPARISON.search(message):
+        requested = "staffing_plan"
+    allowed_operations = {requested}
+    if multiple and HISTORY_FOLLOWUP.search(message):
+        allowed_operations.add("booking_history")
     for _ in range(MAX_STEPS):
         step = provider.complete(system_prompt(planner), transcript, TOOLS)
+        if step.get("routing_status") == "malformed":
+            if results:
+                break
+            return replace(rules_reply(planner, q), model_status="malformed")
         calls = step.get("tool_calls")
         if not calls:
             break
         if not isinstance(calls, list) or len(calls) > 8:
             return Reply("The model proposed an invalid set of analytical operations. Please rephrase the question.")
+        if multiple and not results:
+            try:
+                sites = {_match(call["args"]["location"], planner.locations, "location")
+                         for call in calls if call["name"] == requested and call["args"].get("location")}
+            except (AttributeError, KeyError, TypeError, ToolError):
+                sites = set()
+            if sites != set(planner.locations):
+                return rules_reply(planner, q)
         transcript.append({"role": "assistant", "text": "", "tool_calls": calls})
         advanced = False
         for c in calls:
             try:
                 name, args = c["name"], c["args"]
+                if multiple and (name not in allowed_operations or (name == requested and not args.get("location"))):
+                    continue
                 try:
                     validate_call(planner, name, args)
                 except ToolError as exc:
@@ -207,7 +232,7 @@ def run_agent(provider: Provider, planner: Planner, history: list[dict], message
                 # A known metric and the manager's resolved scope take precedence over model defaults.
                 chosen = name
                 context = q
-                if multiple and name in INTENT and args.get("location"):
+                if multiple and (name in INTENT or name == "booking_history") and args.get("location"):
                     context = replace(q, location=_match(args["location"], planner.locations, "location"))
                 elif name in INTENT and q.recognized and q.intent in NAMES:
                     chosen = NAMES[q.intent]
@@ -217,17 +242,17 @@ def run_agent(provider: Provider, planner: Planner, history: list[dict], message
                         if not chosen:
                             raise ToolError("The requested metric needs a different analytical operation.")
                     else:
-                        args = history_args(planner, q)
+                        args = history_args(planner, context)
                 if name == "planning_settings" and q.recognized and q.intent in NAMES:
                     chosen = NAMES[q.intent]
                 if q.intent == "history":
-                    chosen, args = "booking_history", history_args(planner, q)
+                    chosen, args = "booking_history", history_args(planner, context)
                 if chosen in INTENT:
                     args = {}
                 key = (chosen, context.location, json.dumps(args, sort_keys=True))
                 if key in seen:
                     continue
-                reply, payload = (observed_reply(planner, q, args) if chosen == 'booking_history'
+                reply, payload = (observed_reply(planner, context, args) if chosen == 'booking_history'
                                   else execute_tool(planner, chosen, args, context=context))
                 reply.tools_used = [chosen]
                 if reply.query is None:

@@ -1,14 +1,4 @@
-"""Language-model providers with tool calling.
-
-Configure with environment variables (or a `.env` file in the project root):
-
-  Claude (Anthropic API)                 Local model with Ollama (nothing leaves the computer)
-  WPA_CHAT_PROVIDER=anthropic            WPA_CHAT_PROVIDER=ollama
-  ANTHROPIC_API_KEY=sk-ant-...           WPA_CHAT_MODEL=qwen2.5:7b        (default)
-  WPA_CHAT_MODEL=claude-sonnet-5-5       WPA_CHAT_BASE_URL=http://localhost:11434/v1  (default)
-
-  Any OpenAI-compatible server: WPA_CHAT_PROVIDER=openai, WPA_CHAT_BASE_URL, OPENAI_API_KEY, WPA_CHAT_MODEL.
-  Set WPA_CHAT_OLLAMA_ROUTING=native to use compatibility-mode tool calls on loopback Ollama.
+"""Neutral tool proposals and the default, loopback-only Ollama adapter.
 
 Transcripts use one neutral format:
   {"role": "user", "text": ...}
@@ -20,11 +10,14 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 from urllib.parse import urlparse
 
 import httpx
 
 ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_MODEL = "qwen2.5:1.5b"
+MODEL_TAG = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._/-]{0,120}(?::[a-zA-Z0-9][a-zA-Z0-9._-]{0,60})?")
 
 
 def load_env_file(path: Path = ROOT / ".env") -> None:
@@ -50,6 +43,26 @@ class Provider:
 
     def describe(self) -> dict:
         return {"provider": self.name, "model": self.model, "local": self.local}
+
+
+def operation_schema(tools):
+    operations = [tool["name"] for tool in tools]
+    return {"type": "object", "properties": {"operation": {"type": "string", "enum": [*operations, "clarify"]}},
+            "required": ["operation"], "additionalProperties": False}
+
+
+def operation_proposal(content, schema):
+    try:
+        value = json.loads(content)
+        if type(value) is not dict or set(value) != {"operation"}:
+            raise ValueError("Expected an operation-only object.")
+        operation = value["operation"]
+        if operation not in schema["properties"]["operation"]["enum"]:
+            raise ValueError("Unknown operation.")
+    except (ValueError, TypeError, KeyError):
+        return {"text": "", "tool_calls": [], "routing_status": "malformed"}
+    calls = [] if operation == "clarify" else [{"id": "structured_1", "name": operation, "args": {}}]
+    return {"text": "", "tool_calls": calls, "routing_status": "clarify" if not calls else "proposed"}
 
 
 class AnthropicProvider(Provider):
@@ -96,11 +109,12 @@ class OpenAICompatibleProvider(Provider):
     name = "openai-compatible"
 
     def __init__(self, base_url: str, model: str, api_key: str = "", post=httpx.post, name: str | None = None,
-                 *, structured_routing: bool = False):
+                 *, structured_routing: bool = False, timeout: float = 180):
         self.base_url, self.model, self.api_key, self.post = base_url.rstrip("/"), model, api_key, post
         self.name = name or self.name
         self.local = urlparse(self.base_url).hostname in ("localhost", "127.0.0.1", "::1", "host.docker.internal")
         self.structured_routing = structured_routing and self.local and self.base_url.endswith("/v1")
+        self.timeout = timeout
 
     @staticmethod
     def to_messages(system, transcript):
@@ -124,59 +138,113 @@ class OpenAICompatibleProvider(Provider):
         headers = {"content-type": "application/json"}
         if self.api_key:
             headers["authorization"] = f"Bearer {self.api_key}"
-        response = self.post(f"{self.base_url}/chat/completions", headers=headers, timeout=180, json={
+        response = self.post(f"{self.base_url}/chat/completions", headers=headers, timeout=self.timeout, json={
             "model": self.model, "messages": self.to_messages(system, transcript), "temperature": 0.2,
             "tools": [{"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}} for t in tools]})
         response.raise_for_status()
-        message = response.json()["choices"][0]["message"]
-        calls = []
-        for i, call in enumerate(message.get("tool_calls") or []):
-            raw = call["function"].get("arguments") or "{}"
-            try:
-                args = json.loads(raw) if isinstance(raw, str) else raw
-            except json.JSONDecodeError:
-                args = None  # Fail validation; malformed JSON cannot mean all sites.
-            calls.append({"id": call.get("id") or f"call_{i}", "name": call["function"]["name"], "args": args})
-        return {"text": message.get("content") or "", "tool_calls": calls}
+        try:
+            message = response.json()["choices"][0]["message"]
+            calls = []
+            for i, call in enumerate(message.get("tool_calls") or []):
+                raw = call["function"].get("arguments") or "{}"
+                try:
+                    args = json.loads(raw) if isinstance(raw, str) else raw
+                except json.JSONDecodeError:
+                    args = None  # Fail validation; malformed JSON cannot mean all sites.
+                calls.append({"id": call.get("id") or f"call_{i}", "name": call["function"]["name"], "args": args})
+            return {"text": message.get("content") or "", "tool_calls": calls}
+        except (ValueError, IndexError, KeyError, TypeError, AttributeError):
+            return {"text": "", "tool_calls": [], "routing_status": "malformed"}
 
     def propose_operation(self, system, transcript, tools):
         """Request a single constrained label from the native loopback Ollama API."""
-        operations = [tool["name"] for tool in tools]
-        schema = {"type": "object", "properties": {"operation": {"type": "string", "enum": [*operations, "clarify"]}},
-                  "required": ["operation"], "additionalProperties": False}
+        schema = operation_schema(tools)
         response = self.post(f"{self.base_url.removesuffix('/v1')}/api/chat",
-                             headers={"content-type": "application/json"}, timeout=180, json={
+                             headers={"content-type": "application/json"}, timeout=self.timeout, json={
                                  "model": self.model, "messages": self.to_messages(system, transcript),
                                  "stream": False, "format": schema,
+                                 "think": False,
                                  "options": {"temperature": 0, "seed": 42, "num_ctx": 4096, "num_predict": 64},
                              })
         response.raise_for_status()
         try:
-            proposal = json.loads(response.json()["message"]["content"])
-            if type(proposal) is not dict or set(proposal) != {"operation"}:
-                raise ValueError("Expected an operation-only object.")
-            operation = proposal["operation"]
-            if operation not in (*operations, "clarify"):
-                raise ValueError("Unknown operation.")
+            content = response.json()["message"]["content"]
         except (ValueError, TypeError, KeyError):
-            return {"text": "", "tool_calls": [], "routing_status": "malformed"}
-        calls = [] if operation == "clarify" else [{"id": "structured_1", "name": operation, "args": {}}]
-        return {"text": "", "tool_calls": calls, "routing_status": "clarify" if not calls else "proposed"}
+            content = ""
+        return operation_proposal(content, schema)
+
+
+def loopback_v1(url):
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+        return (parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+                and (port is None or port > 0) and parsed.path.rstrip("/") == "/v1"
+                and parsed.username is None and parsed.password is None
+                and not (parsed.params or "?" in url or "#" in url))
+    except ValueError:
+        return False
+
+
+def loopback_request(method, url, **options):
+    with httpx.Client(trust_env=False, follow_redirects=False) as client:
+        return client.request(method, url, **options)
+
+
+def local_model_tag(model):
+    return (isinstance(model, str) and MODEL_TAG.fullmatch(model)
+            and not re.search(r"[-:]cloud(?:$|[-./:])", model, re.I))
+
+
+class OllamaProvider(OpenAICompatibleProvider):
+    """Use only installed, non-remote models from a trusted local Ollama daemon."""
+
+    def __init__(self, url, model, *, structured_routing=True):
+        if not loopback_v1(url) or not local_model_tag(model):
+            raise ValueError("Use an installed local Ollama model and a loopback /v1 address.")
+        super().__init__(url, model, name="ollama", structured_routing=structured_routing, timeout=12,
+                         post=lambda address, **kwargs: loopback_request("POST", address, **kwargs))
+
+    def catalog(self):
+        status = loopback_request("GET", self.base_url.removesuffix("/v1") + "/api/status", timeout=1)
+        status.raise_for_status()
+        if status.json()["cloud"]["disabled"] is not True:
+            raise ValueError("Disable Ollama cloud features before using local inference.")
+        response = loopback_request("GET", self.base_url.removesuffix("/v1") + "/api/tags", timeout=1)
+        response.raise_for_status()
+        models = response.json()["models"]
+        if not isinstance(models, list):
+            raise ValueError("Invalid local model listing.")
+        return sorted({row["name"] for row in models if isinstance(row, dict)
+                       and local_model_tag(row.get("name")) and not row.get("remote_host") and not row.get("remote_model")
+                       and type(row.get("size")) is int and row["size"] > 0})
+
+    def select(self, model):
+        installed = self.catalog()
+        model = model or self.model
+        if model not in installed and ":" not in model:
+            model += ":latest"
+        if model not in installed:
+            return None
+        response = loopback_request("POST", self.base_url.removesuffix("/v1") + "/api/show",
+                                    json={"model": model}, timeout=2)
+        response.raise_for_status()
+        details = response.json()
+        if (details.get("remote_host") or details.get("remote_model")
+                or "completion" not in details.get("capabilities", ())):
+            return None
+        return self if model == self.model else OllamaProvider(self.base_url, model, structured_routing=self.structured_routing)
 
 
 def provider_from_env() -> Provider | None:
     load_env_file()
-    kind = os.environ.get("WPA_CHAT_PROVIDER", "").strip().lower()
-    model = os.environ.get("WPA_CHAT_MODEL", "").strip()
-    if not kind and os.environ.get("ANTHROPIC_API_KEY"):
-        kind = "anthropic"
-    if kind == "anthropic" and os.environ.get("ANTHROPIC_API_KEY"):
-        return AnthropicProvider(os.environ["ANTHROPIC_API_KEY"], model or "claude-sonnet-5-5")
-    if kind == "ollama":
-        structured = os.environ.get("WPA_CHAT_OLLAMA_ROUTING", "structured").strip().lower() != "native"
-        return OpenAICompatibleProvider(os.environ.get("WPA_CHAT_BASE_URL", "http://localhost:11434/v1"),
-                                        model or "qwen2.5:7b", name="ollama", structured_routing=structured)
-    if kind == "openai" and os.environ.get("WPA_CHAT_BASE_URL", "https://api.openai.com/v1"):
-        return OpenAICompatibleProvider(os.environ.get("WPA_CHAT_BASE_URL", "https://api.openai.com/v1"), model or "gpt-4o-mini",
-                                        os.environ.get("OPENAI_API_KEY", ""))
-    return None
+    kind = os.environ.get("WPA_CHAT_PROVIDER", "ollama").strip().lower()
+    if kind not in {"", "ollama"}:
+        return None
+    model = os.environ.get("WPA_CHAT_MODEL", "").strip() or DEFAULT_MODEL
+    url = os.environ.get("WPA_CHAT_BASE_URL", "http://127.0.0.1:11434/v1")
+    structured = os.environ.get("WPA_CHAT_OLLAMA_ROUTING", "structured").strip().lower() != "native"
+    try:
+        return OllamaProvider(url, model, structured_routing=structured)
+    except ValueError:
+        return None

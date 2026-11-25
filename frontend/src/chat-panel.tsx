@@ -1,8 +1,9 @@
 import React, {useEffect, useRef, useState} from 'react';
 import type {AdaptiveAction} from './adaptive-panel';
+import type {ProviderChoice} from './assistant-model-settings';
 import {AvailabilityReview} from './availability-review';
-import {aiLabel, clockNow, emphasis, formatValue, hourLabel, niceMax, paragraphs, timelineRange, type AiInfo,
-  type BarsBlock, type Block, type ChatAction, type ChatReply, type DataInfo, type Message, type TableBlock, type TimelineBlock} from './chat-model';
+import {aiLabel, clockNow, emphasis, formatValue, hourLabel, modelOrigin, modelWarning, niceMax, paragraphs, timelineRange, type AiInfo,
+  type BarsBlock, type Block, type ChatAction, type ChatReply, type DataInfo, type Message, type ModelStatus, type TableBlock, type TimelineBlock} from './chat-model';
 
 import {api,base,json,threadPath} from './studio-api';
 import {Icon,Mark} from './studio-icons';
@@ -10,9 +11,9 @@ import {BusinessReview,FileReview,type Columns,type Profile,type Proposal} from 
 import {uploadFile} from './upload-file';
 
 type Context = {workspace_id:string;dataset_id?:string;revision?:number;config?:unknown;settings?:unknown;run_id?:string;dataset_name?:string;planning_input_id?:string;adaptive_run_id?:string;workforce_schedule_id?:string;operational_workspace_id?:string;operational_run_id?:string};
-type Props = {context:Context;selected:string|null;paused:boolean;onReply:(id:string)=>void;onOpenRun:(id:string)=>void;onUseOwnData:()=>void;
+type Props = {context:Context;selected:string|null;provider?:ProviderChoice;paused:boolean;onReply:(id:string)=>void;onOpenRun:(id:string)=>void;onUseOwnData:()=>void;
   onAdaptiveReview:(action:AdaptiveAction)=>void;onMapFile:(file:File,sheet:string|null,columns:Columns)=>void;onBusinessSettings:()=>void;onWorkforceReview:(id?:string)=>void};
-type Retry = {requestId:string;conversationId:string|null;context:Context;text:string};
+type Retry = {requestId:string;conversationId:string|null;context:Context;text:string;provider?:ProviderChoice};
 type Entry = Message & {profile?:Profile;proposal?:Proposal;action?:ChatAction;workingSteps?:ChatReply['workflow'];retry?:Retry};
 const COLORS = ['#ab5137', '#568272', '#6d7296', '#ba8e48'];
 const NEUTRAL = '#B7C1CE';
@@ -92,7 +93,8 @@ function ReplyText({text}:{text:string}){
 }
 function assistant(reply:ChatReply,id:number):Entry{
   return {id,from:'planner',text:reply.reply,blocks:reply.blocks,suggestions:reply.suggestions,run_id:reply.run_id,source_evidence:reply.source_evidence,
-    facts:reply.facts,scope:reply.scope,assumptions:reply.assumptions,download:reply.download_url?base+reply.download_url:null,time:'',engine:reply.engine,workingSteps:reply.workflow,action:reply.action};
+    facts:reply.facts,scope:reply.scope,assumptions:reply.assumptions,download:reply.download_url?base+reply.download_url:null,time:'',engine:reply.engine,ai:reply.ai,
+    model_status:reply.model_status,workingSteps:reply.workflow,action:reply.action};
 }
 function Illustration({kind}:{kind:'demand'|'staffing'|'scenario'}){
   return <svg viewBox="0 0 104 58" className={'workflow-art '+kind} fill="none" aria-hidden="true">
@@ -106,23 +108,23 @@ const workflows=[
   {kind:'staffing',title:'Build a staffing plan',detail:'Match shifts to demand.',prompt:"Show me next week’s staffing plan."},
   {kind:'scenario',title:'Explore a scenario',detail:'Test a change in demand.',prompt:'What if bookings go up 20%?'}
 ] as const;
-export function ChatPanel({context,selected,paused,onReply,onOpenRun,onAdaptiveReview,onMapFile,onUseOwnData,onBusinessSettings,onWorkforceReview}:Props){
+export function ChatPanel({context,selected,provider,paused,onReply,onOpenRun,onAdaptiveReview,onMapFile,onUseOwnData,onBusinessSettings,onWorkforceReview}:Props){
   const workspace=context.workspace_id;
   const [messages,setMessages]=useState<Entry[]>([]),[input,setInput]=useState(''),[busy,setBusy]=useState('');
   const [file,setFile]=useState<File|null>(null),[fileError,setFileError]=useState(''),[drag,setDrag]=useState(false);
   const [mode,setMode]=useState<'plan'|'setup'>('plan'),[tools,setTools]=useState(false),[copied,setCopied]=useState<number|null>(null);
-  const [intro,setIntro]=useState<{data:DataInfo;ai:AiInfo}|null>(null),[sourceError,setSourceError]=useState('');
+  const [intro,setIntro]=useState<{data:DataInfo;ai:AiInfo;model_status?:ModelStatus}|null>(null),[sourceError,setSourceError]=useState('');
   const [loading,setLoading]=useState(!!selected),[loadError,setLoadError]=useState(''),[reload,setReload]=useState(0);
   const counter=useRef(0),cid=useRef<string|null>(selected),active=useRef(true),lock=useRef(false),pending=useRef<AbortController|null>(null);
   const stored=useRef<Context|null>(null),log=useRef<HTMLDivElement>(null),textarea=useRef<HTMLTextAreaElement>(null),picker=useRef<HTMLInputElement>(null);
   const [stale,setStale]=useState(false);
-  const source=JSON.stringify(context);
+  const source=JSON.stringify({...context,provider});
   const restoringSettings=Boolean(context.dataset_id&&!context.config);
   useEffect(()=>{active.current=true;return ()=>{active.current=false;pending.current?.abort()}},[]);
   useEffect(()=>{
     if(restoringSettings||paused)return;
     const abort=new AbortController();setSourceError('');setIntro(null);
-    api<{data:DataInfo;ai:AiInfo}>('/api/chat/intro',{...json(JSON.parse(source)),signal:abort.signal}).then(setIntro)
+    api<{data:DataInfo;ai:AiInfo;model_status?:ModelStatus}>('/api/chat/intro',{...json(JSON.parse(source)),signal:abort.signal}).then(setIntro)
       .catch(e=>{if(!abort.signal.aborted)setSourceError(e.message)});
     return ()=>abort.abort();
   },[source,restoringSettings,paused]);
@@ -155,7 +157,9 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onAdaptiveR
     const text=value.trim(),attached=retry?null:file;
     const businessPlusPlan=/^(?:I|we) (?:run|own|operate|manage)\b[\s\S]*(?:[,;.!]|\band\b)\s*(?:please\s+)?(?:plan|schedule|staff|forecast|calculate)\b/i.test(text);
     const setup=!retry&&!businessPlusPlan&&(mode==='setup'||/^(?:I (?:run|own|operate) |(?:actually,? )?(?:our |my )?[^?!.]{1,30} (?:earn|earns) \$|change the minimum number of |never schedule an employee )/i.test(text));
-    const attempt:Retry=retry??{requestId:crypto.randomUUID(),conversationId:cid.current,context:stored.current??context,text};
+    const newChoice=JSON.stringify(retry?.provider)!==JSON.stringify(provider);
+    const attempt:Retry=retry?{...retry,provider,requestId:newChoice?crypto.randomUUID():retry.requestId}:
+      {requestId:crypto.randomUUID(),conversationId:cid.current,context:stored.current??context,text,provider};
     if(lock.current||loading||loadError||(!text&&!attached))return;
     if(!attached&&!setup&&blocked)return;
     lock.current=true;setTools(false);setFileError('');
@@ -177,7 +181,7 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onAdaptiveR
         add({from:'planner',text:'Review the proposed business record before confirming it.',proposal});
       }else{
         const payload=attempt.context;
-        const reply=await api<ChatReply>('/api/chat',{...json({...payload,message:text,conversation_id:attempt.conversationId,request_id:attempt.requestId}),signal:ctrl.signal});
+        const reply=await api<ChatReply>('/api/chat',{...json({...payload,provider:attempt.provider,message:text,conversation_id:attempt.conversationId,request_id:attempt.requestId}),signal:ctrl.signal});
         if(!active.current||ctrl.signal.aborted)return;
         cid.current=reply.conversation_id;stored.current=payload;setMessages(v=>[...v,assistant(reply,counter.current++)]);onReply(reply.conversation_id);
       }
@@ -212,8 +216,9 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onAdaptiveR
     {started&&<div className="message-log" ref={log} role="log" aria-label="Conversation" aria-live="polite">
       {loading&&<p role="status">Opening conversation…</p>}{loadError&&<p role="alert">{loadError} <button onClick={()=>setReload(n=>n+1)}>Retry loading</button></p>}
       {messages.map(m=><div key={m.id} className={'chat-msg '+m.from+(m.error?' failed':'')}>
-        {m.from==='planner'&&<div className="author"><Mark/>Workforce AI</div>}
+        {m.from==='planner'&&<div className="author"><Mark/>Workforce AI{m.engine&&<small>{modelOrigin(m.ai??null)}</small>}</div>}
         <div className="message-body">{m.from==='manager'?<p>{m.text}</p>:<ReplyText text={m.text}/>}
+          {m.model_status&&<p className="assistant-warning" role="status">{modelWarning(m.model_status)}</p>}
           {m.blocks?.map((b,i)=><BlockView key={i} block={b}/>)}
           {m.profile&&<FileReview workspace={workspace} profile={m.profile} setProfile={profile=>setMessages(items=>items.map(item=>item.id===m.id?{...item,profile}:item))} onMap={onMapFile}/>}
           {m.proposal&&<><BusinessReview workspace={workspace} proposal={m.proposal} onConfirmed={()=>{}}/><button className="text-btn" onClick={onBusinessSettings}>Review team and rules <Icon name="arrow" size={14}/></button></>}
@@ -243,6 +248,7 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onAdaptiveR
       {paused&&<p className="composer-notice">Review your data and saved settings before planning. <button className="text-btn" onClick={onUseOwnData}>Open data library</button></p>}
       {(stale||changed)&&<p className="composer-notice">This conversation uses earlier inputs. Start a new conversation to plan with the active data.</p>}
       {(fileError||sourceError)&&<p role="alert" className="composer-notice">{fileError||sourceError}</p>}
+      {intro?.model_status&&<p className="composer-notice" role="status">{modelWarning(intro.model_status)}</p>}
       <form className={'composer'+(drag?' dragging':'')} onSubmit={e=>{e.preventDefault();void send(input)}}
         onDragOver={e=>{e.preventDefault();if(!busy)setDrag(true)}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setDrag(false)}} onDrop={e=>{e.preventDefault();setDrag(false);if(!busy)addFile(e.dataTransfer.files[0])}}>
         {file&&<div className="attachment-chip"><Icon name="file" size={17}/><span>{file.name}<small>{Math.max(1,Math.ceil(file.size/1024))} KB</small></span><button type="button" aria-label="Remove attachment" className="icon-btn" disabled={!!busy} onClick={()=>setFile(null)}><Icon name="close" size={14}/></button></div>}
@@ -255,7 +261,7 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onAdaptiveR
           </div>{busy==='Waiting for the planner'?<button type="button" className="stop-wait" onClick={()=>pending.current?.abort()}>Stop waiting</button>:<button type="submit" className="send-btn" aria-label="Ask" title="Send message" disabled={!!busy||loading||!!loadError||(!file&&!input.trim())||(!file&&!isSetup&&blocked)}><Icon name="up" size={19}/></button>}
         </div>
       </form>
-      <div className="composer-foot"><span title={intro?aiLabel(intro.ai):'Connecting to planner'}><Icon name="layers" size={13}/>{capLabel}{intro?.ai?' · '+intro.ai.model:' · Built-in planner'}{intro&&!intro.ai?' (no model)':''}</span><span><kbd>↵</kbd> Send <i>·</i> <kbd>⇧ ↵</kbd> New line</span></div>
+      <div className="composer-foot"><span title={intro?aiLabel(intro.ai):'Connecting to planner'}><Icon name="layers" size={13}/>{capLabel} · {modelOrigin(intro?.ai??null)}</span><span><kbd>↵</kbd> Send <i>·</i> <kbd>⇧ ↵</kbd> New line</span></div>
     </div>
   </section>;
 }

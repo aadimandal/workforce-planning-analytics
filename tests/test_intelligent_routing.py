@@ -117,5 +117,4 @@ def test_structured_environment_mode_is_loopback_only(monkeypatch):
     assert not provider_from_env().structured_routing
     monkeypatch.setenv("WPA_CHAT_OLLAMA_ROUTING", "structured")
     monkeypatch.setenv("WPA_CHAT_BASE_URL", "https://example.test/v1")
-    provider = provider_from_env()
-    assert not provider.local and not provider.structured_routing
+    assert provider_from_env() is None

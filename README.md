@@ -278,6 +278,6 @@ The React app opens on a chat page. Managers ask questions such as "How many tra
 
 Double-click **Start Planner.bat**, or run `.\start.ps1` in the project folder. The first run creates the Python environment, installs packages and builds the website (a few minutes). Later runs start in seconds. The app opens at http://localhost:8000; keep the window open while you use it.
 
-Needs Python 3.12 or 3.13 and Node.js LTS. For the AI chat, install Ollama, run `ollama pull qwen2.5:7b` and copy `.env.example` to `.env`.
+Needs Python 3.12 or 3.13 and Node.js LTS. The built-in planner works without a model. For optional local AI, start Ollama on loopback with `OLLAMA_NO_CLOUD=1`, then select an already installed model in **Settings → Assistant model**. `.env.example` documents the server defaults. [Local models, measured requirements, and zero-cost setup](reports/edelman-research-and-impact/zero-cost-local-models.md) · [Optional Gemini Free setup](reports/edelman-research-and-impact/free-gemini.md)
 
 For development with live reload you can still run the two-terminal setup: `python -m uvicorn backend.main:app --port 8000` and `npm.cmd run dev` in `frontend` (http://localhost:5173).
