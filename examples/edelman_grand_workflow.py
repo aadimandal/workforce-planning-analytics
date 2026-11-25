@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from examples.benchmark_adaptive_dialogue import checked
-from examples.edelman_research_demo import FIRST, LAST, approve_input, complete, confirm, dates
+from examples.edelman_research_demo import FIRST, LAST, approve_input, complete, confirm, dates, studio_config, studio_demand
 
 
 def solve(client, path, values):
@@ -71,7 +71,7 @@ def compare_entry_methods(client, workspace, input_id, path):
     return pairs, source
 
 
-def import_workers(client, path):
+def worker_tables():
     from backend.workforce_inputs import AVAILABILITY_COLUMNS, ROSTER_COLUMNS
 
     roster = [",".join(ROSTER_COLUMNS)]
@@ -85,11 +85,16 @@ def import_workers(client, path):
             availability.append(f"availability,{identifier},studio,{day}T07:45,{day}T10:15,,")
         for week in ("2026-02-02", "2026-02-09"):
             availability.append(f"outside_plan,{identifier},,,,{week},0")
+    return "\n".join(roster) + "\n", "\n".join(availability) + "\n"
+
+
+def import_workers(client, path):
+    roster, availability = worker_tables()
     imported = checked(client.post(path + "/rosters/import",
-        files={"file": ("staff.csv", "\n".join(roster), "text/csv")},
+        files={"file": ("staff.csv", roster, "text/csv")},
         data={"timezone": "America/Indiana/Indianapolis", "workweek_start_weekday": 0}))
     windows = checked(client.post(path + "/availability/import",
-        files={"file": ("availability.csv", "\n".join(availability), "text/csv")},
+        files={"file": ("availability.csv", availability, "text/csv")},
         data={"roster_id": imported["id"], "start_date": str(FIRST), "end_date": str(LAST)}))
     return imported["id"], windows["id"]
 
@@ -163,10 +168,18 @@ def named_repair(client, workspace, source, path):
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--fixtures", action="store_true", help="Write the four fictional studio input files instead of running the workflow.")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="edelman-grand-workflow-") as directory:
         os.environ.update(WPA_CHAT_PROVIDER="disabled", WPA_GEMINI_ENABLED="0", WORKFORCE_AI_DB=str(Path(directory) / "local.sqlite"))
         from backend.main import app
+        if args.fixtures:
+            roster, availability = worker_tables()
+            args.out.mkdir(parents=True, exist_ok=True)
+            for name, content in {"studio.csv": studio_demand(), "configuration.json": json.dumps(studio_config(), indent=2) + "\n",
+                                  "studio-roster.csv": roster, "studio-availability.csv": availability}.items():
+                (args.out / name).write_text(content, encoding="utf-8")
+            return
         with TestClient(app) as client:
             workspace, input_id, path = approve_input(client)
             pairs, source = compare_entry_methods(client, workspace, input_id, path)

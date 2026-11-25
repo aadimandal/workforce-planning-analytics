@@ -1,0 +1,32 @@
+.study-mode {
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 1.5rem max(1rem, 4vw) 3rem;
+}
+
+.study-mode header {margin-bottom: 2rem;}
+.study-mode h1,.study-mode h2,.study-mode h3 {line-height: 1.15;}
+.study-mode fieldset {
+  border: 1px solid #c7cfda;
+  border-radius: .5rem;
+  margin: .9rem 0;
+  padding: .8rem;
+  min-width: 0;
+}
+.study-mode .study-choice {display: block; margin: .75rem 0;}
+.study-mode .study-heading,.study-mode .study-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem;
+}
+.study-mode .study-heading {justify-content: space-between;}
+.study-mode .study-clock {font-variant-numeric: tabular-nums;}
+.study-mode .study-card {
+  background: #f0f4f8;
+  border-radius: .5rem;
+  padding: .3rem 1rem .7rem;
+}
+.study-mode .fields>label {min-width: 0;}
+.study-mode textarea {display: block; max-width: 100%; width: 100%;}
+.study-mode button {margin: .35rem .4rem .35rem 0;}

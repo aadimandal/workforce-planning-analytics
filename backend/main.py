@@ -1017,8 +1017,10 @@ from backend.business_intake import install_intake  # noqa: E402
 from backend.adaptive_planning import AdaptivePlanning, install_adaptive  # noqa: E402
 from backend.named_scheduling import install_named_scheduling  # noqa: E402
 from backend.workforce_management import install_workforce  # noqa: E402
+from backend.study_mode import install_study_mode  # noqa: E402
 
 install_intake(app, access, store)
+install_study_mode(app)
 adaptive = AdaptivePlanning(store, runs, access, planning_inputs, read_run, input_reference, validate_inputs)
 install_adaptive(app, adaptive, submit_job, JobStatus)
 install_named_scheduling(app, access, read_run, guard_input)

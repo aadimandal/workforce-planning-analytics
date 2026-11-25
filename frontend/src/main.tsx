@@ -457,7 +457,7 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
  {page==='Generate plan'&&<section className="run"><div className="run-copy"><p className="run-state">{pending?'A replacement dataset is waiting for review. Confirm it on the Data page before planning.':canonicalPending?'Review and approve a new planning input for these settings.':dataset?`${activeName}: ${dataset.rows.toLocaleString()} intervals available.`:'Import booking data first.'}</p>{cfg&&<p className="hint">Plans {cfg.backtest_settings.forecast_days} days ahead for {cfg.backtest_settings.confidence_label.toLowerCase()} demand, with {cfg.roles.length} {cfg.roles.length===1?'role':'roles'}.</p>}</div><button className="primary big" disabled={!dataset||busy||pending||canonicalPending} onClick={run}>Generate plan</button><p role="status" className="run-status">{status}</p></section>}
  {page==='Generate plan'&&approvedInput&&!canonicalPending&&!pending&&<AdaptivePanel
    key={'budget:'+String(adaptiveAction?.budget_cents??'')} workspace={workspace} inputId={approvedInput.id}
-   action={adaptiveAction?.mode==='budget'?adaptiveAction:null} onRun={id=>void openRun(id)}/>}
+   locations={dataset?.locations} action={adaptiveAction?.mode==='budget'?adaptiveAction:null} onRun={id=>void openRun(id)}/>}
  {page==='Results'&&savedPlans.length>0&&<section className="saved-plans"><h2>Planning runs</h2><div>{savedPlans.map(r=><button key={r.id} onClick={()=>openRun(r.id,r.kind)} aria-pressed={(operationalArtifact?.run_id??result?.run_id)===r.id}><Icon name="file"/><span><strong>{r.scope?.location||'All locations'} · {r.scope?.start||'Planning run'}</strong><small>{r.scope?.end?'Through '+r.scope.end+' · ':''}{r.id.slice(0,10)}</small></span><Icon name="next" size={15}/></button>)}</div></section>}
  {page==='Results'&&planListError&&<p role="alert" className="error">{planListError}</p>}
  {page==='Results'&&operationalArtifact&&<section className="review-box"><h2>Operational planning result</h2><p>Run <code>{operationalArtifact.run_id}</code></p>
@@ -544,6 +544,11 @@ function Studio({initial}:{initial:Initial}){
 }
 const root=createRoot(document.getElementById('root')!);
 async function start(){
+ if(new URLSearchParams(location.search).get('study')==='1'){
+   const {StudyMode}=await import('./study-mode');
+   root.render(<React.StrictMode><StudyMode/></React.StrictMode>);
+   return;
+ }
  try{const initial=await bootstrap();root.render(<React.StrictMode><Studio initial={initial}/></React.StrictMode>)}
  catch(e){root.render(<main className="boot"><h1>Workforce AI</h1><p role="alert">{(e as Error).message}</p><button onClick={start}>Retry connection</button></main>)}
 }

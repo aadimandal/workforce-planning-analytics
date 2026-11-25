@@ -113,3 +113,23 @@ test('a wage clarification keeps site and dates and retires the prior review',as
   expect(result.summary.uncovered_worker_slots).toBe(0);
   expect(result.run.formulation.requirements.find((row:{field:string})=>row.field==='budget_cents').value).toBe(31500);
 });
+
+test('structured wage review selects the same site and hard limits as chat',async ({page})=>{
+  await seed(page);
+  await page.goto('/');
+  await nav(page,'Generate plan');
+  await page.getByText('Review budget and coverage',{exact:true}).click();
+  const budget = page.getByRole('region',{name:'Hard-budget planning'});
+  await budget.getByLabel('Planning location').selectOption('studio');
+  await budget.getByLabel('Planning start').fill('2026-02-05');
+  await budget.getByLabel('Horizon days').fill('7');
+  await budget.getByLabel('Hard budget in USD').fill('314.99');
+  await budget.getByRole('button',{name:'Calculate budget proposal'}).click();
+  await expect(budget.getByRole('alert')).toContainText('Minimum feasible budget $315.00');
+  await budget.getByLabel('Hard budget in USD').fill('315.00');
+  const saved = nextResult(page);
+  await budget.getByRole('button',{name:'Calculate budget proposal'}).click();
+  const result = await (await saved).json();
+  expect(result.scope).toMatchObject({location:'studio',start:'2026-02-05',end:'2026-02-11'});
+  expect(result.summary).toMatchObject({estimated_labor_cost:315,uncovered_worker_slots:0});
+});

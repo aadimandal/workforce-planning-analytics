@@ -21,15 +21,15 @@ def dates(first, count):
     return [first + timedelta(days=offset) for offset in range(count)]
 
 
-def approve_input(client):
-    workspace = checked(client.post("/api/workspaces", json={"name": "Synthetic studio demo"}))["id"]
-    path = f"/api/workspaces/{workspace}"
+def studio_demand():
     rows = ["location_id,bucket_start,demand_units"]
     rows.extend(f"studio,{day} {hour},8" for day in dates(date(2026, 1, 1), 35)
                 for hour in ("08:00", "08:30", "09:00", "09:30"))
-    dataset = checked(client.post("/api/datasets", params={"workspace_id": workspace},
-                                files={"file": ("studio.csv", "\n".join(rows), "text/csv")}))
-    config = {
+    return "\n".join(rows) + "\n"
+
+
+def studio_config():
+    return {
         "bucket_minutes": 30, "operating_hours": {str(day): "08:00-10:00" for day in range(7)},
         "roles": [{"role_id": "coach", "hourly_cost": 18, "maximum_headcount": 3}],
         "coverage_rules": [{"role_id": "coach", "type": "ratio", "demand_units_per_worker": 10}],
@@ -39,7 +39,14 @@ def approve_input(client):
         "backtest_settings": {"models": ["seasonal_median"], "metric": "mae", "folds": 1, "training_days": 14,
                               "evaluation_horizon_days": 7, "forecast_days": 7},
     }
-    activated = checked(client.post(path + "/activate", json={"dataset_id": dataset["id"], "config": config}))
+
+
+def approve_input(client):
+    workspace = checked(client.post("/api/workspaces", json={"name": "Synthetic studio demo"}))["id"]
+    path = f"/api/workspaces/{workspace}"
+    dataset = checked(client.post("/api/datasets", params={"workspace_id": workspace},
+                                files={"file": ("studio.csv", studio_demand(), "text/csv")}))
+    activated = checked(client.post(path + "/activate", json={"dataset_id": dataset["id"], "config": studio_config()}))
     review = {"dataset_id": dataset["id"], "dataset_revision": activated["revision"],
               "configuration_version": activated["config_version"], "timezone": "America/Indiana/Indianapolis",
               "demand_units": "bookings", "demand_definition": "Synthetic studio bookings",

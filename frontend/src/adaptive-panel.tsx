@@ -42,6 +42,7 @@ type BudgetPoint = {run_id: string; limit_cents: number; wage_cent_minutes: numb
 type Props = {
   workspace: string;
   inputId?: string;
+  locations?: string[];
   parent?: AdaptiveRun;
   action?: AdaptiveAction | null;
   onRun: (id: string) => void;
@@ -82,7 +83,7 @@ function RequirementTrace({formulation}: {formulation: BudgetFormulation}) {
   </details>;
 }
 
-export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}: Props) {
+export function AdaptivePanel({workspace, inputId, locations = [], parent, action, onRun, onAsk}: Props) {
   const path = '/api/workspaces/' + encodeURIComponent(workspace) + '/adaptive';
   const eligible = !!parent?.run?.planning_input && !parent.scope.role;
   const [review, setReview] = useState<Review | null>(null);
@@ -254,6 +255,10 @@ export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}
               <label>Planning start <input type="date" value={start} onChange={event=>setStart(event.target.value)}/></label>
               <label>Horizon days <input type="number" min="1" max="366" placeholder="Approved horizon" value={horizon}
                 onChange={event=>setHorizon(event.target.value)}/></label>
+              {!parent&&<label>Planning location <select value={location} onChange={event=>setLocation(event.target.value)}>
+                <option value="">All approved locations</option>
+                {locations.map(site => <option key={site} value={site}>{site}</option>)}
+              </select></label>}
               <label>Review cadence in days <input type="number" min="1" max="366" value={cadence} onChange={event=>setCadence(event.target.value)}/></label>
               <label>Hard budget in USD <input inputMode="decimal" placeholder={parent?'Optional':'Required'} value={budget} required={!parent}
                 onChange={event=>setBudget(event.target.value)}/></label>
@@ -268,7 +273,6 @@ export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}
               {parent && <label>Demand change percent <input type="number" min="-100" max="1000" step="any" value={adjustment}
                 onChange={event=>setAdjustment(event.target.value)}/></label>}
             </div>
-            {!parent&&location&&<p>Location requested in chat: {location}.</p>}
             <p className="hint">With no start date, planning begins after the last approved observation date.</p>
             {parent && <label className="check"><input type="checkbox" checked={prefer} onChange={event=>setPrefer(event.target.checked)}/>
               Keep the original editable pattern when it reaches the same optimum</label>}
