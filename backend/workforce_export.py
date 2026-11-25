@@ -175,9 +175,10 @@ def build_workforce_workbook(schedule, result, provenance, roster, approval=None
     if formulation := provenance.get("availability_formulation"):
         sheet("Availability requirements",
               ("Source statement", "Requirement", "Resolved value", "Units", "Classification",
-               "Confirmation", "Implemented by", "Confirmed availability"),
+               "Confirmation", "Implemented by", "Worker ID", "Source clause", "Confirmed availability"),
               ((formulation["source"]["statement"], item["field"], item["value"], item["units"],
-                item["classification"], item["confirmation"], item["implementation"], item["result"]["availability_id"])
+                item["classification"], item["confirmation"], item["implementation"], item.get("worker_id"),
+                item.get("source_text"), item["result"]["availability_id"])
                for item in formulation["requirements"]))
     output = BytesIO()
     book.save(output)

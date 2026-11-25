@@ -157,6 +157,8 @@ class AdaptivePlanning:
                 if previous["protected_through"] == locked:
                     return previous
                 raise HTTPException(409, "This plan's approval is immutable. Review a new proposal to change commitments.")
+            if (formulation := manifest.get("formulation")) and formulation.get("conversation_id"):
+                self.conversations.require_current_budget(token, workspace, formulation)
             self.inputs.require_current(workspace, evidence["id"])
             scope = manifest["scope"]
             if locked and not scope["start"] <= locked <= scope["end"]:
@@ -279,14 +281,23 @@ class AdaptivePlanning:
         if formulation:
             identity["formulation_id"] = formulation["id"]
         key = fingerprint(identity)
+        solved_formulation = None
 
         def guard():
             self.access.require(token, workspace)
             self.inputs.require_current(workspace, approved["id"])
             if parent and self.head(workspace, policy["root_run_id"]) != parent_id:
                 raise HTTPException(409, "Another plan was approved while the proposal was being calculated.")
+            if formulation:
+                self.conversations.require_current_budget(token, workspace, formulation)
+
+        def publish_guard():
+            guard()
+            if solved_formulation:
+                self.conversations.confirm_current_budget(token, workspace, solved_formulation)
 
         def compute():
+            nonlocal solved_formulation
             selection, forecast = forecast_scope(demand, config, settings, origin, start, scope, progress)
             if forecast.empty:
                 raise ValueError("No open forecast intervals are available inside this proposal.")
@@ -321,7 +332,8 @@ class AdaptivePlanning:
             manifest.update(planning_input=reference, adaptive=policy, execution_runtime=runtime)
             summary = summarize(plan, forecast)
             if formulation:
-                manifest["formulation"] = solved_budget(formulation, scope, policy, plan, summary)
+                solved_formulation = {**solved_budget(formulation, scope, policy, plan, summary), "result_run_id": run_id}
+                manifest["formulation"] = solved_formulation
             tables = {name: records(plan[name]) for name in PLAN_TABLES}
             result = {"run_id": run_id, "run": manifest, "scope": scope, "summary": summary,
                       "dataset_id": approved["dataset_id"], "dataset_revision": approved["dataset_revision"],
@@ -356,7 +368,7 @@ class AdaptivePlanning:
             return PlanningRun(run_id, workspace, dumps(manifest), dumps(result), book)
 
         guard()
-        return self.runs.execute(workspace, key, compute, commit_guard=guard)
+        return self.runs.execute(workspace, key, compute, commit_guard=publish_guard)
 
 
 def install_adaptive(app, service, submit_job, job_response):

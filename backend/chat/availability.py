@@ -122,8 +122,27 @@ def availability_reply(service, workspace, token, parent, message):
     change = None
     try:
         context = service.context(workspace,token,parent)
-        change = interpret_availability(message,context).payload()
-        review = service.propose(workspace, token, {'parent_schedule_id':parent,**change}, source_statement=message)
+        if ';' in message:
+            clauses = list(re.finditer(r'(?:^|;)([^;]*)', message))
+            if not 2 <= len(clauses) <= 20:
+                raise ValueError('Use 2 to 20 separate employee availability statements.')
+            changes = []
+            source_spans = {}
+            for match in clauses:
+                raw = match[1]
+                clause = raw.strip()
+                absence = ABSENCE.fullmatch(clause.rstrip('.?!').strip())
+                if not absence or not IDENTITY.fullmatch(absence['name']) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', absence['day']):
+                    raise ValueError('For a combined absence review, give one employee ID and one exact YYYY-MM-DD date per clause. Separate clauses with semicolons.')
+                item = interpret_availability(clause, context).payload()
+                start = match.start(1) + len(raw) - len(raw.lstrip())
+                source_spans[item['worker_id']] = (start, start + len(clause))
+                changes.append(item)
+            review = service.propose_batch(workspace, token, {'parent_schedule_id':parent,'changes':changes},
+                                           source_statement=message, source_spans=source_spans)
+        else:
+            change = interpret_availability(message,context).payload()
+            review = service.propose(workspace, token, {'parent_schedule_id':parent,**change}, source_statement=message)
     except ValueError as error:
         return Reply(str(error)),None
     except HTTPException as error:

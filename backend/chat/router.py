@@ -21,13 +21,14 @@ from .answers import Reply, money, number
 from .adaptive import BUDGET as ADAPTIVE_BUDGET, REPLAN, answer_adaptive, describe as describe_adaptive, proposal_handoff
 from .workforce import answer_workforce, describe_workforce
 from .availability import availability_reply, availability_request
-from .budget_formulation import parse_budget_language, reviewed_budget, unquantified_wage_ceiling
+from .budget_formulation import CEILING_CUE, reviewed_budget, unquantified_wage_ceiling
 from .intent_validation import IntentValidation, PUBLISHED_CAPABILITIES, Requirement, fixed_source_problem, validate_intent
 from .parser import Query, parse
 from .conversations import ConversationHistory
 from .model_policy import ChatModels, ModelPreference
 from .workflows import ATTACHMENT, blocked_workflow, combined_request, execute_workflow, unsupported_constraint
 from .providers import Provider, provider_from_env
+from .requirement_language import advance_ledger, interpret_budget_turn, replace_wage_requirement
 from .planner import Planner
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -298,6 +299,7 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
             used_model = model_status = None
             action = None
             intent = None
+            ledger_update = None
             if saved_workforce:
                 if workforce_changes and availability_request(message):
                     reply, action = availability_reply(workforce_changes, workspace, token, payload.workforce_schedule_id, message)
@@ -326,8 +328,10 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 previous = conv["previous"] or planner.initial_query
                 q = parse(message, planner.locations, planner.roles, previous)
                 own_data = bool(payload.dataset_id or payload.planning_input_id)
+                ledger = conv.get("budget_requirement_ledger")
+                budget = None
                 try:
-                    budget = parse_budget_language(message, planner.locations)
+                    budget = interpret_budget_turn(message, planner.locations, ledger)
                     handoff = None if budget else proposal_handoff(message, payload.run_id or conv.get("last_run_id"))
                     workforce_review = WORKFORCE_REVIEW.fullmatch(message) and workspace and capabilities.get('named_scheduling') == 'review'
                     handled = set()
@@ -347,7 +351,12 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                         q = intent.request
                     if budget and not payload.planning_input_id:
                         reply = Reply("Review and approve current demand before calculating a hard-budget proposal.")
-                    elif budget and (previous.role or any(value is not None for value in
+                    elif budget and budget.problem:
+                        pending = ledger.get("trace") if ledger and ledger["status"] == "missing" else None
+                        retained = pending if budget.status == "missing" else None
+                        ledger_update = advance_ledger(ledger, budget.status, message, trace=retained, problem=budget.problem)
+                        reply = Reply(budget.problem)
+                    elif budget and not budget.correction and (previous.role or any(value is not None for value in
                                       (previous.demand_change_pct, previous.units_per_worker, previous.role_cap))):
                         reply = Reply("This conversation has a role or scenario assumption. Start a budget review from the approved baseline.")
                     elif budget:
@@ -360,13 +369,28 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                             return run
 
                         source = existing_scope if planner.resolve and (payload.run_id or conv.get("last_run_id")) else None
-                        values, trace = reviewed_budget(message, budget, planner, payload.planning_input_id, selected_schedule=source)
-                        reply = Reply("Review the exact paid-wage cap, scope and coverage policy before calculating.")
-                        action = {"kind": "adaptive_review", "mode": "budget", "parent_run_id": None, **values}
-                        intent = IntentValidation(q, tuple(Requirement(key, str(value), "supported") for key, value in values.items()))
-                        if threads is not None:
-                            action["formulation"] = trace
-                            action["formulation_ref"] = {"conversation_id": cid, "formulation_id": trace["id"]}
+                        if budget.correction:
+                            trace = replace_wage_requirement(ledger["trace"], budget.correction, message)
+                        else:
+                            _, trace = reviewed_budget(message, budget.draft, planner, payload.planning_input_id,
+                                                       selected_schedule=source)
+                        values = {**trace.get("retained_review_values", {}),
+                                  **{row["field"]: row["value"] for row in trace["requirements"]}}
+                        if "budget_cents" not in values:
+                            problem = "What exact USD wage cap should this review use? I’ve kept the scope and coverage you supplied."
+                            ledger_update = advance_ledger(ledger, "missing", message, trace=trace, problem=problem)
+                            reply = Reply(problem)
+                        else:
+                            ledger_update = advance_ledger(ledger, "proposed", message, trace=trace)
+                            if budget.correction and ledger["status"] != "missing":
+                                reply = Reply("I updated the paid-wage cap. Review the cap, scope and coverage before calculating.")
+                            else:
+                                reply = Reply("Review the exact paid-wage cap, scope and coverage policy before calculating.")
+                            action = {"kind": "adaptive_review", "mode": "budget", "parent_run_id": None, **values}
+                            intent = IntentValidation(q, tuple(Requirement(key, str(value), "supported") for key, value in values.items()))
+                            if threads is not None:
+                                action["formulation"] = ledger_update["trace"]
+                                action["formulation_ref"] = {"conversation_id": cid, "formulation_id": trace["id"]}
                     elif workforce_changes and availability_request(message):
                         reply, action = availability_reply(workforce_changes, workspace, token, None, message)
                         if not workspace:
@@ -375,8 +399,6 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                         if combined_request(message):
                             workflow = blocked_workflow(q, own_data)
                         reply = Reply(intent.problem)
-                    elif unquantified_wage_ceiling(message):
-                        reply = Reply("What exact USD wage cap should this review use?")
                     elif workforce_review:
                         reply = Reply('Open Employee rosters to confirm the staffing plan, roster and availability. You can then calculate and review a named proposal.')
                         action = {'mode': 'workforce'}
@@ -410,6 +432,8 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                         reply, used_model, model_status = models.answer(payload.provider, synthetic_source(payload),
                             planner, visible, q, conv["previous"])
                 except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
+                    if payload.planning_input_id and (budget or CEILING_CUE.search(message)):
+                        ledger_update = advance_ledger(ledger, "unsupported", message, problem=str(exc))
                     reply = Reply(f"I couldn't complete the requested planning operation. {exc}")
                 except HTTPException:
                     raise
@@ -444,6 +468,9 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 result["action"] = action
             if intent:
                 result["intent_validation"] = intent.as_dict()
+            if ledger_update:
+                conv["budget_requirement_ledger"] = ledger_update
+                result["requirement_ledger"] = ledger_update
             if threads is not None:
                 context_keys = ChatContext.model_fields.keys()
                 context = payload.model_dump(include=set(context_keys), exclude_none=True)

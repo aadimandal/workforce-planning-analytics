@@ -62,6 +62,8 @@ GENERIC_MAXIMUM = re.compile(
     r"(?:(?:i|we) )?(?:cannot|can't|must not|do not|don't) (?:exceed|go (?:over|above))", re.I,
 )
 LATE_MAXIMUM = re.compile(rf"{POLITE}(?:use|spend|pay)", re.I)
+SCHEDULE_CAP = re.compile(rf"{POLITE}(?:plan|schedule)(?: staffing)?\b", re.I)
+SCHEDULE_CAP_END = re.compile(r"within", re.I)
 CAP_END = re.compile(rf"(?:is|of|:|=|<=|{UPPER})", re.I)
 COMMAND_END = re.compile(rf"(?:at(?: or below)?|to(?: {UPPER})?|{UPPER}|<=)", re.I)
 WAGE_END = re.compile(rf"(?:{COMPARATOR}|{UPPER}|<=)", re.I)
@@ -76,18 +78,19 @@ SCHEDULE = re.compile(
 )
 SEPARATORS = re.compile(r"[\s,;.]*")
 NORMALIZE = str.maketrans({"’": "'", "−": "-", "\xa0": " "})
+PARTIAL_LEAD = re.compile(rf"{POLITE}(?:plan|schedule)(?: staffing)? (?:with|using|under) ", re.I)
 
 
 @dataclass(frozen=True)
 class Clause:
-    value: str | None
+    value: str | int | None
     source_text: str
+    span: tuple[int, int]
 
 
 @dataclass(frozen=True)
 class BudgetLanguage:
-    cents: int
-    amount_text: str
+    amount: Clause | None
     period: Clause | None
     location: Clause | None
     coverage: Clause | None
@@ -143,7 +146,7 @@ def _scope(message, view, start, end, clauses, location_rule, *, with_policy=Fal
                 value = next(iter(known)) if known else None
                 if match["value"].casefold().startswith("both ") and len(set().union(*aliases.values())) != 2:
                     raise ValueError("Choose one location or explicitly select all configured locations.")
-        clauses[kind] = Clause(value, message[start:match.end()])
+        clauses[kind] = Clause(value, message[start:match.end()], (start, match.end()))
         start = match.end()
     return start
 
@@ -178,7 +181,8 @@ def parse_budget_language(message, locations) -> BudgetLanguage | None:
         cursor = ledger.end()
     else:
         for label, operator in ((COMMAND, COMMAND_END), (CAP_LABEL, CAP_END),
-                                (MAX_FINANCIAL, CAP_END), (WAGE_LABEL, WAGE_END)):
+                                (MAX_FINANCIAL, CAP_END), (WAGE_LABEL, WAGE_END),
+                                (SCHEDULE_CAP, SCHEDULE_CAP_END)):
             if match := label.match(view, start, amount.start()):
                 heading = clauses.copy()
                 after_label = _scope(message, view, match.end(), amount.start(), heading, location_rule)
@@ -193,18 +197,42 @@ def parse_budget_language(message, locations) -> BudgetLanguage | None:
         cursor = ledger.end()
     schedule = SCHEDULE.match(view, SEPARATORS.match(view, cursor).end())
     if schedule:
-        clauses["schedule"] = Clause(schedule["value"].casefold(), message[schedule.start():schedule.end()])
+        clauses["schedule"] = Clause(schedule["value"].casefold(), message[schedule.start():schedule.end()],
+                                     schedule.span())
         cursor = schedule.end()
     # End-of-sentence marks may finish the request, but never stand in for words.
     end = len(view.rstrip("?! \t\r\n"))
     if _scope(message, view, cursor, end, clauses, location_rule, with_policy=True) != end:
         return None
-    dollars = (amount["prefix"] or amount["suffix"]).replace(",", "")
+    return BudgetLanguage(wage_amount(message, amount),
+                          **{key: clauses.get(key) for key in ("period", "location", "coverage", "schedule")})
+
+
+def wage_amount(message, match):
+    dollars = (match["prefix"] or match["suffix"]).replace(",", "")
     cents = int(Decimal(dollars) * 100)
     if cents > 100_000_000_000:
         raise ValueError("Enter a budget no greater than one billion dollars for the selected planning scope.")
-    return BudgetLanguage(cents, message[amount.start():amount.end()],
-                          **{key: clauses.get(key) for key in ("period", "location", "coverage", "schedule")})
+    return Clause(cents, message[match.start():match.end()], match.span())
+
+
+def parse_partial_budget(message, locations):
+    """Capture scope only if a known wage-ceiling request consumes the entire turn."""
+    if not unquantified_wage_ceiling(message):
+        return None
+    view = message.translate(NORMALIZE)
+    end = len(view.rstrip("?! \t\r\n"))
+    location_rule = _location_rule(locations)
+    clauses = {}
+    start = _scope(message, view, 0, end, clauses, location_rule)
+    if lead := PARTIAL_LEAD.match(view, start, end):
+        start = lead.end()
+    for label in (CAP_LABEL, COMMAND, MAX_FINANCIAL):
+        if match := label.match(view, start, end):
+            parsed = clauses.copy()
+            if _scope(message, view, match.end(), end, parsed, location_rule, with_policy=True) == end:
+                return BudgetLanguage(None, parsed.get("period"), parsed.get("location"), parsed.get("coverage"), None)
+    return None
 
 
 def _period_dates(period, origin):
@@ -233,8 +261,11 @@ FIELD_METADATA = {
 def reviewed_budget(message, draft, planner, input_id, selected_schedule=None):
     """Bind exact scope and attach source-level proof to the existing review form."""
     source = {"kind": "chat", "statement": message}
-    values = {"budget_cents": draft.cents}
-    excerpts = {"budget_cents": draft.amount_text}
+    values = {}
+    excerpts = {}
+    if draft.amount:
+        values["budget_cents"] = draft.amount.value
+        excerpts["budget_cents"] = draft.amount
     if draft.period:
         origin = planner.plan_start.date()
         try:
@@ -245,10 +276,10 @@ def reviewed_budget(message, draft, planner, input_id, selected_schedule=None):
         if not origin <= first <= last <= available_end:
             raise ValueError(f"Choose dates inside the approved planning window from {origin} through {available_end}.")
         values.update(start_date=str(first), horizon_days=(last - first).days + 1)
-        excerpts.update({key: draft.period.source_text for key in ("start_date", "horizon_days")})
+        excerpts.update({key: draft.period for key in ("start_date", "horizon_days")})
     if draft.location:
         values["location"] = draft.location.value
-        excerpts["location"] = draft.location.source_text
+        excerpts["location"] = draft.location
     if draft.schedule:
         if selected_schedule:
             run = selected_schedule()
@@ -258,15 +289,16 @@ def reviewed_budget(message, draft, planner, input_id, selected_schedule=None):
                 raise ValueError("The requested scope differs from the selected schedule. Confirm the scope in a separate proposal.")
             values.update(bound)
             for key in bound:
-                excerpts.setdefault(key, draft.schedule.source_text)
+                excerpts.setdefault(key, draft.schedule)
             source["run_id"] = run["id"]
         elif draft.schedule.value != "the":
             raise ValueError("Select the schedule that the wage cap should apply to.")
     if draft.coverage:
         values["coverage_policy"] = draft.coverage.value
-        excerpts["coverage_policy"] = draft.coverage.source_text
+        excerpts["coverage_policy"] = draft.coverage
     requirements = [
-        {"field": key, "value": value, "source_text": excerpts[key], "units": FIELD_METADATA[key][0],
+        {"field": key, "value": value, "source_text": excerpts[key].source_text,
+         "source_span": list(excerpts[key].span), "units": FIELD_METADATA[key][0],
          "classification": "soft" if key == "coverage_policy" and value == "allow_shortages" else "hard",
          "implementation": FIELD_METADATA[key][1], "validation": "supported",
          "confirmation": "required", **({"operator": "<="} if key == "budget_cents" else {})}
@@ -284,7 +316,9 @@ def reviewed_budget(message, draft, planner, input_id, selected_schedule=None):
 def confirm_budget(trace, request, scope, policy):
     reviewed = {'budget_cents': policy['budget_cents'], 'start_date': scope['start'], 'horizon_days': scope['days'],
                 'location': scope['location'], 'coverage_policy': policy['coverage_policy']}
+    pinned = trace.get('confirmed_form_values', trace.get('retained_review_values', {}))
     if (request.parent_run_id or request.demand_adjustment or trace['planning_input_id'] != request.planning_input_id
+            or any(reviewed[key] != value for key, value in pinned.items())
             or any(reviewed[row['field']] != row['value'] for row in trace['requirements'])):
         return None
     return {**trace, 'requirements': [{**row, 'confirmation': 'confirmed'} for row in trace['requirements']],

@@ -105,20 +105,53 @@ class ConversationHistory:
             reply = json.loads(turn["reply_json"])
             messages.extend(({"role": "user", "text": turn["message"]},
                              {"role": "assistant", "text": reply["reply"], "reply": reply}))
-        return {**summary(row), "context": json.loads(row["context_json"]), "messages": messages}
+        detail = {**summary(row), "context": json.loads(row["context_json"]), "messages": messages}
+        if ledger := json.loads(row["state_json"]).get("budget_requirement_ledger"):
+            detail["requirement_ledger"] = ledger
+        return detail
+
+    @staticmethod
+    def current_budget_ledger(conversation, formulation_id):
+        state = json.loads(conversation["state_json"])
+        ledger = state.get("budget_requirement_ledger")
+        if conversation["archived"] or (ledger and ledger["active_formulation_id"] != formulation_id):
+            raise HTTPException(409, "This wage review is no longer current. Use the latest review from the conversation.")
+        return state, ledger
 
     def budget_formulation(self, token, workspace, reference):
         with self.database.transaction(write=False) as conn:
-            self.owned(conn, token, workspace, reference.conversation_id)
+            conversation = self.owned(conn, token, workspace, reference.conversation_id)
             row = conn.execute(
                 """SELECT json_extract(reply_json, '$.action.formulation') AS formulation
                    FROM chat_turns WHERE conversation_id=?
                    AND json_extract(reply_json, '$.action.formulation.id')=?""",
                 (reference.conversation_id, reference.formulation_id),
             ).fetchone()
-        if row is None:
-            raise HTTPException(404, "Budget formulation unavailable.")
-        return json.loads(row["formulation"])
+            if row is None:
+                raise HTTPException(404, "Budget formulation unavailable.")
+            _, ledger = self.current_budget_ledger(conversation, reference.formulation_id)
+        trace = ledger["trace"] if ledger else json.loads(row["formulation"])
+        return {**trace, "conversation_id": reference.conversation_id}
+
+    def require_current_budget(self, token, workspace, trace):
+        with self.database.transaction(write=False) as conn:
+            conversation = self.owned(conn, token, workspace, trace["conversation_id"])
+            _, ledger = self.current_budget_ledger(conversation, trace["id"])
+            if ledger and ledger["status"] == "confirmed" and (
+                ledger["trace"]["confirmed_form_values"] != trace["confirmed_form_values"]
+            ):
+                raise HTTPException(409, "The wage review already confirmed a different scope. Use the confirmed review.")
+
+    def confirm_current_budget(self, token, workspace, trace):
+        """Record approval of the requirements in the same transaction as run publication."""
+        with self.database.transaction() as conn:
+            conversation = self.owned(conn, token, workspace, trace["conversation_id"])
+            state, ledger = self.current_budget_ledger(conversation, trace["id"])
+            if not ledger or ledger["status"] == "confirmed":
+                return
+            state["budget_requirement_ledger"] = {**ledger, "status": "confirmed", "trace": trace}
+            conn.execute("UPDATE chat_conversations SET state_json=?, revision=revision+1 WHERE id=?",
+                         (encoded(state), trace["conversation_id"]))
 
     def update(self, token, workspace, identifier, title, archived):
         with self.database.transaction() as conn:

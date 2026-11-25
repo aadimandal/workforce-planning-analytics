@@ -13,7 +13,7 @@ from openpyxl import load_workbook
 import pytest
 
 from backend.main import app
-from backend.workforce_changes import AvailabilityChangeRequest, changed_entries
+from backend.workforce_changes import AvailabilityChangeRequest, changed_entries, impact_of
 from test_workforce_management import EMPLOYEE, WINDOW, WEEKS, approval, checked, source_run, submit, upload_roster, upload_time, workbook
 
 
@@ -94,6 +94,63 @@ def test_competing_availability_confirmations_use_compare_and_swap():
         assert sorted(row.status_code for row in results) == [201, 409]
         assert checked(owner.get(endpoint))["availability"]["version"] == 2
         assert len(checked(owner.get(endpoint))["schedules"]) == 1
+
+
+def test_atomic_absences_are_reviewed_and_published_as_one_snapshot():
+    with TestClient(app) as owner, TestClient(app) as other:
+        endpoint, source, roster, availability, parent, assigned = scenario(owner)
+        route = endpoint + "/availability-changes"
+        batch = endpoint + "/availability-change-batches"
+        first = {"worker_id": "synthetic-01", "operation": "unavailable",
+                 "start": "2026-03-11T00:00", "end": "2026-03-12T00:00"}
+        second = {**first, "worker_id": "synthetic-02", "start": "2026-03-12T00:00", "end": "2026-03-13T00:00"}
+        spec = {"parent_schedule_id": parent["schedule"]["id"], "changes": [first, second]}
+        assert other.post(batch, json=spec).status_code == 404
+        invalid = {**spec, "changes": [first, {**second, "worker_id": "unknown"}]}
+        assert owner.post(batch, json=invalid).json()["detail"]["code"] == "unknown_employee"
+        duplicate = {**spec, "changes": [first, {**second, "worker_id": None, "employee_name": "Maria"}]}
+        assert owner.post(batch, json=duplicate).json()["detail"]["code"] == "duplicate_employee"
+        assert checked(owner.get(endpoint))["availability"]["id"] == availability["id"]
+        review = checked(owner.post(batch, json=spec))
+        assert checked(owner.post(batch, json={**spec, "changes": [second, first]}))["id"] == review["id"]
+        assert review["status"] == "proposed" and len(review["changes"]) == 2
+        assert {row["id"] for row in review["impact"]["protected_commitments"]} == {row["id"] for row in assigned.values()}
+        assert all(not value["proposed_availability"] for value in review["impact"]["availability_by_worker"].values())
+        assert checked(owner.get(endpoint))["availability"]["id"] == availability["id"]
+        conflict = checked(owner.post(route, json=absences(parent)))
+        approved = checked(confirm(owner, route, review))
+        assert confirm(owner, route, conflict).status_code == 409
+        assert checked(confirm(owner, route, review))["approval"] == approved["approval"]
+        assert checked(owner.get(endpoint))["availability"]["version"] == 2
+        reply = checked(submit(owner, endpoint, source, roster, {"id": approved["approval"]["availability_id"]},
+                               parent_schedule_id=parent["schedule"]["id"], availability_change_id=review["id"],
+                               repair_objective="minimum_disruption"))
+        assert reply["code"] == "protected_commitment_conflict"
+
+
+def test_combined_coverage_risk_counts_identical_intervals_for_distinct_workers():
+    begin, end = "2026-03-11T08:00:00", "2026-03-11T10:00:00"
+    assignment = {"location_id": "north", "role_id": "coach", "shift_start": begin, "shift_end": end,
+                  "coverage_start": begin, "coverage_end": end}
+    parent = {
+        "schedule": {"approval": {"commitments": []}, "budget_cents": None, "coverage_policy": "required"},
+        "provenance": {"observation_cutoff": "2026-03-10"},
+        "result": {
+            "assignments": [{**assignment, "id": worker, "worker_id": worker} for worker in ("one", "two")],
+            "coverage": [{"location_id": "north", "role_id": "coach", "bucket_start": begin,
+                          "required_headcount": 2, "scheduled_headcount": 2, "shortage_headcount": 0}],
+            "fixed_coverage": [{"location_id": "north", "eligible_roles": ["coach"], "bucket_start": begin,
+                                "minimum_headcount": 1, "scheduled_headcount": 2, "shortage_headcount": 0}],
+        },
+    }
+    roster = {"employees": [{"worker_id": worker} for worker in ("one", "two")]}
+    entries = [{"kind": "availability", "worker_id": worker, "location_id": "north", "start": begin, "end": end}
+               for worker in ("one", "two")]
+    changes = {worker: AvailabilityChangeRequest(parent_schedule_id="a" * 32, worker_id=worker,
+                                                start=datetime.fromisoformat(begin), end=datetime.fromisoformat(end),
+                                                operation="unavailable") for worker in ("one", "two")}
+    risk = impact_of(parent, roster, {"entries": entries}, {"entries": []}, changes)["coverage_risk"]
+    assert [(row["lost_assignments"], row["additional_shortage_headcount"]) for row in risk] == [(2, 2), (2, 1)]
 
 
 def test_chat_availability_provenance_survives_confirmation_and_repair_workbook():

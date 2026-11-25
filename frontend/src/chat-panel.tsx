@@ -14,7 +14,8 @@ type Context = {workspace_id:string;dataset_id?:string;revision?:number;config?:
 type Props = {context:Context;selected:string|null;provider?:ProviderChoice;paused:boolean;onReply:(id:string)=>void;onOpenRun:(id:string)=>void;onUseOwnData:()=>void;
   onAdaptiveReview:(action:AdaptiveAction)=>void;onMapFile:(file:File,sheet:string|null,columns:Columns)=>void;onBusinessSettings:()=>void;onWorkforceReview:(id?:string)=>void};
 type Retry = {requestId:string;conversationId:string|null;context:Context;text:string;provider?:ProviderChoice};
-type Entry = Message & {profile?:Profile;proposal?:Proposal;action?:ChatAction;workingSteps?:ChatReply['workflow'];retry?:Retry};
+type Entry = Message & {profile?:Profile;proposal?:Proposal;action?:ChatAction;workingSteps?:ChatReply['workflow'];
+  requirementLedger?:ChatReply['requirement_ledger'];retry?:Retry};
 const COLORS = ['#ab5137', '#568272', '#6d7296', '#ba8e48'];
 const NEUTRAL = '#B7C1CE';
 const seriesColor = (name:string, j:number) => /average|usual|recent|last/i.test(name) ? NEUTRAL : COLORS[j % COLORS.length];
@@ -94,7 +95,11 @@ function ReplyText({text}:{text:string}){
 function assistant(reply:ChatReply,id:number):Entry{
   return {id,from:'planner',text:reply.reply,blocks:reply.blocks,suggestions:reply.suggestions,run_id:reply.run_id,source_evidence:reply.source_evidence,
     facts:reply.facts,scope:reply.scope,assumptions:reply.assumptions,download:reply.download_url?base+reply.download_url:null,time:'',engine:reply.engine,ai:reply.ai,
-    model_status:reply.model_status,workingSteps:reply.workflow,action:reply.action};
+    model_status:reply.model_status,workingSteps:reply.workflow,action:reply.action,requirementLedger:reply.requirement_ledger};
+}
+function supersededReview(action:ChatAction, ledger:ChatReply['requirement_ledger']){
+  return action.mode==='budget'&&!!action.formulation_ref&&!!ledger&&
+    action.formulation_ref.formulation_id!==ledger.active_formulation_id;
 }
 function Illustration({kind}:{kind:'demand'|'staffing'|'scenario'}){
   return <svg viewBox="0 0 104 58" className={'workflow-art '+kind} fill="none" aria-hidden="true">
@@ -195,6 +200,7 @@ export function ChatPanel({context,selected,provider,paused,onReply,onOpenRun,on
   }
   const started=messages.length>0||loading||!!loadError;
   const last=messages.at(-1);
+  const latestLedger=messages.filter(message=>message.requirementLedger).at(-1)?.requirementLedger;
   const localSource=stored.current??context;
   const changed=!!stored.current && !stored.current.adaptive_run_id && !stored.current.workforce_schedule_id && ((stored.current.dataset_id??null)!==(context.dataset_id??null)||(stored.current.revision??null)!==(context.revision??null)
     ||(stored.current.planning_input_id??null)!==(context.planning_input_id??null)||(!!context.dataset_id&&!samePolicy(stored.current.config,context.config)));
@@ -229,11 +235,11 @@ export function ChatPanel({context,selected,provider,paused,onReply,onOpenRun,on
             {!!m.facts?.length&&<Table block={{type:'table',title:'Verified plan metrics',columns:['Metric','Value','Unit','Run'],rows:m.facts.map(f=>[f.metric.replaceAll('_',' '),f.value,f.unit,f.run_id])}}/>}</details>}
           {!!m.workingSteps?.length&&<details><summary>Workflow steps</summary><ul>{m.workingSteps.map((s,i)=><li key={i}>{s.label} · {s.status}</li>)}</ul></details>}
           {m.action?.mode==='availability'&&<AvailabilityReview workspace={workspace} action={m.action} onRoster={onWorkforceReview}/>}
-          {m.action&&m.action.mode!=='availability'&&<button type="button" onClick={()=>{
+          {m.action&&m.action.mode!=='availability'&&(supersededReview(m.action,latestLedger)?<p>Earlier wage review</p>:<button type="button" onClick={()=>{
             if(m.action?.mode==='workforce')onWorkforceReview(m.action.schedule_id);
             else if(m.action&&m.action.mode!=='availability')onAdaptiveReview(m.action);
           }}>
-            {m.action.mode==='workforce'?'Review employee roster':m.action.mode==='budget'?'Review hard budget':'Review replan'}</button>}
+            {m.action.mode==='workforce'?'Review employee roster':m.action.mode==='budget'?'Review hard budget':'Review replan'}</button>)}
           {(m.run_id||m.download)&&<div className="artifact-actions">{m.run_id&&!localSource.operational_run_id&&<button onClick={()=>onOpenRun(m.run_id!)}><Icon name="plans" size={15}/>Open planning result</button>}
             {m.download&&<a className="button" href={m.download}><Icon name="file" size={15}/>Download this schedule (Excel)</a>}</div>}
         </div>

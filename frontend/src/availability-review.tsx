@@ -2,19 +2,23 @@ import React, {useEffect, useState} from 'react';
 import {api, json} from './studio-api';
 
 type Period = {start:string;end:string;location_id?:string|null};
-type Assignment = {id:string;location_id:string;role_id:string;coverage_start:string;coverage_end:string;shift_start:string;shift_end:string};
+type Assignment = {id:string;display_name:string;location_id:string;role_id:string;coverage_start:string;coverage_end:string;shift_start:string;shift_end:string};
 type Commitment = {id?:string;assignment_id?:string;location_id:string;role_id:string;coverage_start:string;coverage_end:string;paid_start:string;paid_end:string};
 type Change = Period & {employee_name:string;operation:'unavailable'|'available'|'weekends_only'};
+type ResolvedChange = Omit<Change,'employee_name'> & {worker_id:string;display_name:string;timezone:string};
+type WindowsImpact = {current_availability:Period[];proposed_availability:Period[]};
 type CoverageRisk = {kind:'role'|'fixed';location_id:string;role_id?:string;eligible_roles?:string[];bucket_start:string;additional_shortage_headcount:number};
 export type AvailabilityAction = {mode:'availability';parent_schedule_id:string;review_id?:string;change?:Change;
   candidates?:{worker_id:string;display_name:string}[]};
 type Review = {id:string;status:'proposed'|'approved';review_fingerprint:string;parent_schedule_id:string;roster_id:string;
-  source_run_id?:string;change:Change&{display_name:string;timezone:string};
-  impact:{current_availability:Period[];proposed_availability:Period[];affected_assignments:Assignment[];
+  source_run_id?:string;
+  impact:{affected_assignments:Assignment[];
     protected_commitments:Commitment[];coverage_risk:CoverageRisk[];protected_wages_cent_minutes:number;parent_budget_cents:number|null;
     parent_coverage_policy:'required'|'minimize_shortages'};
   approval?:{availability_id:string};latest_release?:Release|null;
-  release_choices?:{id:string;status:string;reason:string;commitment_count:number;outstanding_wage_cent_minutes:number}[]};
+  release_choices?:{id:string;status:string;reason:string;commitment_count:number;outstanding_wage_cent_minutes:number}[]} &
+  ({change:ResolvedChange;changes?:never;impact:WindowsImpact} |
+   {change?:never;changes:ResolvedChange[];impact:{availability_by_worker:Record<string,WindowsImpact>}});
 type Release = {id:string;status:'proposed'|'approved'|'applied'|'superseded';review_fingerprint:string;outstanding_wage_cent_minutes:number;
   revision?:{schedule_id:string}};
 type Repair = {schedule?:{id:string};result?:{estimated_labor_cost:number;total_modeled_wage_cost?:number;outstanding_wage_cent_minutes?:number;
@@ -66,6 +70,15 @@ function RepairTradeoffs({comparison}:{comparison:Frontier}) {
 
 function Windows({periods}:{periods:Period[]}) {
   return periods.length?<ul>{periods.map((item,index)=><li key={index}>{when(item.start)} to {when(item.end)}{item.location_id&&` · ${item.location_id}`}</li>)}</ul>:<p>No available hours in this period.</p>;
+}
+
+function ChangeWindows({change,impact}:{change:ResolvedChange;impact:WindowsImpact}) {
+  return <div>
+    <h3>{label[change.operation]} · {change.display_name}</h3>
+    <p>{when(change.start)} to {when(change.end)} · {change.timezone}{change.location_id&&' · '+change.location_id}</p>
+    <div className="availability-windows"><div><h4>Current availability</h4><Windows periods={impact.current_availability}/></div>
+      <div><h4>Proposed availability</h4><Windows periods={impact.proposed_availability}/></div></div>
+  </div>;
 }
 
 export function AvailabilityReview({workspace,action,onRoster}:{workspace:string;action:AvailabilityAction;onRoster:(id?:string)=>void}) {
@@ -150,13 +163,12 @@ export function AvailabilityReview({workspace,action,onRoster}:{workspace:string
       <button disabled={!worker||!!busy}>Review availability change</button>
     </form>}
     {review&&<>
-      <h3>{label[review.change.operation]} · {review.change.display_name}</h3>
-      <p>{when(review.change.start)} to {when(review.change.end)} · {review.change.timezone}</p>
-      <div className="availability-windows"><div><h4>Current availability</h4><Windows periods={review.impact.current_availability}/></div>
-        <div><h4>Proposed availability</h4><Windows periods={review.impact.proposed_availability}/></div></div>
+      {review.changes ? <><h3>Review changes for {review.changes.length} employees</h3>
+        {review.changes.map(change=><ChangeWindows key={change.worker_id} change={change} impact={review.impact.availability_by_worker[change.worker_id]}/>)}</> :
+        <ChangeWindows change={review.change} impact={review.impact}/>}
       <p>{review.impact.affected_assignments.length} affected assignments · {review.impact.protected_commitments.length} protected</p>
       {!!review.impact.affected_assignments.length&&<details><summary>See affected assignments and paid intervals</summary><ul>
-        {review.impact.affected_assignments.map(item=><li key={item.id}>{item.location_id} · {item.role_id} · {when(item.shift_start)} to {when(item.shift_end)}</li>)}</ul></details>}
+        {review.impact.affected_assignments.map(item=><li key={item.id}>{item.display_name} · {item.location_id} · {item.role_id} · {when(item.shift_start)} to {when(item.shift_end)}</li>)}</ul></details>}
       {!!review.impact.coverage_risk.length&&<details><summary>{review.impact.coverage_risk.length} coverage checks at risk before repair</summary><ul>
         {review.impact.coverage_risk.map((item,index)=><li key={index}>{when(item.bucket_start)} · {item.location_id} · {item.role_id??item.eligible_roles?.join(', ')} · {item.additional_shortage_headcount} missing</li>)}</ul>
         <p>Role and fixed coverage checks can refer to the same worker-interval.</p></details>}
@@ -172,7 +184,7 @@ export function AvailabilityReview({workspace,action,onRoster}:{workspace:string
       {review.status==='approved'&&!!review.impact.protected_commitments.length&& !release&&<form onSubmit={event=>void proposeRelease(event)}>
         <fieldset disabled={!!busy}><legend>Review commitment releases</legend><p>Choose only the assignments to release. Enter the applicable cancellation pay for each, including an explicit zero when appropriate.</p>
           {review.impact.protected_commitments.map(item=>{const id=item.assignment_id??item.id!;return <div className="fields" key={id}>
-            <label className="check"><input type="checkbox" name="commitments" value={id}/>{item.location_id} · {when(item.paid_start)} to {when(item.paid_end)}</label>
+            <label className="check"><input type="checkbox" name="commitments" value={id}/>{review.impact.affected_assignments.find(row=>row.id===id)?.display_name} · {item.location_id} · {when(item.paid_start)} to {when(item.paid_end)}</label>
             <label>Cancellation pay in USD <input name={'pay-'+id} inputMode="decimal" placeholder="Confirm amount"/></label></div>})}
           <label>Reason for release <input name="reason" required maxLength={240}/></label><button>Review selected releases</button>
         </fieldset>

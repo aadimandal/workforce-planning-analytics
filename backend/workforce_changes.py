@@ -31,8 +31,7 @@ TABLES = (
 )
 
 
-class AvailabilityChangeRequest(PolicyInput):
-    parent_schedule_id: Identifier
+class AvailabilityChange(PolicyInput):
     worker_id: WorkerId | None = None
     employee_name: Label | None = None
     operation: Literal["unavailable", "available", "weekends_only"]
@@ -56,6 +55,15 @@ class AvailabilityChangeRequest(PolicyInput):
         if self.operation == "available" and not self.location_id:
             raise ValueError("Choose one eligible location for added availability.")
         return self
+
+
+class AvailabilityChangeRequest(AvailabilityChange):
+    parent_schedule_id: Identifier
+
+
+class AvailabilityBatchRequest(PolicyInput):
+    parent_schedule_id: Identifier
+    changes: tuple[AvailabilityChange, ...] = Field(min_length=2, max_length=20)
 
 
 class ConfirmReview(PolicyInput):
@@ -198,36 +206,36 @@ def changed_entries(entries, spec, worker_id, zone):
     return rows
 
 
-def effective_windows(roster, snapshot, worker_id):
-    worker = next(row for row in worker_profiles(roster, snapshot) if row["worker_id"] == worker_id)
-    return worker["availability"]
-
-
-def impact_of(parent, roster, before, after, spec, worker_id):
-    current = effective_windows(roster, before, worker_id)
-    proposed = effective_windows(roster, after, worker_id)
-    if current == proposed:
-        fail("no_change", "This request would leave the employee's effective availability unchanged.")
+def impact_of(parent, roster, before, after, changes):
+    current = {row["worker_id"]: row["availability"] for row in worker_profiles(roster, before)}
+    proposed = {row["worker_id"]: row["availability"] for row in worker_profiles(roster, after)}
+    for worker_id in changes:
+        if current[worker_id] == proposed[worker_id]:
+            fail("no_change", "This request would leave the employee's effective availability unchanged.", worker_id=worker_id)
+        if len(proposed[worker_id]) > 128:
+            fail("availability_limit", "The proposed effective availability exceeds the solver's per-employee window limit.")
     prior = parent["schedule"]["approval"]
     protected = {item["id"]: item for item in prior["commitments"]}
     cutoff = datetime.combine(date.fromisoformat(parent["provenance"]["observation_cutoff"]) + timedelta(days=1), time())
     affected, commitments = [], []
     for row in parent["result"]["assignments"]:
-        if row["worker_id"] != worker_id or (spec.location_id is not None and row["location_id"] != spec.location_id):
+        worker_id = row["worker_id"]
+        spec = changes.get(worker_id)
+        if spec is None or (spec.location_id is not None and row["location_id"] != spec.location_id):
             continue
         start, end = interval(row["shift_start"], row["shift_end"])
         if (end <= cutoff or end <= spec.start or spec.end <= start
                 or any(item["location_id"] == row["location_id"] and datetime.fromisoformat(item["start"]) <= start
-                       and end <= datetime.fromisoformat(item["end"]) for item in proposed)):
+                       and end <= datetime.fromisoformat(item["end"]) for item in proposed[worker_id])):
             continue
         exact = protected.get(row["id"])
         affected.append({**row, "protected": exact is not None})
         if exact is not None:
             commitments.append(exact)
     affected.sort(key=lambda row: (row["shift_start"], row["id"]))
-    at_risk = defaultdict(set)
+    at_risk = defaultdict(list)
     for assignment in affected:
-        at_risk[assignment["location_id"], assignment["role_id"]].add((assignment["coverage_start"], assignment["coverage_end"]))
+        at_risk[assignment["location_id"], assignment["role_id"]].append((assignment["coverage_start"], assignment["coverage_end"]))
     risk = []
     for row in parent["result"]["coverage"]:
         losses = sum(start <= row["bucket_start"] < end for start, end in at_risk[row["location_id"], row["role_id"]])
@@ -244,8 +252,9 @@ def impact_of(parent, roster, before, after, spec, worker_id):
                          "bucket_start": row["bucket_start"], "lost_assignments": losses,
                          "additional_shortage_headcount": max(0, row["minimum_headcount"] - row["scheduled_headcount"] + losses)
                          - row["shortage_headcount"]})
-    return {"current_availability": current, "proposed_availability": proposed, "affected_assignments": affected,
-            "protected_commitments": commitments, "coverage_risk": risk,
+    return {"availability_by_worker": {worker_id: {"current_availability": current[worker_id],
+                                                   "proposed_availability": proposed[worker_id]} for worker_id in changes},
+            "affected_assignments": affected, "protected_commitments": commitments, "coverage_risk": risk,
             "protected_wages_cent_minutes": sum(item["hourly_wage_cents"] * item["paid_minutes"] for item in commitments),
             "parent_budget_cents": parent["schedule"]["budget_cents"],
             "parent_coverage_policy": parent["schedule"]["coverage_policy"]}
@@ -361,26 +370,62 @@ class WorkforceChanges:
 
     def propose(self, workspace, token, spec, *, source_statement=None):
         spec = AvailabilityChangeRequest.model_validate(spec)
+        return self.review_changes(workspace, token, spec.parent_schedule_id, (spec,), source_statement=source_statement)
+
+    def propose_batch(self, workspace, token, spec, *, source_statement=None, source_spans=None):
+        spec = AvailabilityBatchRequest.model_validate(spec)
+        return self.review_changes(workspace, token, spec.parent_schedule_id, spec.changes,
+                                   source_statement=source_statement, source_spans=source_spans)
+
+    def review_changes(self, workspace, token, parent_schedule_id, changes, *, source_statement, source_spans=None):
         with self.db.transaction(write=False):
-            parent = self.parent(workspace, token, spec.parent_schedule_id)
+            parent = self.parent(workspace, token, parent_schedule_id)
             roster, availability = self.active(workspace)
         if (roster["timezone"] != parent["provenance"]["scope_basis"]["timezone"] or
                 roster["workweek_start_weekday"] != parent["provenance"]["workweek_start_weekday"]):
             raise HTTPException(409, "The current roster timezone or workweek differs from the reviewed schedule.")
-        person = find_employee(roster, spec)
-        self.check_range(spec, roster, availability, parent, person)
-        entries = changed_entries(availability["entries"], spec, person["worker_id"], ZoneInfo(roster["timezone"]))
+        resolved = {}
+        details = {}
+        for spec in changes:
+            person = find_employee(roster, spec)
+            worker_id = person["worker_id"]
+            if worker_id in resolved:
+                fail("duplicate_employee", "Use one change per employee in a single review.", worker_id=worker_id)
+            self.check_range(spec, roster, availability, parent, person)
+            resolved[worker_id] = spec
+            details[worker_id] = {**spec.model_dump(mode="json", exclude={"employee_name", "parent_schedule_id"}),
+                                  "worker_id": worker_id, "display_name": person["display_name"], "timezone": roster["timezone"]}
+        existing = defaultdict(list)
+        for entry in availability["entries"]:
+            existing[entry["worker_id"]].append(entry)
+        for worker_id, spec in sorted(resolved.items()):
+            existing[worker_id] = changed_entries(existing[worker_id], spec, worker_id, ZoneInfo(roster["timezone"]))
+        entries = [entry for worker_id in sorted(existing) for entry in existing[worker_id]]
+        if len(entries) > AVAILABILITY_LIMIT:
+            fail("availability_limit", "The approved snapshot would exceed its supported availability limit.")
         after = {**availability, "entries": entries}
-        body = {"parent_schedule_id": spec.parent_schedule_id, "source_run_id": parent["schedule"]["source_run_id"],
+        impact = impact_of(parent, roster, availability, after, resolved)
+        body = {"parent_schedule_id": parent_schedule_id, "source_run_id": parent["schedule"]["source_run_id"],
                 "parent_approval_id": parent["schedule"]["approval"]["id"], "roster_id": roster["id"],
-                "availability_id": availability["id"], "entries": entries,
-                "change": {**spec.model_dump(mode="json", exclude={"employee_name", "parent_schedule_id"}),
-                           "worker_id": person["worker_id"], "display_name": person["display_name"], "timezone": roster["timezone"]},
-                "impact": impact_of(parent, roster, availability, after, spec, person["worker_id"])}
-        if source_statement:
-            body["formulation"] = availability_formulation(source_statement, body["change"])
-        if len(body["impact"]["proposed_availability"]) > 128:
-            fail("availability_limit", "The proposed effective availability exceeds the solver's per-employee window limit.")
+                "availability_id": availability["id"], "entries": entries, "impact": impact}
+        if len(details) == 1:
+            worker_id, change = next(iter(details.items()))
+            body["change"] = change
+            impact.update(impact.pop("availability_by_worker")[worker_id])
+            if source_statement:
+                body["formulation"] = availability_formulation(source_statement, change)
+        else:
+            body["changes"] = [details[worker_id] for worker_id in sorted(details)]
+            if source_statement:
+                requirements = []
+                for change in body["changes"]:
+                    worker_id = change["worker_id"]
+                    span = (source_spans or {}).get(worker_id)
+                    for requirement in availability_formulation(source_statement, change)["requirements"]:
+                        requirements.append({**requirement, "worker_id": worker_id, "source_span": span,
+                                             "source_text": source_statement[slice(*span)] if span else None})
+                body["formulation"] = {"schema_version": 1, "source": {"kind": "chat", "statement": source_statement},
+                                       "timezone": roster["timezone"], "requirements": requirements}
         with self.db.transaction() as conn:
             self.check_current(workspace, token, body, body["availability_id"])
             return self.public(self.insert(conn, workspace, "availability", body))
@@ -476,6 +521,10 @@ def add_workforce_change_routes(router: APIRouter, service):
     @router.post("/availability-changes", status_code=201)
     def propose_change(workspace: str, spec: AvailabilityChangeRequest, request: Request):
         return service.propose(workspace, actor(request), spec)
+
+    @router.post("/availability-change-batches", status_code=201)
+    def propose_change_batch(workspace: str, spec: AvailabilityBatchRequest, request: Request):
+        return service.propose_batch(workspace, actor(request), spec)
 
     @router.get("/availability-changes/{identifier}")
     def change_status(workspace: str, identifier: Identifier, request: Request):

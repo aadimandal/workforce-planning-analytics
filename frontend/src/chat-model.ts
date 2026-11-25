@@ -10,7 +10,11 @@ export type DataInfo = {label:string; history_end:string; plan_start:string; pla
 export type RunFact = {run_id:string; metric:string; value:number; unit:string; scope:Record<string,unknown>; comparison?:string};
 export type Provenance = {source_evidence?:{kind?:string;fingerprint?:string}; run_id?:string|null; facts?:RunFact[]; scope?:Record<string,unknown>; assumptions?:Record<string,unknown>};
 export type ChatAction = AdaptiveAction | AvailabilityAction | {mode:'workforce';schedule_id?:string};
-export type ChatReply = Provenance & {conversation_id:string; action?:ChatAction; workflow?:{operation:string;label:string;status:'completed'|'blocked'|'failed'|'skipped';run_id?:string|null}[]; reply:string; blocks:Block[]; suggestions:string[]; download_url:string|null; data:DataInfo; understood:string[]; engine:'ai'|'rules'; ai:AiInfo; model_status?:ModelStatus};
+export type ChatReply = Provenance & {conversation_id:string; action?:ChatAction;
+  requirement_ledger?:{active_formulation_id:string|null};
+  workflow?:{operation:string;label:string;status:'completed'|'blocked'|'failed'|'skipped';run_id?:string|null}[];
+  reply:string; blocks:Block[]; suggestions:string[]; download_url:string|null; data:DataInfo; understood:string[];
+  engine:'ai'|'rules'; ai:AiInfo; model_status?:ModelStatus};
 export type Message = Provenance & {id:number; from:'manager'|'planner'; text:string; blocks?:Block[]; suggestions?:string[]; download?:string|null; error?:boolean; time:string; engine?:'ai'|'rules'; ai?:AiInfo; model_status?:ModelStatus};
 
 /** Round a maximum up to a tidy axis value (1, 2, 2.5, 5 × 10^n). */
