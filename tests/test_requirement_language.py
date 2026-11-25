@@ -145,6 +145,30 @@ def test_correction_keeps_scope_supplied_in_successful_confirmed_form():
         assert client.post(route, json={**form(corrected, input_id), "coverage_policy": "require_full_coverage"}).status_code == 422
 
 
+def test_additive_unsupported_employee_policy_invalidates_review_but_independent_question_does_not():
+    with TestClient(app) as client:
+        workspace = checked(client.post("/api/workspaces"))["id"]
+        input_id = approved_data(client, workspace)
+        ctx = {"workspace_id": workspace, "planning_input_id": input_id}
+        original = turn(client, ctx, "Cap payroll at $700 for Friday at North and require full coverage.")
+        ctx["conversation_id"] = original["conversation_id"]
+        action = original["action"]
+        request = form(action, input_id)
+        route = f"/api/workspaces/{workspace}/adaptive/proposals"
+        independent = turn(client, ctx, "What are the minimum rest rules between shifts?")
+        assert not independent["intent_validation"]["ready"] and not independent.get("requirement_ledger")
+        previous_run = result(client, client.post(route, json=request))
+
+        added = "Also require a minimum rest of 12 hours between shifts."
+        blocked = turn(client, ctx, added)
+        assert not blocked.get("action") and not blocked["intent_validation"]["ready"]
+        ledger = blocked["requirement_ledger"]
+        assert ledger["status"] == "unsupported" and ledger["active_formulation_id"] is None
+        assert ledger["issue"]["source_message"] == added
+        assert ledger["trace"]["result_run_id"] == previous_run["run_id"]
+        assert client.post(route, json=request).status_code == 409
+
+
 def test_durable_requirement_ledger_recovers_between_independent_server_processes(tmp_path):
     env = {**os.environ, "WORKFORCE_AI_DB": str(tmp_path / "requirement-ledger.sqlite"), "WPA_CHAT_PROVIDER": "disabled"}
     cwd = Path(__file__).resolve().parents[1]

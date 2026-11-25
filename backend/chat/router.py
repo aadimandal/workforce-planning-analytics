@@ -49,6 +49,10 @@ DEMO_CONFIG = {
 logger = logging.getLogger(__name__)
 WORKFORCE_REVIEW = re.compile(r"\s*(?:please )?(?:assign|schedule) (?:named employees|actual employees|real employees|employees|my employees)"
                               r"(?: (?:based on|using|according to) (?:their |the |approved |current )*(?:availability|roster))?[.!?]?\s*", re.I)
+ADD_EMPLOYEE_POLICY = re.compile(
+    r"(?:please\s+)?(?:(?:(?:and\s+)?also|and)\s+(?:please\s+)?"
+    r"(?:require|enforce|include|add|apply|impose|ensure)|add)\b", re.I,
+)
 
 
 class ChatContext(BaseModel):
@@ -391,6 +395,11 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                             if threads is not None:
                                 action["formulation"] = ledger_update["trace"]
                                 action["formulation_ref"] = {"conversation_id": cid, "formulation_id": trace["id"]}
+                    elif (ledger and ledger["active_formulation_id"] and ADD_EMPLOYEE_POLICY.match(message)
+                          and any(item.category == "employee_constraints" and item.explanation for item in intent.requirements)):
+                        problem = "This wage review cannot enforce the added employee policy. Review it through the employee scheduling workflow before calculating."
+                        ledger_update = advance_ledger(ledger, "unsupported", message, problem=problem)
+                        reply = Reply(problem)
                     elif workforce_changes and availability_request(message):
                         reply, action = availability_reply(workforce_changes, workspace, token, None, message)
                         if not workspace:
