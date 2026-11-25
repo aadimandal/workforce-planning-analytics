@@ -1,0 +1,45 @@
+Change inventory relative to bd74b6c93e88d75e692cea15a47d9fb404dee443
+A = added, M = modified
+
+M	README.md
+M	backend/chat/agent.py
+A	backend/chat/history_window.py
+A	backend/chat/intent_validation.py
+M	backend/chat/router.py
+M	backend/chat/tools.py
+M	backend/chat/workflows.py
+A	backend/chat/workforce.py
+M	backend/main.py
+M	backend/named_scheduling.py
+A	backend/workforce_export.py
+A	backend/workforce_inputs.py
+A	backend/workforce_management.py
+A	examples/benchmark_booking_peaks.py
+A	examples/benchmark_intent_guard.py
+A	examples/replay_workforce_management.py
+A	frontend/e2e/adaptive-fixture.ts
+M	frontend/e2e/adaptive.spec.ts
+A	frontend/e2e/workforce.spec.ts
+M	frontend/src/adaptive-panel.tsx
+M	frontend/src/chat-model.ts
+M	frontend/src/chat-panel.tsx
+M	frontend/src/main.tsx
+M	frontend/src/studio-shell.tsx
+M	frontend/src/studio.css
+A	frontend/src/workforce-panel.tsx
+A	reports/complete-workforce-management/README.md
+A	reports/complete-workforce-management/changed-files.txt
+A	reports/complete-workforce-management/forecasting.md
+A	reports/complete-workforce-management/intent-validation.md
+A	reports/complete-workforce-management/mathematics.md
+A	reports/complete-workforce-management/roster-workflow.md
+A	reports/complete-workforce-management/screenshots/approved-roster-desktop.png
+A	reports/complete-workforce-management/screenshots/approved-roster-mobile.png
+A	reports/complete-workforce-management/validation.md
+M	src/planning_engine/named.py
+A	tests/test_booking_peak_benchmark.py
+M	tests/test_chat_ai.py
+A	tests/test_integrated_named_budget.py
+M	tests/test_intelligent_routing.py
+A	tests/test_management_intent.py
+A	tests/test_workforce_management.py

@@ -8,6 +8,8 @@ The intelligent planning sprint adds a readiness review that ties observed inter
 
 The [adaptive operations handover](reports/adaptive-operations-engine/README.md) covers protected replans, hard wage budgets, the experimental named roster API and their local validation.
 
+The [workforce management handover](reports/complete-workforce-management/README.md) covers named employee imports, exact assignment approvals, budgeted revisions, and the conversational intent checks prompted by independent QA.
+
 ## Try the React and FastAPI planner locally
 
 Use Python 3.12 and Node.js 24 to match CI. From the repository root, run `python -m venv .venv`. Activate it with `.\.venv\Scripts\Activate.ps1` (PowerShell) or `source .venv/bin/activate` (macOS/Linux). Then install the analytical and API packages and start the server.
