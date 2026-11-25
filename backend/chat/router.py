@@ -440,6 +440,11 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 except Exception:
                     logger.exception("Planning operation failed")
                     reply = Reply("The planning operation failed. No verified result is available for this question.")
+                if intent is None and (budget or ledger_update):
+                    state = "unsupported" if payload.planning_input_id else "missing"
+                    if ledger_update:
+                        state = ledger_update["status"]
+                    intent = IntentValidation(q, (Requirement("hard_budget", "paid-wage review", state, reply.text),))
                 if reply.query:
                     conv["previous"] = reply.query
                 if reply.run_id:

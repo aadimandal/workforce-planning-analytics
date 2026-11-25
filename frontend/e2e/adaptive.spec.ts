@@ -83,3 +83,33 @@ test('a conversational hard cap requires review and shows real infeasibility bef
   await proposal.getByRole('button',{name:'Compare tested budgets'}).click();
   await expect(proposal.getByRole('region',{name:'Tested budget trade-offs'}).getByText('Efficient')).toBeVisible();
 });
+
+test('a wage clarification keeps site and dates and retires the prior review',async ({page})=>{
+  await seed(page);
+  await page.goto('/');
+  const input = page.getByLabel('Your question');
+  const ask = page.getByRole('button',{name:'Ask',exact:true});
+  await input.fill('Plan with a payroll ceiling from 2026-02-05 to 2026-02-11 at studio and require full coverage.');
+  await ask.click();
+  await expect(page.getByRole('log')).toContainText('What exact USD wage cap');
+  const latestReview = page.getByRole('button',{name:'Review hard budget',exact:true});
+  await expect(latestReview).toHaveCount(0);
+  await input.fill('$314.99');
+  await ask.click();
+  await expect(latestReview).toBeVisible();
+  await input.fill('Actually make that $315.00.');
+  await ask.click();
+  await expect(page.getByRole('log')).toContainText('I updated the paid-wage cap.');
+  await expect(latestReview).toHaveCount(1);
+  await latestReview.click();
+  const budget = page.getByRole('region',{name:'Hard-budget planning'});
+  await expect(budget.getByLabel('Hard budget in USD')).toHaveValue('315.00');
+  await expect(budget).toContainText('from 2026-02-05 to 2026-02-11');
+  const saved = nextResult(page);
+  await budget.getByRole('button',{name:'Calculate budget proposal'}).click();
+  const result = await (await saved).json();
+  expect(result.scope).toMatchObject({location:'studio',start:'2026-02-05',end:'2026-02-11'});
+  expect(result.summary.estimated_labor_cost).toBe(315);
+  expect(result.summary.uncovered_worker_slots).toBe(0);
+  expect(result.run.formulation.requirements.find((row:{field:string})=>row.field==='budget_cents').value).toBe(31500);
+});

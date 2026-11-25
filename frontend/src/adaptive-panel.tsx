@@ -108,6 +108,7 @@ export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}
     !!budget.trim() && Number(budget) === action.budget_cents / 100 &&
     (!action.start_date || start === action.start_date) &&
     (action.horizon_days === undefined || Number(horizon) === action.horizon_days) &&
+    (action.location === undefined || (location || null) === action.location) &&
     (!action.coverage_policy || coverage === action.coverage_policy);
 
   useEffect(() => () => task.current?.abort(), []);
