@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import type {AdaptiveAction} from './adaptive-panel';
 import {aiLabel, clockNow, emphasis, formatValue, hourLabel, niceMax, paragraphs, timelineRange, type AiInfo,
   type BarsBlock, type Block, type ChatReply, type DataInfo, type Message, type TableBlock, type TimelineBlock} from './chat-model';
 
@@ -7,11 +8,11 @@ import {Icon,Mark} from './studio-icons';
 import {BusinessReview,FileReview,type Columns,type Profile,type Proposal} from './intake-review';
 import {uploadFile} from './upload-file';
 
-type Context = {workspace_id:string;dataset_id?:string;revision?:number;config?:unknown;settings?:unknown;run_id?:string;dataset_name?:string;planning_input_id?:string;operational_workspace_id?:string;operational_run_id?:string};
+type Context = {workspace_id:string;dataset_id?:string;revision?:number;config?:unknown;settings?:unknown;run_id?:string;dataset_name?:string;planning_input_id?:string;adaptive_run_id?:string;operational_workspace_id?:string;operational_run_id?:string};
 type Props = {context:Context;selected:string|null;paused:boolean;onReply:(id:string)=>void;onOpenRun:(id:string)=>void;onUseOwnData:()=>void;
-  onMapFile:(file:File,sheet:string|null,columns:Columns)=>void;onBusinessSettings:()=>void};
+  onAdaptiveReview:(action:AdaptiveAction)=>void;onMapFile:(file:File,sheet:string|null,columns:Columns)=>void;onBusinessSettings:()=>void};
 type Retry = {requestId:string;conversationId:string|null;context:Context;text:string};
-type Entry = Message & {profile?:Profile;proposal?:Proposal;workingSteps?:ChatReply['workflow'];retry?:Retry};
+type Entry = Message & {profile?:Profile;proposal?:Proposal;action?:AdaptiveAction;workingSteps?:ChatReply['workflow'];retry?:Retry};
 const COLORS = ['#ab5137', '#568272', '#6d7296', '#ba8e48'];
 const NEUTRAL = '#B7C1CE';
 const seriesColor = (name:string, j:number) => /average|usual|recent|last/i.test(name) ? NEUTRAL : COLORS[j % COLORS.length];
@@ -90,7 +91,7 @@ function ReplyText({text}:{text:string}){
 }
 function assistant(reply:ChatReply,id:number):Entry{
   return {id,from:'planner',text:reply.reply,blocks:reply.blocks,suggestions:reply.suggestions,run_id:reply.run_id,source_evidence:reply.source_evidence,
-    facts:reply.facts,scope:reply.scope,assumptions:reply.assumptions,download:reply.download_url?base+reply.download_url:null,time:'',engine:reply.engine,workingSteps:reply.workflow};
+    facts:reply.facts,scope:reply.scope,assumptions:reply.assumptions,download:reply.download_url?base+reply.download_url:null,time:'',engine:reply.engine,workingSteps:reply.workflow,action:reply.action};
 }
 function Illustration({kind}:{kind:'demand'|'staffing'|'scenario'}){
   return <svg viewBox="0 0 104 58" className={'workflow-art '+kind} fill="none" aria-hidden="true">
@@ -104,7 +105,7 @@ const workflows=[
   {kind:'staffing',title:'Build a staffing plan',detail:'Match shifts to demand.',prompt:"Show me next week’s staffing plan."},
   {kind:'scenario',title:'Explore a scenario',detail:'Test a change in demand.',prompt:'What if bookings go up 20%?'}
 ] as const;
-export function ChatPanel({context,selected,paused,onReply,onOpenRun,onMapFile,onUseOwnData,onBusinessSettings}:Props){
+export function ChatPanel({context,selected,paused,onReply,onOpenRun,onAdaptiveReview,onMapFile,onUseOwnData,onBusinessSettings}:Props){
   const workspace=context.workspace_id;
   const [messages,setMessages]=useState<Entry[]>([]),[input,setInput]=useState(''),[busy,setBusy]=useState('');
   const [file,setFile]=useState<File|null>(null),[fileError,setFileError]=useState(''),[drag,setDrag]=useState(false);
@@ -189,10 +190,10 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onMapFile,o
   const started=messages.length>0||loading||!!loadError;
   const last=messages.at(-1);
   const localSource=stored.current??context;
-  const changed=!!stored.current && ((stored.current.dataset_id??null)!==(context.dataset_id??null)||(stored.current.revision??null)!==(context.revision??null)
+  const changed=!!stored.current && !stored.current.adaptive_run_id && ((stored.current.dataset_id??null)!==(context.dataset_id??null)||(stored.current.revision??null)!==(context.revision??null)
     ||(stored.current.planning_input_id??null)!==(context.planning_input_id??null)||(!!context.dataset_id&&!samePolicy(stored.current.config,context.config)));
-  const blocked=restoringSettings||paused||stale||changed;
-  const capLabel=localSource.operational_run_id?'Operational planning run':localSource.planning_input_id?'Approved planning input':localSource.dataset_id?'Workspace data':'Synthetic sample';
+  const blocked=((restoringSettings||paused)&&!localSource.adaptive_run_id)||stale||changed;
+  const capLabel=localSource.adaptive_run_id?'Saved planning proposal':localSource.operational_run_id?'Operational planning run':localSource.planning_input_id?'Approved planning input':localSource.dataset_id?'Workspace data':'Synthetic sample';
   const isSetup=mode==='setup';
   return <section className={'conversation'+(started?' in-progress':'')} aria-label="Ask the planner">
     {!started&&<div className="welcome"><div className="welcome-inner">
@@ -220,6 +221,7 @@ export function ChatPanel({context,selected,paused,onReply,onOpenRun,onMapFile,o
             {!!Object.keys(m.assumptions??{}).length&&<dl className="mapping-list">{Object.entries(m.assumptions!).map(([k,v])=><React.Fragment key={k}><dt>{k.replaceAll('_',' ')}</dt><dd>{typeof v==='object'?JSON.stringify(v):String(v)}</dd></React.Fragment>)}</dl>}
             {!!m.facts?.length&&<Table block={{type:'table',title:'Verified plan metrics',columns:['Metric','Value','Unit','Run'],rows:m.facts.map(f=>[f.metric.replaceAll('_',' '),f.value,f.unit,f.run_id])}}/>}</details>}
           {!!m.workingSteps?.length&&<details><summary>Workflow steps</summary><ul>{m.workingSteps.map((s,i)=><li key={i}>{s.label} · {s.status}</li>)}</ul></details>}
+          {m.action&&<button type="button" onClick={()=>onAdaptiveReview(m.action!)}>{m.action.mode==='budget'?'Review hard budget':'Review replan'}</button>}
           {(m.run_id||m.download)&&<div className="artifact-actions">{m.run_id&&!localSource.operational_run_id&&<button onClick={()=>onOpenRun(m.run_id!)}><Icon name="plans" size={15}/>Open planning result</button>}
             {m.download&&<a className="button" href={m.download}><Icon name="file" size={15}/>Download this schedule (Excel)</a>}</div>}
         </div>

@@ -80,7 +80,9 @@ def parse(message: str, locations: list[str], roles: list[str], previous: Query 
         q.intent = "gaps"
     if re.search(r"cheapest|lowest.cost feasible", text):
         q.intent = "cheapest"
-    if "forecast" in scores and ("cost" in scores or "paid hours" in text) and not what_if:
+    demand_metric = re.search(r"\b(?:demand|bookings?|athletes|customers|visitors|traffic|volume|orders|"
+                              r"arrivals|sales|transactions)\b|\bhow busy\b", text)
+    if demand_metric and "forecast" in scores and ("cost" in scores or "paid hours" in text) and not what_if:
         q.intent = "summary"
     if re.search(r"last (month|week)|past (month|week)|historical bookings", text) and q.intent != "accuracy":
         q.intent = "history"

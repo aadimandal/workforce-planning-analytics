@@ -322,6 +322,24 @@ def planning_scope(demand, start, days, location, role, config):
                            "days": days, "location": location, "role": role}
 
 
+def forecast_scope(demand, config, settings, origin, start, scope, progress):
+    """Evaluate frozen observations and forecast exactly the requested calendar."""
+    progress(10, "Evaluating forecast models")
+    predictions, scorecard = rolling_backtest_models(
+        demand, settings["models"], settings["evaluation_horizon_days"], settings["folds"],
+        settings["training_days"], model_parameters=settings["model_parameters"])
+    model = select_best_model(scorecard, settings["metric"])
+    selection = dict(model_name=model, scorecard=scorecard, metric=settings["metric"],
+                     model_parameters=settings["model_parameters"])
+    end = start + pd.Timedelta(days=scope["days"])
+    progress(45, "Forecasting demand on the approved calendar")
+    forecast = score_forecast(demand, config, model, (end - origin).days, model_parameters=settings["model_parameters"])
+    forecast = forecast.loc[(forecast["bucket_start"] >= start) & (forecast["bucket_start"] < end)]
+    if scope["location"] is not None:
+        forecast = forecast.loc[forecast["location_id"].eq(scope["location"])]
+    return selection, apply_confidence(forecast, predictions, model, settings["confidence_label"])
+
+
 class BasicPlanning:
     def __init__(self, store):
         self.store = store
@@ -425,20 +443,7 @@ class BasicPlanning:
 
     @staticmethod
     def scoped(demand, config, settings, origin, start, scope, percent, progress):
-        progress(10, "Evaluating forecast models")
-        predictions, scorecard = rolling_backtest_models(
-            demand, settings["models"], settings["evaluation_horizon_days"], settings["folds"],
-            settings["training_days"], model_parameters=settings["model_parameters"])
-        model = select_best_model(scorecard, settings["metric"])
-        selection = dict(model_name=model, scorecard=scorecard, metric=settings["metric"],
-                         model_parameters=settings["model_parameters"])
-        days = scope["days"]
-        end = start + pd.Timedelta(days=days)
-        forecast = score_forecast(demand, config, model, (end - origin).days, model_parameters=settings["model_parameters"])
-        forecast = forecast.loc[(forecast["bucket_start"] >= start) & (forecast["bucket_start"] < end)]
-        if scope["location"] is not None:
-            forecast = forecast.loc[forecast["location_id"].eq(scope["location"])]
-        forecast = apply_confidence(forecast, predictions, model, settings["confidence_label"])
+        selection, forecast = forecast_scope(demand, config, settings, origin, start, scope, progress)
         if percent is not None:
             forecast["prediction"] *= 1 + percent / 100
         if not forecast["prediction"].map(isfinite).all():

@@ -8,6 +8,7 @@ import {StudioShell} from './studio-shell';
 import {Icon} from './studio-icons';
 import {BusinessRecord,FileLibrary,type Columns} from './intake-review';
 import {PlanningInputReview,type PlanningInputReference} from './planning-input-review';
+import {AdaptivePanel,type AdaptiveAction,type AdaptiveRun} from './adaptive-panel';
 import {uploadFile} from './upload-file';
 import {OperationStatus, type Operation} from './operation-status';
 import {addRole, addRule, editRole, editRule, forecastSettings, preparationSettings, removeRole, removeRule, shiftValue} from './config-model';
@@ -30,7 +31,7 @@ type Dataset = {id:string;filename?:string;sheet?:string|null;source_kind?:'cano
 type PlanSummary = {demand_units:number; paid_hours:number; active_hours:number; estimated_labor_cost:number;
   ordinary_shortage_slots:number; fixed_shortage_slots:number; uncovered_worker_slots:number;
   weighted_shortage:number; coverage_status:string; solver_status:string};
-type Result = {run_id:string; dataset_id:string|null; dataset_revision:number|null; download_url:string; run?:{planning_input?:PlanningInputReference};
+type Result = AdaptiveRun & {run_id:string; dataset_id:string|null; dataset_revision:number|null; download_url:string; run?:{planning_input?:PlanningInputReference};
   scope:{start:string;end:string;location:string|null;role:string|null}; model:string; status:string; weighted_shortage:number;
   estimated_labor_cost:number; summary:PlanSummary; forecast:Row[]; coverage:CoverageRow[];
   fixed_coverage:Row[]; shortages:Row[]; shifts:Row[]; scorecard:Row[]; forecast_diagnostics:Row[]};
@@ -56,6 +57,8 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
  const [thread,setThread]=useState<string|null>(null),[selection,setSelection]=useState<{id:string|null;key:number}>({id:null,key:0});
  const [historyVersion,setHistoryVersion]=useState(0),[configVersion,setConfigVersion]=useState(detail.config_version??0);
  const [approvedInput,setApprovedInput]=useState(detail.planning_input??null);
+ const [adaptiveAction,setAdaptiveAction]=useState<AdaptiveAction|null>(null);
+ const [adaptiveChat,setAdaptiveChat]=useState<string|null>(null);
  const [savedConfig,setSavedConfig]=useState('');
  const [operationalArtifact,setOperationalArtifact]=useState<{run_id:string;download_url:string;summary:Row;plan:{shifts:Row[]}}|null>(null);
  const [savedPlans,setSavedPlans]=useState<SavedPlan[]>([]),[planListError,setPlanListError]=useState('');
@@ -63,6 +66,7 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
  function chooseThread(id:string|null){
    setThread(id);setSelection(old=>({id,key:old.key+1}));setPage('Ask the planner');
    setOperationalChat(null);
+   setAdaptiveChat(null);
  }
 
  const [catalog,setCatalog]=useState<ModelInfo[]>([]);
@@ -111,12 +115,14 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
      .then(async ([config,models])=>{
        if(!current)return;
        setCatalog(models);
+       const normalized={...config,backtest_settings:forecastSettings(config.backtest_settings??{},
+         models.filter(model=>model.default_enabled).map(model=>model.id))};
        if('role_definitions' in config){
          const checked=await api<{effective_roles:Role[];effective_rules:Rule[];legacy_role_definitions:boolean}>('/api/config/inspect',json({config}));
          if(!current)return;setLegacyConfig(checked.legacy_role_definitions);setLegacySource(config);
-         const effective={...config,roles:checked.effective_roles,coverage_rules:checked.effective_rules};
+         const effective={...normalized,roles:checked.effective_roles,coverage_rules:checked.effective_rules};
          setCfg(effective);setSavedConfig(JSON.stringify(effective));
-       }else {setCfg(config);setSavedConfig(JSON.stringify(config));}
+       }else {setCfg(normalized);setSavedConfig(JSON.stringify(normalized));}
      }).catch(e=>{if(current)setError(e.message)});
    return ()=>{current=false};
  },[]);
@@ -289,6 +295,16 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
      setOperationalArtifact(null);setResult(completed);setResultSnapshot(snapshot);setPage('Results');
    }catch(e){if(request===scenarioRequest.current)setError(String(e))}
  }
+ function reviewAdaptive(action:AdaptiveAction){
+   setAdaptiveAction(action);
+   if(action.mode==='budget'){
+     setPage('Generate plan');
+   }else if(action.parent_run_id){
+     void openRun(action.parent_run_id);
+   }else{
+     setPage('Results');
+   }
+ }
  async function compare(){
    if(!result?.dataset_id||stale)return;
    setScenario(null);setComparison([]);setComparisonId('');
@@ -425,6 +441,9 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
   <Sheet title="Forecasting methods" help="Every selected method is tested on the same past weeks, and the one with the lowest error is used."><details><summary>Advanced forecasting settings</summary><ForecastOptions catalog={catalog} settings={cfg.backtest_settings} onChange={settings=>setCfg({...cfg,backtest_settings:settings})}/><div className="fields"><label>Evaluation metric <select value={cfg.backtest_settings.metric} onChange={e=>setCfg({...cfg,backtest_settings:{...cfg.backtest_settings,metric:e.target.value}})}><option value="wape">WAPE</option><option value="mae">MAE</option></select></label>{(['folds','training_days','evaluation_horizon_days'] as const).map(key=><label key={key}>{key.replaceAll('_',' ')} <input type="number" min="1" step="1" value={cfg.backtest_settings[key]} onChange={e=>setCfg({...cfg,backtest_settings:{...cfg.backtest_settings,[key]:Number(e.target.value)}})}/></label>)}</div></details></Sheet></>}
  {(page==='Business configuration'||page==='Demand & risk')&&cfg&&<div className="save-settings"><button className="primary" disabled={savingConfig} onClick={saveConfig}>Save workspace settings</button>{configNotice&&<span role="status">{configNotice}</span>}</div>}
  {page==='Generate plan'&&<section className="run"><div className="run-copy"><p className="run-state">{pending?'A replacement dataset is waiting for review. Confirm it on the Data page before planning.':canonicalPending?'Review and approve a new planning input for these settings.':dataset?`${activeName}: ${dataset.rows.toLocaleString()} intervals available.`:'Import booking data first.'}</p>{cfg&&<p className="hint">Plans {cfg.backtest_settings.forecast_days} days ahead for {cfg.backtest_settings.confidence_label.toLowerCase()} demand, with {cfg.roles.length} {cfg.roles.length===1?'role':'roles'}.</p>}</div><button className="primary big" disabled={!dataset||busy||pending||canonicalPending} onClick={run}>Generate plan</button><p role="status" className="run-status">{status}</p></section>}
+ {page==='Generate plan'&&approvedInput&&!canonicalPending&&!pending&&<AdaptivePanel
+   key={'budget:'+String(adaptiveAction?.budget_cents??'')} workspace={workspace} inputId={approvedInput.id}
+   action={adaptiveAction?.mode==='budget'?adaptiveAction:null} onRun={id=>void openRun(id)}/>}
  {page==='Results'&&savedPlans.length>0&&<section className="saved-plans"><h2>Planning runs</h2><div>{savedPlans.map(r=><button key={r.id} onClick={()=>openRun(r.id,r.kind)} aria-pressed={(operationalArtifact?.run_id??result?.run_id)===r.id}><Icon name="file"/><span><strong>{r.scope?.location||'All locations'} · {r.scope?.start||'Planning run'}</strong><small>{r.scope?.end?'Through '+r.scope.end+' · ':''}{r.id.slice(0,10)}</small></span><Icon name="next" size={15}/></button>)}</div></section>}
  {page==='Results'&&planListError&&<p role="alert" className="error">{planListError}</p>}
  {page==='Results'&&operationalArtifact&&<section className="review-box"><h2>Operational planning result</h2><p>Run <code>{operationalArtifact.run_id}</code></p>
@@ -441,7 +460,13 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
   </section>
   <p className="hint">Run <code>{result.run_id}</code> · {result.scope.start} through {result.scope.end} · {result.scope.location??'All locations'} · {result.scope.role??'All roles'} · Demand {result.summary.demand_units.toLocaleString()} · Paid hours {result.summary.paid_hours.toLocaleString()} · Active hours {result.summary.active_hours.toLocaleString()} · Solver {result.summary.solver_status.replaceAll('_',' ')}</p>
   {result.run?.planning_input&&<p className="hint">Approved planning input v{result.run.planning_input.version} · <code>{result.run.planning_input.fingerprint.slice(0,12)}</code></p>}
-  <div className="actions"><a className="button primary" href={base+result.download_url}>Download Excel schedule</a><button disabled={stale||!result.dataset_id} onClick={compare}>Compare planning protection</button></div>
+  <div className="actions"><a className="button primary" href={base+result.download_url}>Download Excel schedule</a>{result.run?.kind!=='adaptive'&&
+    <button disabled={stale||!result.dataset_id} onClick={compare}>Compare planning protection</button>}</div>
+  {result.run?.planning_input&&<AdaptivePanel key={result.run_id} workspace={workspace}
+    inputId={!canonicalPending&&!pending?approvedInput?.id:undefined} parent={result}
+    action={adaptiveAction?.mode==='rolling'&&(adaptiveAction.parent_run_id===result.run_id||!adaptiveAction.parent_run_id)?adaptiveAction:null}
+    onRun={id=>{setAdaptiveAction(null);void openRun(id);}}
+    onAsk={id=>{chooseThread(null);setAdaptiveChat(id);}}/>}
   <p className="hint">Shifts are role slots, not named employees.</p>
   {comparison.length>0&&<Sheet title="Protection comparison" help="The same forecast planned for a typical, busier and very busy week."><Grid rows={comparison}/><div className="fields"><label>Review a protection scenario <select value={scenario?.label??''} onChange={e=>chooseScenario(e.target.value)}><option value="">Select a scenario</option><option>Typical</option><option>Cautious</option><option>Conservative</option></select></label></div>{scenario&&<div className="scenario"><h3>{scenario.label} scenario</h3><p>Estimated labor {currency(scenario.summary.estimated_labor_cost)}, uncovered worker-intervals {scenario.summary.uncovered_worker_slots}.</p><a className="button" href={base+scenario.download_url}>Download {scenario.label} scenario workbook</a><ScheduleView coverage={scenario.coverage}/><h3>Scenario shifts</h3><Grid rows={scenario.shifts}/><h3>Scenario fixed coverage</h3><Grid rows={scenario.fixed_coverage}/><details><summary>Scenario forecast</summary><Grid rows={scenario.forecast}/></details></div>}</Sheet>}
   <ScheduleView coverage={result.coverage}/>
@@ -456,12 +481,14 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
  <div hidden={page!=='Results & Analysis'}><ResultsExplorer base={base} workspace={page==='Results & Analysis'?workspace:''}
    onAsk={(workspaceId,runId)=>{chooseThread(null);setOperationalChat({workspaceId,runId});setPage('Ask the planner')}}/></div>
  <div className="chat-host" hidden={page!=='Ask the planner'}>
-   {operationalChat&&<p><button className="link" onClick={()=>chooseThread(null)}>Switch to the basic planner</button></p>}
-   <ChatPanel key={selection.key} selected={selection.id} paused={(pending||canonicalPending)&&!operationalChat} context={operationalChat?{workspace_id:workspace,operational_workspace_id:operationalChat.workspaceId,operational_run_id:operationalChat.runId}:
-     approvedInput?{workspace_id:workspace,planning_input_id:approvedInput.id,run_id:result&&!stale?result.run_id:undefined}:
+   {(operationalChat||adaptiveChat)&&<p><button className="link" onClick={()=>chooseThread(null)}>Switch to the basic planner</button></p>}
+   <ChatPanel key={selection.key} selected={selection.id} paused={(pending||canonicalPending)&&!operationalChat&&!adaptiveChat} context={operationalChat?{workspace_id:workspace,operational_workspace_id:operationalChat.workspaceId,operational_run_id:operationalChat.runId}:
+     adaptiveChat?{workspace_id:workspace,adaptive_run_id:adaptiveChat}:
+     approvedInput?{workspace_id:workspace,planning_input_id:approvedInput.id,run_id:result&&!stale&&result.run?.kind==='basic'?result.run_id:undefined}:
      dataset?{workspace_id:workspace,dataset_id:dataset.id,dataset_name:activeName,revision,config:cfg??undefined,settings:cfg?.backtest_settings,
      run_id:result&&!stale&&result.dataset_id===dataset.id&&result.dataset_revision===revision?result.run_id:undefined}:{workspace_id:workspace}}
-     onReply={id=>{setThread(id);setHistoryVersion(n=>n+1)}} onOpenRun={openRun} onUseOwnData={()=>setPage('Import data')} onMapFile={mapAttachment} onBusinessSettings={()=>setPage('Business configuration')}/>
+     onReply={id=>{setThread(id);setHistoryVersion(n=>n+1)}} onOpenRun={openRun} onAdaptiveReview={reviewAdaptive}
+     onUseOwnData={()=>setPage('Import data')} onMapFile={mapAttachment} onBusinessSettings={()=>setPage('Business configuration')}/>
  </div>
  </article>{page!=='Ask the planner'&&status!=='Ready'&&<footer role="status" className="statusline">{status}</footer>}</StudioShell>
 }

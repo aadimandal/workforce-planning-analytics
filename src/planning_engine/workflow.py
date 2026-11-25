@@ -49,7 +49,9 @@ def write_plan_workbook(forecast: pd.DataFrame, plan: dict) -> bytes:
 
 
 def make_plan(forecast: pd.DataFrame, config: dict, progress: ProgressCallback | None = None,
-              include_workbook: bool = True) -> tuple[dict, bytes | None]:
+              include_workbook: bool = True, *, budget_cents: int | None = None,
+              require_full_coverage: bool | None = None,
+              committed_wage_cent_minutes: int = 0) -> tuple[dict, bytes | None]:
     """Turn a demand forecast into a role-level plan and optional workbook."""
     config = solver_config(config)
     with tempfile.TemporaryDirectory() as temp:
@@ -69,7 +71,8 @@ def make_plan(forecast: pd.DataFrame, config: dict, progress: ProgressCallback |
             bucket_minutes=int(config["bucket_minutes"]), minimum_hours=float(shift.get("minimum_hours", 2)),
             maximum_hours=float(shift.get("maximum_hours", 8)), start_increment_minutes=int(shift.get("start_increment_minutes", config["bucket_minutes"])),
             pre_shift_buffer_minutes=int(shift.get("pre_shift_buffer_minutes", 0)), post_shift_buffer_minutes=int(shift.get("post_shift_buffer_minutes", 0)),
-        ), fixed_coverage)
+        ), fixed_coverage, budget_cents=budget_cents, require_full_coverage=require_full_coverage,
+            committed_wage_cent_minutes=committed_wage_cent_minutes)
         if not include_workbook:
             if progress:
                 progress(100, "Staffing plan ready")
@@ -83,7 +86,8 @@ def make_plan(forecast: pd.DataFrame, config: dict, progress: ProgressCallback |
 
 
 def run_planning_workflow(demand: pd.DataFrame, config: dict, settings: dict,
-                          progress: ProgressCallback) -> tuple[dict, dict]:
+                          progress: ProgressCallback, *, budget_cents: int | None = None,
+                          require_full_coverage: bool | None = None) -> tuple[dict, dict]:
     """Backtest, select, forecast, and solve one saved planning configuration."""
     def show_backtest_progress(completed, total, model_name, fold, fold_total):
         progress(5 + int(60 * completed / total), f"Evaluating {model_name} — period {fold} of {fold_total}")
@@ -110,7 +114,8 @@ def run_planning_workflow(demand: pd.DataFrame, config: dict, settings: dict,
     def show_plan_progress(percent, label):
         progress(78 + int(percent * 0.22), label)
 
-    plan, workbook = make_plan(forecast, config, show_plan_progress)
+    plan, workbook = make_plan(forecast, config, show_plan_progress, budget_cents=budget_cents,
+                               require_full_coverage=require_full_coverage)
     return selection, {"forecast": forecast, "plan": plan, "workbook": workbook}
 
 

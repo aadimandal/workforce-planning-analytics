@@ -21,6 +21,7 @@ import os
 
 from .agent import rules_reply, run_agent
 from .answers import Reply, money, number
+from .adaptive import answer_adaptive, describe as describe_adaptive, proposal_handoff
 from .parser import Query, parse
 from .conversations import ConversationHistory
 from .workflows import ATTACHMENT, combined_request, execute_workflow, unsupported_constraint
@@ -54,6 +55,7 @@ class ChatContext(BaseModel):
     settings: dict | None = None
     run_id: str | None = None
     planning_input_id: str | None = None
+    adaptive_run_id: str | None = None
     operational_workspace_id: str | None = None
     operational_run_id: str | None = None
 
@@ -82,7 +84,7 @@ def ai_allowed(provider: Provider | None, own_data: bool) -> tuple[bool, str]:
 
 def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callable[[], Provider | None] = provider_from_env,
                  *, resolve_plan=None, authorize=None, operational=None, conversation_db=None, workspace_access=None,
-                 canonical_source=None) -> APIRouter:
+                 canonical_source=None, adaptive_result=None) -> APIRouter:
     router = APIRouter(prefix="/api/chat", tags=["chat"])
     planners, conversations, local_books = {}, {}, {}
     lock = Lock()
@@ -186,6 +188,9 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
 
     def intro(ctx, token):
         verify_workspace(ctx, token)
+        if selected := adaptive_source(ctx, token):
+            return {"reply": "Ask about this saved planning proposal.", "suggestions": [], "ai": None,
+                    "data": describe_adaptive(selected)}
         if op_target(ctx):
             result = operational(ctx.operational_workspace_id, ctx.operational_run_id, token, "summary")
             return {"reply": "Ask about this operational plan.", "suggestions": [], "ai": None, "data": op_describe(result)}
@@ -194,6 +199,16 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
         use_ai, _ = ai_allowed(provider, bool(ctx.dataset_id or ctx.planning_input_id))
         return {"reply": reply.text, "suggestions": reply.suggestions, "data": describe(planner),
                 "ai": provider.describe() if use_ai else None}
+
+    def adaptive_source(ctx, token):
+        if not ctx.adaptive_run_id:
+            return None
+        if not ctx.workspace_id or not adaptive_result or any(
+            getattr(ctx, field) is not None for field in
+            ("dataset_id", "config", "settings", "run_id", "planning_input_id", "operational_run_id", "operational_workspace_id")
+        ):
+            raise HTTPException(422, "Select only one saved adaptive plan in its workspace.")
+        return adaptive_result(ctx.workspace_id, ctx.adaptive_run_id, token)
 
     @router.post("/intro")
     def post_intro(ctx: ChatContext, request: Request, response: Response):
@@ -212,8 +227,11 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
             raise HTTPException(422, "Type a question of up to 1,000 characters.")
         token = owner(request, response)
         workspace = verify_workspace(payload, token)
+        saved_adaptive = adaptive_source(payload, token)
         op = op_target(payload)
-        if op:
+        if saved_adaptive:
+            key = fingerprint([token, workspace, payload.adaptive_run_id, "adaptive"])
+        elif op:
             key = fingerprint([token, payload.operational_workspace_id, payload.operational_run_id])
         else:
             planner, key = planner_for(payload, token)
@@ -239,7 +257,11 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 raise HTTPException(409, "The selected source has changed. Start a new conversation.")
             workflow = []
             engine = "rules"
-            if op:
+            action = None
+            if saved_adaptive:
+                reply, action = answer_adaptive(saved_adaptive, message)
+                data = describe_adaptive(saved_adaptive)
+            elif op:
                 selected = conv.get("op_run", payload.operational_run_id)
                 reply, meta = operational_answer(operational, payload.operational_workspace_id, selected, token, message)
                 if reply.run_id:
@@ -252,7 +274,13 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 own_data = bool(payload.dataset_id or payload.planning_input_id)
                 use_ai, note = ai_allowed(provider, own_data)
                 try:
-                    if combined_request(message):
+                    handoff = proposal_handoff(message, payload.run_id or conv.get("last_run_id"))
+                    if handoff and payload.planning_input_id:
+                        reply, action = handoff
+                        note = ""
+                    elif handoff and not own_data:
+                        reply = Reply("Review and approve current demand before calculating a replan or hard-budget proposal.")
+                    elif combined_request(message):
                         reply, workflow = execute_workflow(planner, q, own_data)
                     elif not own_data and ATTACHMENT.search(message.casefold()):
                         reply = Reply("Upload and activate the spreadsheet as planning demand before I calculate from it.")
@@ -301,6 +329,10 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                       "ai": provider.describe() if engine == "ai" else None, "workflow": workflow}
             if reply.run_id and payload.planning_input_id:
                 result["planning_input_id"] = payload.planning_input_id
+            if reply.run_id and saved_adaptive:
+                result["planning_input_id"] = saved_adaptive["run"]["planning_input"]["id"]
+            if action:
+                result["action"] = action
             if threads is not None:
                 context_keys = ChatContext.model_fields.keys()
                 context = payload.model_dump(include=set(context_keys), exclude_none=True)

@@ -30,7 +30,7 @@ from planning_engine.workflow import run_planning_workflow, solver_config
 from planning_scenarios import scenario_summary
 from planning_calendar import outside_operating_hours
 from coverage_rules import load_role_config, compile_requirements, compile_fixed_coverage
-from staffing_optimizer import ShiftConstraints
+from staffing_optimizer import ShiftConstraints, StaffingInfeasible
 from tabular_input import read_upload
 from backend.canonical_inputs import PlanningInputs, PlanningInputRequest
 from backend.operating_periods import install as install_operating_periods
@@ -68,6 +68,7 @@ class JobStatus(BaseModel):
     status: str
     stage: str
     error: str | None = None
+    infeasibility: dict | None = None
 
 
 class MappingRequest(BaseModel):
@@ -828,6 +829,9 @@ def complete_job(identifier, compute):
     try:
         result = compute(job_progress(identifier))
         store.update_job(identifier, status="completed", stage="Complete", **result)
+    except StaffingInfeasible as error:
+        store.update_job(identifier, status="infeasible", stage="No feasible plan",
+                         error=str(error), infeasibility=error.details)
     except HTTPException as error:
         store.update_job(identifier, status="failed", stage="Inputs changed",
                          error=error.detail if isinstance(error.detail, str) else "Review the current planning input.")
@@ -838,6 +842,12 @@ def complete_job(identifier, compute):
         logger.exception("Planning job failed")
         store.update_job(identifier, status="failed", stage="Failed",
                          error="Planning failed. Check the input and configuration; see server logs for details.")
+
+
+def submit_job(workspace_id, token, compute):
+    identifier = queued_job(workspace_id)
+    executor.submit(complete_job, identifier, compute)
+    return read_job(identifier, token)
 
 
 @app.post("/api/jobs", response_model=JobStatus, status_code=202)
@@ -887,6 +897,8 @@ def read_job(identifier, token):
 
 def job_run(identifier, token):
     job = read_job(identifier, token)
+    if job["status"] == "infeasible":
+        raise HTTPException(409, job["infeasibility"])
     if job["status"] != "completed" or "run_id" not in job:
         raise HTTPException(409, "Results are not ready.")
     return read_run(job["run_id"], token)
@@ -1001,12 +1013,17 @@ def scenario_workbook(identifier: str, label: str, http: Request):
 
 from backend.chat import build_router as build_chat_router  # noqa: E402
 from backend.business_intake import install_intake  # noqa: E402
+from backend.adaptive_planning import AdaptivePlanning, install_adaptive  # noqa: E402
+from backend.named_scheduling import install_named_scheduling  # noqa: E402
 
 install_intake(app, access, store)
+adaptive = AdaptivePlanning(store, runs, access, planning_inputs, read_run, input_reference, validate_inputs)
+install_adaptive(app, adaptive, submit_job, JobStatus)
+install_named_scheduling(app, access, read_run, guard_input)
 operational_chat = install_operating_periods(app, store, runs, access)
 app.include_router(build_chat_router(dataset_lookup=store.dataset, resolve_plan=resolve_plan, authorize=authorize_chat,
                                      operational=operational_chat, conversation_db=store, workspace_access=access,
-                                     canonical_source=selected_input))
+                                     canonical_source=selected_input, adaptive_result=adaptive.selected_result))
 
 
 # Serve the built React app (frontend/dist) from this server, so one command runs everything:

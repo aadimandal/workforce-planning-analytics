@@ -11,6 +11,7 @@ from fractions import Fraction
 from functools import reduce
 from math import gcd, lcm
 from itertools import groupby
+from numbers import Integral
 
 import numpy as np
 import pandas as pd
@@ -20,6 +21,59 @@ from scipy.sparse import coo_matrix, hstack
 
 REQUIRED_COLUMNS = {"location_id", "bucket_start", "role_id", "required_headcount", "hourly_cost", "shortage_weight"}
 FIXED_COVERAGE_COLUMNS = {"location_id", "bucket_start", "window_id", "minimum_headcount", "eligible_roles"}
+
+
+class StaffingInfeasible(ValueError):
+    """An evaluated staffing model has no schedule that satisfies its hard constraints."""
+
+    def __init__(self, code, message, *, budget_cents=None, minimum_wage_cent_minutes=None):
+        super().__init__(message)
+        minimum_cents = None if minimum_wage_cent_minutes is None else (minimum_wage_cent_minutes + 59) // 60
+        self.details = {
+            "code": code, "message": message, "solver_status": "infeasible", "budget_cents": budget_cents,
+            "minimum_wage_cent_minutes": minimum_wage_cent_minutes, "minimum_budget_cents": minimum_cents,
+            "additional_budget_cents": None if minimum_cents is None or budget_cents is None
+            else max(0, minimum_cents - budget_cents),
+        }
+
+
+def _nonnegative_integer(value, label):
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Integral) or value < 0:
+        raise ValueError(f"{label} must be a nonnegative integer.")
+    return int(value)
+
+
+def _hourly_wage_cents(value):
+    try:
+        cents = Fraction(str(value)) * 100
+    except (ValueError, ZeroDivisionError):
+        cents = Fraction(-1)
+    if cents < 0 or cents.denominator != 1:
+        raise ValueError("Hard wage accounting requires nonnegative hourly wages stated in whole cents.")
+    return cents.numerator
+
+
+def _paid_minutes(shifts):
+    minutes = (pd.to_datetime(shifts["shift_end"]) - pd.to_datetime(shifts["shift_start"])) / pd.Timedelta(minutes=1)
+    if ((~np.isfinite(minutes)) | (minutes <= 0) | (minutes % 1 != 0)).any():
+        raise ValueError("Hard wage accounting requires positive, whole-minute paid shift durations.")
+    if "paid_hours" in shifts and not np.isclose(shifts["paid_hours"], minutes / 60, rtol=0, atol=1e-9).all():
+        raise ValueError("Paid hours disagree with the recorded shift start and end.")
+    return [int(value) for value in minutes]
+
+
+def paid_wage_cent_minutes(shifts: pd.DataFrame) -> int:
+    """Exact total paid wage in USD cent-minutes, a sixtieth of one USD cent."""
+    if shifts.empty:
+        return 0
+    rates = [_hourly_wage_cents(value) for value in shifts["hourly_cost"]]
+    heads = [_nonnegative_integer(value, "Shift headcount") for value in shifts["headcount"]]
+    totals = [rate * minutes * count for rate, minutes, count in zip(rates, _paid_minutes(shifts), heads)]
+    if "estimated_labor_cost" in shifts and not np.isclose(
+        shifts["estimated_labor_cost"], [value / 6000 for value in totals], rtol=1e-12, atol=1e-9,
+    ).all():
+        raise ValueError("Modeled wages disagree with the recorded hourly wages and paid shift durations.")
+    return sum(totals)
 
 
 @dataclass(frozen=True)
@@ -215,12 +269,40 @@ def plan_result(shifts, coverage, fixed, solver_status):
     }
 
 
+def _budget_result(plan, budget_cents, committed, strict):
+    if budget_cents is not None or strict:
+        wages = paid_wage_cent_minutes(plan["shifts"])
+        total = wages + committed
+        if budget_cents is not None and total > budget_cents * 60:
+            raise RuntimeError("Selected shifts exceeded the hard budget during exact paid-time verification.")
+        plan["estimated_labor_cost"] = wages / 6000
+        plan["budget"] = {
+            "limit_cents": budget_cents, "labor_cost_cent_minutes": wages,
+            "committed_wage_cent_minutes": committed, "total_wage_cent_minutes": total,
+            "require_full_coverage": strict,
+        }
+        if strict:
+            plan["budget"]["minimum_budget_cents"] = (total + 59) // 60
+    return plan
+
+
 def optimize(requirements: pd.DataFrame, constraints: ShiftConstraints = ShiftConstraints(),
              fixed_coverage: pd.DataFrame | None = None, *,
-             full_period_roles: frozenset[str] = frozenset()) -> dict[str, pd.DataFrame | float | str]:
-    """Return a minimum-shortage, minimum-cost role-level capacity plan."""
+             full_period_roles: frozenset[str] = frozenset(), budget_cents: int | None = None,
+             require_full_coverage: bool | None = None, committed_wage_cent_minutes: int = 0) -> dict:
+    """Minimize cost after authorized shortages, under any supplied hard wage budget."""
+    if require_full_coverage is not None and type(require_full_coverage) is not bool:
+        raise ValueError("require_full_coverage must be a Boolean.")
+    if budget_cents is not None:
+        budget_cents = _nonnegative_integer(budget_cents, "Budget in cents")
+    committed = _nonnegative_integer(committed_wage_cent_minutes, "Committed paid wage units")
+    if committed and budget_cents is None:
+        raise ValueError("Committed paid wage units require a hard budget.")
+    strict = budget_cents is not None if require_full_coverage is None else require_full_coverage
+    exact_wages = budget_cents is not None or strict
     req = validate_requirements(requirements, constraints)
     fixed = validate_fixed_coverage(fixed_coverage, constraints)
+    rates = {value: _hourly_wage_cents(value) for value in req.hourly_cost.unique()} if exact_wages else {}
     if not fixed.empty:
         role_catalog = req.groupby("location_id")["role_id"].agg(set).to_dict()
         time_keys = set(zip(req.location_id, req.bucket_start))
@@ -229,6 +311,28 @@ def optimize(requirements: pd.DataFrame, constraints: ShiftConstraints = ShiftCo
                 raise ValueError("Fixed coverage references a role without a wage and availability grid at its location.")
             if (row.location_id, row.bucket_start) not in time_keys:
                 raise ValueError("Fixed coverage starts outside the location's operating grid.")
+
+    def coverage_failure():
+        return StaffingInfeasible("coverage_infeasible", "No schedule can meet the required coverage under the staffing constraints.",
+                                  budget_cents=budget_cents)
+
+    def budget_failure():
+        # A separate hard-coverage solve establishes whether any higher budget
+        # could help and the smallest budget in whole cents that can.
+        minimum = committed
+        if strict:
+            try:
+                compliant = optimize(req, constraints, fixed, full_period_roles=full_period_roles,
+                                     require_full_coverage=True)
+            except StaffingInfeasible as error:
+                raise coverage_failure() from error
+            minimum += compliant["budget"]["labor_cost_cent_minutes"]
+        return StaffingInfeasible("budget_infeasible", "No schedule satisfies the hard paid-wage budget and coverage policy.",
+                                  budget_cents=budget_cents, minimum_wage_cent_minutes=minimum)
+
+    remaining_wage_units = None if budget_cents is None else budget_cents * 60 - committed
+    if remaining_wage_units is not None and remaining_wage_units < 0:
+        raise budget_failure()
     candidates = candidate_shifts(req, constraints)
     if full_period_roles:
         if full_period_roles - set(req.role_id):
@@ -239,6 +343,8 @@ def optimize(requirements: pd.DataFrame, constraints: ShiftConstraints = ShiftCo
                   candidates.coverage_end.eq(req.bucket_start.max() + pd.Timedelta(minutes=constraints.bucket_minutes)))
         candidates = candidates.loc[entire | ~candidates.role_id.isin(full_period_roles)].reset_index(drop=True)
     if candidates.empty:
+        if strict and (req["required_headcount"].gt(0).any() or fixed["minimum_headcount"].gt(0).any()):
+            raise coverage_failure()
         coverage = req.copy()
         coverage["scheduled_headcount"] = 0
         coverage["shortage_headcount"] = coverage["required_headcount"]
@@ -246,7 +352,8 @@ def optimize(requirements: pd.DataFrame, constraints: ShiftConstraints = ShiftCo
         fixed["shortage_headcount"] = fixed["minimum_headcount"]
         shifts = candidates.assign(headcount=pd.Series(dtype=int), estimated_labor_cost=pd.Series(dtype=float),
                                    hourly_cost=pd.Series(dtype=float), active_hours=pd.Series(dtype=float))
-        return plan_result(shifts, coverage, fixed, "no_candidate_shifts")
+        plan = plan_result(shifts, coverage, fixed, "optimal" if exact_wages else "no_candidate_shifts")
+        return _budget_result(plan, budget_cents, committed, strict)
 
     shift_count, bucket_count = len(candidates), len(req)
     # A duplicate of a candidate above every eligible floor cannot improve
@@ -290,26 +397,46 @@ def optimize(requirements: pd.DataFrame, constraints: ShiftConstraints = ShiftCo
     if fixed_count:
         base_constraints.append(LinearConstraint(fixed_constraint_matrix, fixed["minimum_headcount"].to_numpy(dtype=float), np.inf))
     weights = req["shortage_weight"].to_numpy(dtype=float)
-    shortage_weights = integer_objective(np.concatenate([weights, np.ones(fixed_count)]))
-    stage_one_cost = np.concatenate([np.zeros(shift_count), shortage_weights])
-    bounds = Bounds(np.zeros(shift_count + bucket_count + fixed_count), np.concatenate([upper_shifts, lower, fixed["minimum_headcount"].to_numpy(dtype=float)]))
-    integrality = np.ones(shift_count + bucket_count + fixed_count)
-    stage_one = milp(c=stage_one_cost, integrality=integrality, bounds=bounds, constraints=base_constraints, options={"mip_rel_gap": 0})
-    if not stage_one.success:
-        raise RuntimeError(f"Stage 1 optimization failed: {stage_one.message}")
-    optimal_shortage = float(np.dot(stage_one_cost[shift_count:], np.rint(stage_one.x[shift_count:])))
-
+    shortage_count = bucket_count + fixed_count
+    shortage_bound = np.zeros(shortage_count) if strict else np.concatenate([lower, fixed["minimum_headcount"].to_numpy(dtype=float)])
+    bounds = Bounds(np.zeros(shift_count + shortage_count), np.concatenate([upper_shifts, shortage_bound]))
+    integrality = np.ones(shift_count + shortage_count)
     role_cost = req.groupby(["location_id", "role_id"])["hourly_cost"].first().to_dict()
     wages = np.array([role_cost[row.location_id, row.role_id] for row in candidates.itertuples(index=False)])
     labor_cost = candidates.paid_hours.to_numpy() * wages
-    paid_minutes = ((candidates.shift_end - candidates.shift_start) / pd.Timedelta(minutes=1)).to_numpy()
-    cost_units = integer_objective(wages) * paid_minutes
-    shortage_limit = coo_matrix((shortage_weights, (np.zeros(bucket_count + fixed_count), np.arange(shift_count, shift_count + bucket_count + fixed_count))),
-                                shape=(1, shift_count + bucket_count + fixed_count))
-    stage_two_constraints = base_constraints + [LinearConstraint(shortage_limit, -np.inf, optimal_shortage)]
-    stage_two = milp(c=np.concatenate([cost_units, np.zeros(bucket_count + fixed_count)]), integrality=integrality,
+    if exact_wages:
+        exact_costs = [rates[wage] * minutes for wage, minutes in zip(wages, _paid_minutes(candidates))]
+        divisor = reduce(gcd, exact_costs, 0) or 1
+        scaled_costs = [cost // divisor for cost in exact_costs]
+        max_cost = sum(cost * int(upper) for cost, upper in zip(scaled_costs, upper_shifts))
+        # Keep the integer cost comparison in the solver's supported numerical range.
+        if max(scaled_costs, default=0) >= (1 << 49) or max_cost >= (1 << 49):
+            raise ValueError("Hard wage accounting exceeds the solver's supported integer-cost range.")
+        cost_units = np.array(scaled_costs, dtype=float)
+        if remaining_wage_units is not None and remaining_wage_units // divisor < max_cost:
+            cap = np.concatenate([cost_units, np.zeros(shortage_count)])
+            base_constraints.append(LinearConstraint(cap, -np.inf, remaining_wage_units // divisor))
+    else:
+        paid_minutes = ((candidates.shift_end - candidates.shift_start) / pd.Timedelta(minutes=1)).to_numpy()
+        cost_units = integer_objective(wages) * paid_minutes
+
+    stage_two_constraints = base_constraints
+    if not strict:
+        shortage_weights = integer_objective(np.concatenate([weights, np.ones(fixed_count)]))
+        stage_one_cost = np.concatenate([np.zeros(shift_count), shortage_weights])
+        stage_one = milp(c=stage_one_cost, integrality=integrality, bounds=bounds, constraints=base_constraints,
+                         options={"mip_rel_gap": 0})
+        if not stage_one.success:
+            raise RuntimeError(f"Stage 1 optimization failed: {stage_one.message}")
+        optimal_shortage = float(np.dot(shortage_weights, np.rint(stage_one.x[shift_count:])))
+        shortage_limit = coo_matrix((shortage_weights, (np.zeros(shortage_count), np.arange(shift_count, shift_count + shortage_count))),
+                                    shape=(1, shift_count + shortage_count))
+        stage_two_constraints = base_constraints + [LinearConstraint(shortage_limit, -np.inf, optimal_shortage)]
+    stage_two = milp(c=np.concatenate([cost_units, np.zeros(shortage_count)]), integrality=integrality,
                      bounds=bounds, constraints=stage_two_constraints, options={"mip_rel_gap": 0})
     if not stage_two.success:
+        if strict and stage_two.status == 2:
+            raise coverage_failure() if budget_cents is None else budget_failure()
         raise RuntimeError(f"Stage 2 optimization failed: {stage_two.message}")
 
     quantities = np.rint(stage_two.x[:shift_count]).astype(int)
@@ -325,7 +452,9 @@ def optimize(requirements: pd.DataFrame, constraints: ShiftConstraints = ShiftCo
     fixed["scheduled_headcount"] = np.asarray(fixed_matrix @ quantities).reshape(-1).astype(int)
     fixed["shortage_headcount"] = (fixed["minimum_headcount"] - fixed["scheduled_headcount"]).clip(lower=0)
     realized = np.concatenate([coverage["shortage_headcount"], fixed["shortage_headcount"]])
-    if (np.dot(shortage_weights, realized) != optimal_shortage or (scheduled > req["maximum_headcount"]).any()
+    shortage_failure = realized.any() if strict else np.dot(shortage_weights, realized) != optimal_shortage
+    if (shortage_failure or (scheduled > req["maximum_headcount"]).any()
             or abs(np.dot(cost_units, quantities) - stage_two.fun) >= 0.5):
         raise RuntimeError("Selected shifts failed verification against the objectives or staffing caps.")
-    return plan_result(shifts.reset_index(drop=True), coverage, fixed, "optimal")
+    plan = plan_result(shifts.reset_index(drop=True), coverage, fixed, "optimal")
+    return _budget_result(plan, budget_cents, committed, strict)
