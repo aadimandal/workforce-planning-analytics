@@ -79,6 +79,27 @@ SCHEMA = (
 )
 
 
+def named_diagnosis(failure):
+    status, code = failure["solver_status"], failure["code"]
+    if status != "infeasible":
+        return {"conclusion": "undetermined"}
+    descriptions = {
+        "protected_commitment_conflict": "An exact approved assignment conflicts with the current scope or workforce evidence.",
+        "protected_wages_exceed_cap": "Protected assignment wages alone exceed the cap.",
+        "committed_obligations_exceed_cap": "Protected assignment wages and confirmed cancellation pay exceed the cap.",
+        "budget_infeasible": "The wage cap conflicts with the selected coverage policy and hard roster constraints.",
+        "workforce_infeasible": "The roster and staffing requirements are infeasible before the wage cap can provide a remedy.",
+    }
+    diagnosis = {
+        "conclusion": "proven_infeasible",
+        "conflicting_group": descriptions.get(code, failure["reason"]),
+        "unchanged_constraints": "Protected commitments, employee eligibility and approved work limits",
+    }
+    if failure.get("budget", {}).get("minimum_budget_cents") is not None:
+        diagnosis["proof"] = "The solver established the minimum paid wages under the selected policy."
+    return diagnosis
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -351,7 +372,9 @@ class Workforce:
         with self.db.transaction(write=False):
             self.fresh(workspace, token, spec, evidence["id"], previous["schedule"] if previous else None)
         if solved["solver_status"] != "optimal":
-            return {key: value for key, value in solved.items() if key != "experimental"}
+            failure = {key: value for key, value in solved.items() if key != "experimental"}
+            failure["diagnosis"] = named_diagnosis(failure)
+            return failure
 
         result = json.loads(dumps({name: records(value) if isinstance(value, pd.DataFrame) else value for name, value in solved.items()
                                   if name != "experimental"}))

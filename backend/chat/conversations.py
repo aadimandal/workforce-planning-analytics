@@ -107,6 +107,19 @@ class ConversationHistory:
                              {"role": "assistant", "text": reply["reply"], "reply": reply}))
         return {**summary(row), "context": json.loads(row["context_json"]), "messages": messages}
 
+    def budget_formulation(self, token, workspace, reference):
+        with self.database.transaction(write=False) as conn:
+            self.owned(conn, token, workspace, reference.conversation_id)
+            row = conn.execute(
+                """SELECT json_extract(reply_json, '$.action.formulation') AS formulation
+                   FROM chat_turns WHERE conversation_id=?
+                   AND json_extract(reply_json, '$.action.formulation.id')=?""",
+                (reference.conversation_id, reference.formulation_id),
+            ).fetchone()
+        if row is None:
+            raise HTTPException(404, "Budget formulation unavailable.")
+        return json.loads(row["formulation"])
+
     def update(self, token, workspace, identifier, title, archived):
         with self.database.transaction() as conn:
             row = self.owned(conn, token, workspace, identifier)

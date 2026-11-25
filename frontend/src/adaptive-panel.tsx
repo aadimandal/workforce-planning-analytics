@@ -1,6 +1,11 @@
 import {useEffect, useRef, useState} from 'react';
 import {api, json} from './studio-api';
 
+type BudgetFormulation = {
+  source: {statement: string};
+  requirements: {field: string; value: string | number | null; units: string; confirmation: string}[];
+};
+
 export type AdaptiveAction = {
   kind: 'adaptive_review';
   mode: 'budget' | 'rolling';
@@ -10,6 +15,9 @@ export type AdaptiveAction = {
   horizon_days?: number;
   location?: string;
   demand_adjustment?: {day: string; percent: number};
+  coverage_policy?: 'require_full_coverage' | 'allow_shortages';
+  formulation?: BudgetFormulation;
+  formulation_ref?: {conversation_id: string; formulation_id: string};
 };
 
 export type AdaptiveRun = {
@@ -17,7 +25,7 @@ export type AdaptiveRun = {
   scope: {start: string; end: string; location: string | null; role: string | null};
   run?: {kind?: string; parent_run_id?: string | null; planning_input?: {id: string};
     adaptive?: {protected_through?: string; next_review_on?: string; observation_cutoff_date: string; root_run_id?: string;
-      coverage_policy?: string}};
+      coverage_policy?: string}; formulation?: BudgetFormulation};
   revision?: {comparison: Record<string, unknown>; shift_changes: unknown[]};
   original_comparison?: Record<string, unknown>;
   budget?: {limit_cents: number; total_wage_cent_minutes: number; require_full_coverage: boolean};
@@ -26,7 +34,8 @@ export type AdaptiveRun = {
 type Approval = {run_id: string; protected_through: string | null};
 type Review = {status: 'proposed' | 'approved'; eligible: boolean; approval: Approval | null; current_run_id: string | null};
 type Job = {id: string; status: string; stage: string; error?: string | null;
-  infeasibility?: {minimum_budget_cents?: number; additional_budget_cents?: number}};
+  infeasibility?: {minimum_budget_cents?: number | null; additional_budget_cents?: number | null;
+    diagnosis?: {conflicting_group: string; unchanged_constraints: string; budget_increase_can_help: boolean; proof?: string}}};
 type BudgetPoint = {run_id: string; limit_cents: number; wage_cent_minutes: number; weighted_shortage: number;
   uncovered_worker_intervals: number; efficient: boolean};
 type Props = {
@@ -61,6 +70,16 @@ function Metrics({values}: {values: Record<string, unknown>}) {
   </>;
 }
 
+function RequirementTrace({formulation}: {formulation: BudgetFormulation}) {
+  return <details><summary>Requirements from chat</summary>
+    <blockquote>{formulation.source.statement}</blockquote>
+    <ul>{formulation.requirements.map(row => <li key={row.field}>
+      {row.field.replaceAll('_', ' ')} · {row.field === 'budget_cents' ? dollars(Number(row.value)) :
+        String(row.value ?? 'All approved locations').replaceAll('_', ' ')}
+    </li>)}</ul>
+  </details>;
+}
+
 export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}: Props) {
   const path = '/api/workspaces/' + encodeURIComponent(workspace) + '/adaptive';
   const eligible = !!parent?.run?.planning_input && !parent.scope.role;
@@ -83,6 +102,11 @@ export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}
   const [error, setError] = useState('');
   const [failure, setFailure] = useState<Job['infeasibility'] | null>(null);
   const task = useRef<AbortController | null>(null);
+  const keepsFormulation = !!action?.formulation_ref && action.budget_cents !== undefined &&
+    !!budget.trim() && Number(budget) === action.budget_cents / 100 &&
+    (!action.start_date || start === action.start_date) &&
+    (action.horizon_days === undefined || Number(horizon) === action.horizon_days) &&
+    (!action.coverage_policy || coverage === action.coverage_policy);
 
   useEffect(() => () => task.current?.abort(), []);
   useEffect(() => {
@@ -99,6 +123,7 @@ export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}
     setStart(action.start_date ?? '');
     setHorizon(action.horizon_days === undefined ? '' : String(action.horizon_days));
     setLocation(action.location ?? '');
+    if (action.coverage_policy) setCoverage(action.coverage_policy);
     if (action.demand_adjustment) {
       setAdjustmentDay(action.demand_adjustment.day);
       setAdjustment(String(action.demand_adjustment.percent));
@@ -150,7 +175,8 @@ export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}
         location: parent ? null : location || null,
         coverage_policy: coverage, budget_cents: amount, protect_days: parent ? Number(extra) : 0,
         prefer_existing: !!parent && prefer,
-        demand_adjustment: adjustmentDay ? {day:adjustmentDay, percent:Number(adjustment)} : null
+        demand_adjustment: adjustmentDay ? {day:adjustmentDay, percent:Number(adjustment)} : null,
+        formulation_ref: keepsFormulation ? action?.formulation_ref : undefined
       };
       let job = await api<Job>(path + '/proposals', {...json(request),signal:controller.signal});
       while (job.status === 'queued' || job.status === 'running') {
@@ -217,6 +243,8 @@ export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}
       </form>}
       {canPropose && <details open={action?.kind === 'adaptive_review' ? true : undefined}>
         <summary>{parent ? 'Propose a replan' : 'Review budget and coverage'}</summary>
+        {action?.formulation && <RequirementTrace formulation={action.formulation}/>}
+        {action?.formulation && !keepsFormulation && <p>The form revises a chat requirement. Calculating will create a separate proposal.</p>}
         <form onSubmit={event => {event.preventDefault(); void calculate();}}>
           <fieldset disabled={!!stage}>
             <div className="fields">
@@ -245,11 +273,20 @@ export function AdaptivePanel({workspace, inputId, parent, action, onRun, onAsk}
           </fieldset>
         </form>
       </details>}
+      {parent?.run?.formulation && <RequirementTrace formulation={parent.run.formulation}/>}
       {eligible && !inputId && <p>Approve the current planning input in the Data library before calculating a new proposal.</p>}
       {stage && <p role="status">{stage}…</p>}
       {error && <div role="alert"><p>{error}</p>
-        {failure?.minimum_budget_cents !== undefined && <p>Minimum feasible budget {dollars(failure.minimum_budget_cents)}.</p>}
-        {failure?.additional_budget_cents !== undefined && <p>Additional budget needed {dollars(failure.additional_budget_cents)}.</p>}
+        {failure?.diagnosis && <>
+          <p>{failure.diagnosis.conflicting_group}.</p>
+          <p>Held fixed in the test · {failure.diagnosis.unchanged_constraints}.</p>
+          {failure.diagnosis.proof && <p>{failure.diagnosis.proof}.</p>}
+          {!failure.diagnosis.budget_increase_can_help && <p>Review staffing capacity and coverage requirements before proposing another budget.</p>}
+        </>}
+        {failure?.minimum_budget_cents != null && <p>Minimum feasible budget {dollars(failure.minimum_budget_cents)}.
+          {' '}<button type="button" onClick={() => setBudget((failure.minimum_budget_cents! / 100).toFixed(2))}>Review this cap</button>
+        </p>}
+        {failure?.additional_budget_cents != null && <p>Additional budget needed {dollars(failure.additional_budget_cents)}.</p>}
       </div>}
     </div>
   </section>;

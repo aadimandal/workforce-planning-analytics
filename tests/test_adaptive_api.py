@@ -158,6 +158,56 @@ def test_budget_handoff_preserves_punctuation_and_blocks_ambiguous_or_malformed_
         assert handoff is None and not reply.facts
 
 
+def test_chat_budget_formulation_binds_solver_and_workbook():
+    with TestClient(app) as client, TestClient(app) as outsider:
+        workspace = checked(client.post("/api/workspaces"))["id"]
+        planning_input_id = approved_data(client, workspace)
+        context = {"workspace_id": workspace, "planning_input_id": planning_input_id}
+        route = f"/api/workspaces/{workspace}/adaptive/proposals"
+        for text in (
+            "The hard budget is -$4,000.",
+            "The hard budget is $4,000 and every shift must have a break.",
+            "The hard budget is $4,000 but we must spend at least $4,500.",
+            "The hard budget is $4,000 and require two cashiers every evening.",
+            "The hard budget is $4,000 in Canadian dollars.",
+        ):
+            blocked = checked(client.post("/api/chat", json={**context, "message": text}))
+            assert not blocked.get("action") and not blocked["run_id"], blocked
+
+        def compile_cap(statement):
+            reply = checked(client.post("/api/chat", json={**context, "message": statement}))
+            action = reply["action"]
+            assert action["formulation"]["source"]["statement"] == statement
+            assert action["formulation"]["requirements"][0]["confirmation"] == "required"
+            assert reply["run_id"] is None
+            return action["formulation_ref"]
+
+        request = {"planning_input_id": planning_input_id, "budget_cents": 400000,
+                   "formulation_ref": compile_cap("The hard budget is $4,000.")}
+        assert outsider.post(route, json=request).status_code == 404
+        assert client.post(route, json={**request, "budget_cents": 445100}).status_code == 422
+        failure = status(client, client.post(route, json=request))["infeasibility"]
+        assert failure["formulation_id"] == request["formulation_ref"]["formulation_id"]
+        assert failure["minimum_budget_cents"] == 445100 and failure["additional_budget_cents"] == 45100
+        assert failure["diagnosis"]["budget_increase_can_help"] is True
+
+        revised = {**request, "budget_cents": 445100,
+                   "formulation_ref": compile_cap("The hard budget is $4,451.")}
+        plan = result(client, client.post(route, json=revised))
+        trace = plan["run"]["formulation"]
+        assert trace["id"] == revised["formulation_ref"]["formulation_id"]
+        cap = trace["requirements"][0]
+        assert cap["confirmation"] == "confirmed"
+        assert cap["result"] == {"status": "satisfied", "actual_wage_cent_minutes": 26706000,
+                                 "maximum_wage_cent_minutes": 26706000}
+        assert plan["summary"]["uncovered_worker_slots"] == 0
+        workbook = load_workbook(BytesIO(client.get(plan["download_url"]).content), read_only=True)
+        try:
+            assert list(workbook["Requirement trace"].values)[1][:2] == ("budget_cents", 445100)
+        finally:
+            workbook.close()
+
+
 def test_replan_preserves_approved_hard_budget_and_coverage():
     with TestClient(app) as client:
         workspace = checked(client.post("/api/workspaces"))["id"]

@@ -35,6 +35,19 @@ class StaffingInfeasible(ValueError):
             "additional_budget_cents": None if minimum_cents is None or budget_cents is None
             else max(0, minimum_cents - budget_cents),
         }
+        if code == "coverage_infeasible":
+            self.details["diagnosis"] = {
+                "conflicting_group": "Required coverage and hard staffing constraints, with the wage cap removed",
+                "unchanged_constraints": "Operating periods, approved role and shift limits, and protected commitments",
+                "budget_increase_can_help": False,
+            }
+        elif code == "budget_infeasible":
+            self.details["diagnosis"] = {
+                "conflicting_group": "Hard wage cap and the selected coverage and commitment policy",
+                "unchanged_constraints": "Operating periods, approved role and shift limits, and protected commitments",
+                "budget_increase_can_help": minimum_cents is not None,
+                "proof": "Exact minimum under the same policy after removing only the wage cap",
+            }
 
 
 def _nonnegative_integer(value, label):

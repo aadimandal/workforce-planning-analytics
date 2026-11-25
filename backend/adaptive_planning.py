@@ -15,14 +15,23 @@ from backend.planning_runs import (
     PLAN_TABLES, PlanningRun, dumps, fingerprint, forecast_scope, planning_scope, records, run_manifest, summarize,
 )
 from backend.session_access import actor
+from backend.chat.budget_formulation import confirm_budget, solved_budget
+from backend.chat.conversations import ConversationHistory
 from planning_engine.run_export import with_run_metadata
 from planning_engine.workflow import make_plan, solver_config, write_plan_workbook
+from staffing_optimizer import StaffingInfeasible
 
 
 class DemandAdjustment(BaseModel):
     model_config = ConfigDict(extra="forbid")
     day: date
     percent: float = Field(ge=-100, le=1000, allow_inf_nan=False, strict=True)
+
+
+class BudgetFormulationReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conversation_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    formulation_id: str = Field(pattern=r"^[a-f0-9]{32}$")
 
 
 class ProposalRequest(BaseModel):
@@ -38,6 +47,7 @@ class ProposalRequest(BaseModel):
     coverage_policy: Literal["require_full_coverage", "allow_shortages"] = "require_full_coverage"
     prefer_existing: bool = Field(default=False, strict=True)
     demand_adjustment: DemandAdjustment | None = None
+    formulation_ref: BudgetFormulationReference | None = None
 
 
 class ApprovalRequest(BaseModel):
@@ -70,6 +80,7 @@ class AdaptivePlanning:
         self.read_run = read_run
         self.input_ref = input_ref
         self.validate_inputs = validate_inputs
+        self.conversations = ConversationHistory(db)
         with db.transaction() as conn:
             for statement in SCHEMA:
                 conn.execute(statement)
@@ -247,18 +258,27 @@ class AdaptivePlanning:
             "demand_adjustment": request.demand_adjustment.model_dump(mode="json") if request.demand_adjustment else None,
             "locations": [location] if location else locations,
         }
-        return approved, demand, parent, origin, start, scope, policy
+        formulation = None
+        if request.formulation_ref:
+            trace = self.conversations.budget_formulation(token, workspace, request.formulation_ref)
+            formulation = confirm_budget(trace, request, scope, policy)
+            if formulation is None:
+                raise HTTPException(422, "The reviewed form changes a requirement from chat. Review it as a separate proposal.")
+        return approved, demand, parent, origin, start, scope, policy, formulation
 
     def execute(self, workspace, token, prepared, progress):
         from planning_engine.rolling import compare_plans, replan
 
-        approved, demand, parent, origin, start, scope, policy = prepared
+        approved, demand, parent, origin, start, scope, policy, formulation = prepared
         reference = self.input_ref(approved)
         config, settings = approved["config"], approved["settings"]
         parent_id = parent.id if parent else None
         runtime = {"python": platform.python_version(), "system": platform.system(), "machine": platform.machine()}
-        key = fingerprint({"adaptive_version": 1, "scope": scope, "input": reference, "policy": policy,
-                           "parent_run_id": parent_id, "runtime": runtime})
+        identity = {"adaptive_version": 1, "scope": scope, "input": reference, "policy": policy,
+                    "parent_run_id": parent_id, "runtime": runtime}
+        if formulation:
+            identity["formulation_id"] = formulation["id"]
+        key = fingerprint(identity)
 
         def guard():
             self.access.require(token, workspace)
@@ -285,7 +305,12 @@ class AdaptivePlanning:
                                         protected_days=policy["protected_days"], progress=progress,
                                         prefer_existing=policy["prefer_existing"], locations=tuple(policy["locations"]), **options)
             else:
-                plan, _ = make_plan(forecast, config, progress, include_workbook=False, **options)
+                try:
+                    plan, _ = make_plan(forecast, config, progress, include_workbook=False, **options)
+                except StaffingInfeasible as error:
+                    if formulation:
+                        error.details["formulation_id"] = formulation["id"]
+                    raise
             run_id = uuid4().hex
             assumptions = {"confidence": settings["confidence_label"], "coverage_policy": policy["coverage_policy"],
                            "demand_adjustment": policy["demand_adjustment"], "budget_cents": policy["budget_cents"]}
@@ -295,6 +320,8 @@ class AdaptivePlanning:
                                     dataset_id=approved["dataset_id"], revision=approved["dataset_revision"], parent=parent_id)
             manifest.update(planning_input=reference, adaptive=policy, execution_runtime=runtime)
             summary = summarize(plan, forecast)
+            if formulation:
+                manifest["formulation"] = solved_budget(formulation, scope, policy, plan, summary)
             tables = {name: records(plan[name]) for name in PLAN_TABLES}
             result = {"run_id": run_id, "run": manifest, "scope": scope, "summary": summary,
                       "dataset_id": approved["dataset_id"], "dataset_revision": approved["dataset_revision"],
@@ -306,6 +333,8 @@ class AdaptivePlanning:
             sheets = {"Forecast data": result["forecast"], "Role shifts": tables["shifts"],
                       "Ordinary coverage": tables["coverage"], "Fixed coverage": tables["fixed_coverage"],
                       "Shortages": tables["shortages"]}
+            if formulation:
+                sheets["Requirement trace"] = manifest["formulation"]["requirements"]
             if revision:
                 root = self.owned_run(workspace, policy["root_run_id"], token)
                 original = (revision if root.id == parent_id else

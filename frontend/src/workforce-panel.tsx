@@ -14,7 +14,8 @@ type Comparison = {matched_dates:string[]; appended_dates:string[]; previous_mat
   previous_only_intervals:number; current_only_intervals:number; removed_assignment_ids:string[]; added_assignment_ids:string[]};
 type Plan = {schedule:Schedule; result:{assignments:Assignment[]; estimated_labor_cost:number; total_modeled_wage_cost?:number; outstanding_wage_cent_minutes?:number; paid_hours:number; active_hours:number;
   uncovered_worker_slots:number; comparison?:Comparison}};
-type Infeasible = {solver_status:string; reason?:string; budget?:{minimum_budget_cents?:number; additional_budget_cents?:number}};
+type Infeasible = {solver_status:string; reason?:string; budget?:{minimum_budget_cents?:number; additional_budget_cents?:number};
+  diagnosis?:{conclusion:string; conflicting_group?:string; unchanged_constraints?:string; proof?:string}};
 type BudgetPoint = {schedule_id:string; limit_cents:number; wage_cent_minutes:number; weighted_shortage:number; uncovered_worker_intervals:number; efficient:boolean};
 type Workforce = {roster:Roster|null; availability:Snapshot|null; schedules:Schedule[]};
 type SourceRun = {id:string; kind:string; planning_input_id:string|null; scope:{start?:string;end?:string;location?:string;role?:string|null}};
@@ -148,6 +149,10 @@ export function WorkforcePanel({workspace,planningInput,selected,onAsk}:{workspa
         <button className="primary" type="submit" disabled={!runId}>Calculate proposed roster</button>
       </fieldset></form>
       {failure&&<div role="alert"><p>{failure.reason||'No verified employee schedule is available for these inputs.'}</p>
+        {failure.diagnosis?.conclusion==='undetermined'&&<p>Feasibility remains undetermined.</p>}
+        {failure.diagnosis?.conflicting_group&&failure.diagnosis.conflicting_group!==failure.reason&&<p>{failure.diagnosis.conflicting_group}</p>}
+        {failure.diagnosis?.unchanged_constraints&&<p>Held fixed in the test · {failure.diagnosis.unchanged_constraints}.</p>}
+        {failure.diagnosis?.proof&&<p>{failure.diagnosis.proof}</p>}
         {failure.budget?.minimum_budget_cents!==undefined&&<p>Minimum feasible budget {money(failure.budget.minimum_budget_cents)}.</p>}
         {failure.budget?.additional_budget_cents!==undefined&&<p>Additional budget needed {money(failure.budget.additional_budget_cents)}.</p>}</div>}
     </section>

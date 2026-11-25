@@ -24,6 +24,7 @@ from .answers import Reply, money, number
 from .adaptive import BUDGET as ADAPTIVE_BUDGET, REPLAN, answer_adaptive, describe as describe_adaptive, proposal_handoff
 from .workforce import answer_workforce, describe_workforce
 from .availability import availability_reply, availability_request
+from .budget_formulation import reviewed_budget
 from .intent_validation import PUBLISHED_CAPABILITIES, fixed_source_problem, validate_intent
 from .parser import Query, parse
 from .conversations import ConversationHistory
@@ -346,7 +347,9 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                     elif handoff and payload.planning_input_id:
                         reply, action = handoff
                         note = ""
-                        if action and (q.role or (q.location and action['mode'] == 'rolling') or q.demand_change_pct is not None):
+                        if action and (q.role or (q.location and action['mode'] == 'rolling') or any(
+                            value is not None for value in (q.demand_change_pct, q.units_per_worker, q.role_cap)
+                        )):
                             reply = Reply('Review this scenario against the approved scope first. This chat review cannot carry the requested role, location or demand adjustment into the same proposal.')
                             action = None
                         if action and q.explicit_time:
@@ -354,6 +357,15 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                             action.update(start_date=str(start.date()), horizon_days=days)
                         if action and q.location:
                             action['location'] = q.location
+                        if action and action['mode'] == 'budget' and 'budget_cents' in action:
+                            trace = reviewed_budget(message, action, q, payload.planning_input_id)
+                            if trace is None:
+                                reply = Reply('State one exact direct-wage cap, such as “The hard budget is $500 for Monday.” '
+                                              'Review any other requirements in the workspace before calculating.')
+                                action = None
+                            elif threads is not None:
+                                action['formulation'] = trace
+                                action['formulation_ref'] = {'conversation_id': cid, 'formulation_id': trace['id']}
                     elif handoff and not own_data:
                         reply = Reply("Review and approve current demand before calculating a replan or hard-budget proposal.")
                     elif combined_request(message):

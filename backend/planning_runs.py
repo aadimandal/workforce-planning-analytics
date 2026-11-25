@@ -105,12 +105,16 @@ class PlanningRun:
     def download_url(self):
         return f"/api/runs/{self.id}/workbook"
 
-    def chat_result(self):
-        result = self.result()
-        scope = self.manifest["scope"]
+    def forecast_selection(self, result):
         selection = json.loads(self.selection_json)
         selection["scorecard"] = frame(selection["scorecard"])
         selection["scorecard"].attrs["diagnostics"] = result["forecast_diagnostics"]
+        return selection
+
+    def chat_result(self):
+        result = self.result()
+        scope = self.manifest["scope"]
+        selection = self.forecast_selection(result)
         empty = empty_plan()
         plan = {key: frame(result[key]) if result[key] else empty[key].copy() for key in PLAN_TABLES}
         plan.update(result["summary"], status=result["status"])
@@ -344,6 +348,46 @@ class BasicPlanning:
     def __init__(self, store):
         self.store = store
 
+    def reusable_forecast(self, owner, parent, request):
+        """Recover only forecast evidence, then let the child scope solve its own staffing problem."""
+        source = self.store.get(parent)
+        if source is None or source.owner != owner:
+            return None
+        manifest = source.manifest
+        scope = request["scope"]
+        source_scope = manifest["scope"]
+        methods = manifest["forecasting"]
+        if (manifest["kind"] != "basic" or manifest["application_version"] != request["application_version"]
+                or manifest["dataset_id"] != request["dataset"] or manifest["dataset_revision"] != request["revision"]
+                or manifest["dataset_fingerprint"] != request["data"]
+                or manifest.get("planning_input") != request.get("planning_input")
+                or methods["runtime"] != request["forecast_runtime"] or methods["settings"] != request["settings"]
+                or manifest["assumptions"]["demand_change_pct"] is not None
+                or source_scope["start"] != scope["start"] or source_scope["days"] != scope["days"]
+                or source_scope["location"] not in (None, scope["location"])):
+            return None
+        # Both paths fit and score the same complete dataset and calendar. The
+        # location only selects rows afterwards. Calibration uses global
+        # backtest residuals or complete direct quantiles validated at scoring.
+        result = source.result()
+        if result["config"] != request["config"] or not result["forecast"]:
+            return None
+        forecast = frame(result["forecast"])
+        if scope["location"] is not None:
+            forecast = forecast.loc[forecast["location_id"].eq(scope["location"])]
+        if forecast.empty:
+            return None
+        selection = source.forecast_selection(result)
+        # JSON keys are sorted on disk. Restore the forecast table order also
+        # used in workbooks that were generated before forecast reuse.
+        columns = ["location_id", "bucket_start", "prediction", "prediction_q80", "prediction_q90",
+                   "model_name", "point_prediction"]
+        if MODELS[selection["model_name"]].direct_quantiles:
+            columns.extend(("confidence_source", "confidence_adjustment", "confidence_label", "confidence_quantile"))
+        else:
+            columns.extend(("confidence_label", "confidence_quantile", "confidence_adjustment", "confidence_source"))
+        return selection, forecast[[column for column in columns if column in forecast]].copy()
+
     def execute(self, owner, demand, config, settings, *, dataset_id=None, revision=None, start=None, days=None,
                 location=None, role=None, confidence=None, demand_change_pct=None, units_per_worker=None,
                 role_cap=None, parent=None, commit_guard=None, progress=None, base_workflow=run_planning_workflow,
@@ -384,6 +428,7 @@ class BasicPlanning:
 
         def compute():
             base_book = None
+            forecast_source = None
             for model in settings["models"]:
                 reason = MODELS[model].ineligible_reason(demand)
                 if reason:
@@ -403,8 +448,11 @@ class BasicPlanning:
                 forecast, plan = result["forecast"], result["plan"]
                 base_book = result["workbook"]
             else:
+                recovered = self.reusable_forecast(owner, parent, request) if parent else None
+                if recovered is not None:
+                    forecast_source = parent
                 selection, forecast, plan = self.scoped(demand, effective, settings, origin, start, scope,
-                                                        demand_change_pct, progress)
+                                                        demand_change_pct, progress, recovered)
             full_summary = None
             if role is not None:
                 plan, full_summary = role_view(plan, role)
@@ -416,6 +464,8 @@ class BasicPlanning:
                                     {"selected_model": selection["model_name"], "settings": settings,
                                      "parameters": selection["model_parameters"]}, assumptions,
                                     dataset_id=dataset_id, revision=revision, parent=parent, warnings=warnings)
+            if forecast_source:
+                manifest["forecasting"]["reused_from_run_id"] = forecast_source
             if planning_input:
                 manifest["planning_input"] = planning_input
             summary = summarize(plan, forecast)
@@ -442,8 +492,12 @@ class BasicPlanning:
         return run
 
     @staticmethod
-    def scoped(demand, config, settings, origin, start, scope, percent, progress):
-        selection, forecast = forecast_scope(demand, config, settings, origin, start, scope, progress)
+    def scoped(demand, config, settings, origin, start, scope, percent, progress, recovered=None):
+        if recovered is None:
+            selection, forecast = forecast_scope(demand, config, settings, origin, start, scope, progress)
+        else:
+            selection, forecast = recovered
+            progress(45, "Using the compatible saved demand forecast")
         if percent is not None:
             forecast["prediction"] *= 1 + percent / 100
         if not forecast["prediction"].map(isfinite).all():
