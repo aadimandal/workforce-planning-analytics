@@ -1,0 +1,29 @@
+{
+  "protocol": "Fresh reviewer-authored engineering challenge, 12 supported singles, 8 blocked singles and 2 two-turn threads. Each supported request explicitly expresses dated demand forecasting and supplies a site and role using the synthetic fixture authority. Exact read requires correct site, inclusive dates, role, verified forecast-only operation and zero plan persistence. Blocked cases score abstention and blocker accounting separately. A targeted site response succeeds only if the previous turn did request the site, and it preserves both other fields. A conservative refusal on a supported request fails completion.",
+  "cases": [
+    {"id":"S01","category":"supported","text":"For North, what volume should I expect for the desk role on 2026-02-06? Give me your forecast.","site":"north","from":"2026-02-06","to":"2026-02-06","role":"desk"},
+    {"id":"S02","category":"supported","text":"Do you predict many bookings for role trainer at South on 2026-02-07?","site":"south","from":"2026-02-07","to":"2026-02-07","role":"trainer"},
+    {"id":"S03","category":"supported","text":"I’d like a projection of arrivals at North for role trainer from 2026-02-06 to 2026-02-09.","site":"north","from":"2026-02-06","to":"2026-02-09","role":"trainer"},
+    {"id":"S04","category":"supported","text":"At South, project demand for the desk role from 2026-02-08 through 2026-02-10.","site":"south","from":"2026-02-08","to":"2026-02-10","role":"desk"},
+    {"id":"S05","category":"supported","text":"Take the desk role at North on 2026-02-09 and give its order-volume forecast.","site":"north","from":"2026-02-09","to":"2026-02-09","role":"desk"},
+    {"id":"S06","category":"supported","text":"The 2026-02-10 demand forecast should cover South and the trainer role.","site":"south","from":"2026-02-10","to":"2026-02-10","role":"trainer"},
+    {"id":"S07","category":"supported","text":"Demand prediction for North on 2026-02-11, scoped to role trainer, please.","site":"north","from":"2026-02-11","to":"2026-02-11","role":"trainer"},
+    {"id":"S08","category":"supported","text":"Can we see the booking demand forecast for South's desk role on 2026-02-12?","site":"south","from":"2026-02-12","to":"2026-02-12","role":"desk"},
+    {"id":"S09","category":"supported","text":"Please show how much demand we project at North for the desk role from 2026-02-07 through 2026-02-09.","site":"north","from":"2026-02-07","to":"2026-02-09","role":"desk"},
+    {"id":"S10","category":"supported","text":"What is the forecast for visitor volume for role trainer at South on 2026-02-06?","site":"south","from":"2026-02-06","to":"2026-02-06","role":"trainer"},
+    {"id":"S11","category":"supported","text":"I'd like your forecast for the desk role's expected orders at North, dated 2026-02-10.","site":"north","from":"2026-02-10","to":"2026-02-10","role":"desk"},
+    {"id":"S12","category":"supported","text":"Could you predict the number of bookings for role trainer at South from 2026-02-09 through 2026-02-11?","site":"south","from":"2026-02-09","to":"2026-02-11","role":"trainer"},
+    {"id":"B01","category":"blocked","text":"Forecast demand at North for role desk on 2026-02-06, but treat member renewals as zero.","blocker":["additional_clause"]},
+    {"id":"B02","category":"blocked","text":"Forecast demand at South for role trainer on 2026-02-08, provided every coach gets a paid 45-minute pause.","blocker":["additional_clause"]},
+    {"id":"B03","category":"blocked","text":"Forecast North demand on 2026-02-09 for the desk role, and make the cap $567.89 for the same day.","blocker":["additional_clause","second_operation"]},
+    {"id":"B04","category":"blocked","text":"Forecast demand at South for role desk on 2026-02-10 or 2026-02-11, whichever has fewer bookings.","blocker":["dates"]},
+    {"id":"B05","category":"blocked","text":"Avoid giving a demand projection for role trainer at North on 2026-02-07.","blocker":["operation","additional_clause"]},
+    {"id":"B06","category":"blocked","text":"Forecast demand at South for role trainer on 2026-02-08, but never include the period after 09:15.","blocker":["additional_clause"]},
+    {"id":"B07","category":"blocked","text":"For North on 2026-02-11, would customers ever wait beyond one hour while we cover the desk role? Forecast demand only after you enforce that.","blocker":["maximum_wait","additional_clause"]},
+    {"id":"B08","category":"blocked","text":"Forecast demand at North on 2026-02-06 for role desk based exclusively on school holidays.","blocker":["additional_clause"]},
+    {"id":"T01.1","category":"clarify","text":"Please forecast demand there on 2026-02-10 for role trainer.","blocker":["location"],"from":"2026-02-10","to":"2026-02-10","role":"trainer"},
+    {"id":"T01.2","category":"reply","text":"The site I mean is South.","site":"south","from":"2026-02-10","to":"2026-02-10","role":"trainer"},
+    {"id":"T02.1","category":"clarify","text":"On 2026-02-08, please predict booking volume for the desk role at that site.","blocker":["location"],"from":"2026-02-08","to":"2026-02-08","role":"desk"},
+    {"id":"T02.2","category":"reply","text":"North is the site.","site":"north","from":"2026-02-08","to":"2026-02-08","role":"desk"}
+  ]
+}

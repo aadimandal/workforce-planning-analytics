@@ -1,0 +1,9 @@
+# Exact-expenditure retail service sensitivity
+
+This follow-up is exploratory. Freeze the assumptions before running the simulator. Reuse all four fixed capacity schedules from the 115% retail budget comparison. Hold the number of paid hours exactly equal in each of the 24 weeks.
+
+The source contains anonymized invoice timestamps. It has no order-release, queue, service start, abandonment or staffing data. Model each qualifying invoice as a job and use its original aggregated hour. Use the historical experiment's exact uniform-within-hour arrival and unit-mean lognormal service multiplier, with CV 0.8. Analyze service means of 15, 20 and 25 minutes, treating 20 minutes as nominal because the staffing experiment's throughput assumption is three invoices per worker-hour. Use 16 paired replications per week with seed 20261125, preserving identical paths across policies and across service assumptions.
+
+Employ the repository's existing event simulator. Weekly horizons start empty, process jobs in FCFS order, carry backlog across hours and nights, and allow preemption/resumption under staffing reductions. Record invoices that never start within the week in the denominator. Without actual duration and workflow data, this describes the effects of assumptions rather than an impact estimate.
+
+Measure first starts within 10 minutes, p95 waiting time of jobs that start, ending unfinished work and observed-volume throughput over open hours. Check all path counts and compare the event recurrence with an independent constant-capacity FCFS reference twice per week. Report paired weekly block bootstrap intervals for first-start rate differences against the seasonal baseline, without assuming independent replications within week. Do not interpret a coverage threshold as a queueing guarantee.
