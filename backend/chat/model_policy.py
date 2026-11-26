@@ -51,9 +51,10 @@ class ModelPreference(ModelChoice):
 
 
 class ChatModels:
-    def __init__(self, default_provider):
+    def __init__(self, default_provider, *, allow_external=True):
         self.local = default_provider if default_provider and default_provider.local else None
-        self.gemini = gemini_from_env()
+        self.allow_external = allow_external
+        self.gemini = gemini_from_env() if allow_external else None
         self._gemini_lock = Lock()
         self._gemini_pause = (0.0, None)
 
@@ -68,8 +69,11 @@ class ChatModels:
                     local["status"] = "available"
                 except DISCOVERY_ERRORS:
                     pass
-        return {"ollama": local, "gemini": gemini_configuration(),
+        return {"ollama": local, "gemini": self.gemini_status(),
                 "default_mode": "ollama" if model else "rules"}
+
+    def gemini_status(self):
+        return gemini_configuration() if self.allow_external else {"status": "disabled"}
 
     def select_local(self, preference):
         if preference and preference.mode == "gemini":
@@ -92,7 +96,7 @@ class ChatModels:
             if self.gemini and public_sample:
                 return self.gemini, None
             selected, _ = self.select_local(preference)
-            return selected, "ineligible" if not public_sample else gemini_configuration()["status"]
+            return selected, "ineligible" if not public_sample else self.gemini_status()["status"]
         return self.select_local(preference)
 
     def gemini_answer(self, planner, query, sample):
@@ -125,7 +129,7 @@ class ChatModels:
             if not sample:
                 external_status = "ineligible"
             elif not self.gemini:
-                external_status = gemini_configuration()["status"]
+                external_status = self.gemini_status()["status"]
             else:
                 reply, external_status = self.gemini_answer(planner, query, sample)
                 if reply:

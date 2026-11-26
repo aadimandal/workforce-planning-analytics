@@ -111,10 +111,12 @@ export function AvailabilityReview({workspace,action,onRoster}:{workspace:string
   const [release,setRelease] = useState<Release|null>(null);
   const [repair,setRepair] = useState<Repair|null>(null);
   const [frontier,setFrontier] = useState<Frontier|null>(null);
+  const [budget,setBudget] = useState('');
   const [worker,setWorker] = useState('');
   const [releaseChoice,setReleaseChoice] = useState('');
   const [busy,setBusy] = useState('');
   const [error,setError] = useState('');
+  const repairFloor = repair?.budget?.minimum_budget_cents;
   useEffect(()=>{
     if(!action.review_id) return;
     const abort = new AbortController();
@@ -127,6 +129,14 @@ export function AvailabilityReview({workspace,action,onRoster}:{workspace:string
     setError('');setBusy(task);
     try {await run()} catch(reason){setError(reason instanceof Error?reason.message:'The request failed.')}
     finally {setBusy('')}
+  }
+  function clearRepairResults() {
+    setRepair(null);
+    setFrontier(null);
+  }
+  function changeBudget(value:string) {
+    setBudget(value);
+    clearRepairResults();
   }
   async function chooseEmployee(event:React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -216,16 +226,17 @@ export function AvailabilityReview({workspace,action,onRoster}:{workspace:string
         {release.revision&&<button type="button" onClick={()=>onRoster(release.revision!.schedule_id)}>Open approved repair</button>}</p>}
       {review.status==='approved'&&(!review.impact.protected_commitments.length||release?.status==='approved')&&<form onSubmit={event=>void calculate(event)}>
         <fieldset disabled={!!busy}><legend>Compare repair proposals</legend><div className="fields">
-          <label>Repair objective <select name="objective"><option value="minimum_disruption">Minimize assignment changes</option><option value="lowest_cost">Minimize modeled wages</option><option value="minimum_affected_employees">Minimize affected employees</option></select></label>
-          <label>Optional hard wage cap in USD <input name="budget" inputMode="decimal" placeholder="Use approved cap, if set"/></label></div>
-          <div className="fields"><label>Optional maximum affected employees <input name="employee-limit" inputMode="numeric"/></label>
-            <label>Optional minimum preserved assignments <input name="retained-minimum" inputMode="numeric"/></label></div>
-          <button>Calculate repair proposal</button>
+          <label>Repair objective <select name="objective" onChange={()=>setRepair(null)}><option value="minimum_disruption">Minimize assignment changes</option><option value="lowest_cost">Minimize modeled wages</option><option value="minimum_affected_employees">Minimize affected employees</option></select></label>
+          <label>Optional hard wage cap in USD <input name="budget" inputMode="decimal" placeholder="Use approved cap, if set"
+            value={budget} onChange={event=>changeBudget(event.target.value)}/></label></div>
+          <div className="fields"><label>Optional maximum affected employees <input name="employee-limit" inputMode="numeric" onChange={clearRepairResults}/></label>
+            <label>Optional minimum preserved assignments <input name="retained-minimum" inputMode="numeric" onChange={clearRepairResults}/></label></div>
+          <div className="actions"><button>Calculate repair proposal</button>
+            {review.impact.parent_coverage_policy==='required'&&<button value="frontier">Compare cost and edits</button>}</div>
           {review.impact.parent_coverage_policy==='required'&&<details>
             <summary>Compare cost and assignment changes</summary>
-            <label>Optional assignment-change limit <input name="edit-limit" inputMode="numeric" placeholder="For the comparison only"/></label>
-            <p>The comparison uses the wage cap above, or the approved cap when blank.</p>
-            <button value="frontier">Compare cost and edits</button></details>}
+            <label>Optional assignment-change limit <input name="edit-limit" inputMode="numeric" placeholder="For the comparison only" onChange={()=>setFrontier(null)}/></label>
+            <p>The comparison uses the wage cap above, or the approved cap when blank.</p></details>}
         </fieldset>
       </form>}
       {frontier&&<RepairTradeoffs comparison={frontier}/>}
@@ -240,7 +251,13 @@ export function AvailabilityReview({workspace,action,onRoster}:{workspace:string
           {repair.result.repair.additional_modeled_wages_cent_minutes!==undefined&&<> · {money(repair.result.repair.additional_modeled_wages_cent_minutes/6000)} wage difference from the approved roster</>}.</p>}
         <button type="button" onClick={()=>onRoster(repair.schedule!.id)}>Review saved repair</button></>}
       {repair&&!repair.schedule&&<div role="alert"><p>{repair.reason||'A verified repair could not be calculated.'}</p>
-        {repair.budget?.minimum_budget_cents!==undefined&&<p>Minimum feasible budget {money(repair.budget.minimum_budget_cents/100)}.</p>}</div>}
+        {repairFloor!==undefined&&<>
+          <p>Minimum feasible budget {money(repairFloor/100)}.
+            {repair.budget?.additional_budget_cents!==undefined&&<> Add {money(repair.budget.additional_budget_cents/100)} to the tested cap to keep the required coverage.</>}</p>
+          <button type="button" disabled={!!busy} onClick={()=>changeBudget((repairFloor/100).toFixed(2))}>
+            Use {money(repairFloor/100)} as proposed cap
+          </button>
+        </>}</div>}
     </>}
   </section>;
 }

@@ -397,7 +397,7 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
  {page==='Dashboard'&&<p className="aside-note">Prefer to just ask? <button className="link" onClick={()=>setPage('Ask the planner')}>Ask the planner</button> how many people you need, when, and what it costs.</p>}
  {page==='Import data'&&<FileLibrary workspace={workspace} onMap={mapAttachment}/>}
  {page==='Employee rosters'&&<WorkforcePanel workspace={workspace} planningInput={canonicalPending?null:approvedInput?.id??null} selected={namedArtifact}
-   onAsk={id=>{chooseThread(null);setNamedChat(id)}}/>}
+   onAsk={id=>{chooseThread(null);setNamedChat(id)}} onOpenRun={openRun}/>}
  {page==='Import data'&&dataset&&!pending&&<PlanningInputReview key={dataset.id+':'+revision+':'+configVersion}
    workspace={workspace} dataset={dataset} revision={revision} configurationVersion={configVersion}
    approved={approvedInput} needsSavedSettings={needsSavedSettings} onApprove={input=>{

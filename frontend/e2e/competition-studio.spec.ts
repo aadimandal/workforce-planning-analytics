@@ -108,12 +108,10 @@ test('a blank guided studio reaches the verified wage boundary, exact paid repai
     }
     await schedule.getByRole('button',{name:'Approve reviewed roster'}).click();
     await expect(schedule.getByRole('status')).toContainText('approved');
-    await schedule.getByRole('button',{name:'Ask about this roster'}).click();
+    await schedule.getByRole('button',{name:'Report employee absences'}).click();
   });
 
   await test.step('Review two absences, authorize precise pay, compare feasible repairs and download Excel',async()=>{
-    await ask(page,'Start a disruption review.');
-    await page.getByRole('button',{name:'Continue with guided review'}).click();
     const guided=page.getByRole('region',{name:'Guided decision studio'});
     await guided.getByRole('button',{name:'Start guided review'}).click();
     for(const [index,worker,start,end] of [[1,'maria','2026-02-05','2026-02-06'],[2,'jordan','2026-02-06','2026-02-07']]){
@@ -143,10 +141,14 @@ test('a blank guided studio reaches the verified wage boundary, exact paid repai
     const cap=review.getByLabel('Optional hard wage cap in USD');
     await review.getByRole('button',{name:'Calculate repair proposal'}).click();
     await expect(review.getByRole('alert')).toContainText('Minimum feasible budget $355.00');
+    await expect(review.getByRole('alert')).toContainText('Add $35.00 to the tested cap');
     await cap.fill('354.99');
     await review.getByRole('button',{name:'Calculate repair proposal'}).click();
     await expect(review.getByRole('alert')).toContainText('Minimum feasible budget $355.00');
-    await cap.fill('355.00');
+    await review.getByRole('button',{name:'Use $355.00 as proposed cap'}).click();
+    await expect(cap).toHaveValue('355.00');
+    await expect(review.getByRole('button',{name:'Compare cost and edits'})).toBeVisible();
+    await expect(review.getByRole('region',{name:'Repair trade-offs'})).toHaveCount(0);
     await review.getByText('Compare cost and assignment changes',{exact:true}).click();
     await review.getByLabel('Optional assignment-change limit').fill('4');
     await review.getByRole('button',{name:'Compare cost and edits'}).click();

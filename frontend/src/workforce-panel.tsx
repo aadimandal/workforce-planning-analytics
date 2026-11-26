@@ -1,5 +1,6 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {api, base, json} from './studio-api';
+import {GuidedStudio} from './guided-studio';
 
 type Employee = {worker_id:string; display_name:string; hourly_wage_cents:number};
 type Availability = {kind:string; worker_id:string; location_id?:string; start?:string; end?:string; week_start?:string; outside_plan_paid_minutes?:number};
@@ -25,7 +26,8 @@ type SourceRun = {id:string; kind:string; planning_input_id:string|null; scope:{
 const money = (cents:number) => new Intl.NumberFormat(undefined,{style:'currency',currency:'USD',maximumFractionDigits:4}).format(cents/100);
 const dateTime = (timestamp:string) => timestamp.replace('T',' ').slice(0,16);
 
-export function WorkforcePanel({workspace,planningInput,selected,onAsk}:{workspace:string;planningInput:string|null;selected:string|null;onAsk:(id:string)=>void}) {
+export function WorkforcePanel({workspace,planningInput,selected,onAsk,onOpenRun}:{workspace:string;planningInput:string|null;selected:string|null;
+  onAsk:(id:string)=>void;onOpenRun:(id:string)=>void}) {
   const path = '/api/workspaces/'+encodeURIComponent(workspace)+'/workforce';
   const [data,setData] = useState<Workforce|null>(null);
   const [runs,setRuns] = useState<SourceRun[]>([]);
@@ -35,6 +37,8 @@ export function WorkforcePanel({workspace,planningInput,selected,onAsk}:{workspa
   const [protection,setProtection] = useState<string[]>([]);
   const [failure,setFailure] = useState<Infeasible|null>(null);
   const [alternatives,setAlternatives] = useState<BudgetPoint[]|null>(null);
+  const [disruption,setDisruption] = useState(false);
+  const disruptionPanel = useRef<HTMLDivElement>(null);
   const [busy,setBusy] = useState('');
   const [error,setError] = useState('');
 
@@ -55,6 +59,7 @@ export function WorkforcePanel({workspace,planningInput,selected,onAsk}:{workspa
       .catch(reason=>{if(!abort.signal.aborted) setError(reason.message)});
     return ()=>abort.abort();
   },[path,selected]);
+  useEffect(()=>{if(disruption)disruptionPanel.current?.focus()},[disruption]);
 
   async function handle(label:string, action:()=>Promise<void>) {
     setBusy(label);setError('');setFailure(null);
@@ -71,6 +76,7 @@ export function WorkforcePanel({workspace,planningInput,selected,onAsk}:{workspa
   }
   function open(result:Plan) {
     setPlan(result);
+    setDisruption(false);
     setAlternatives(null);
     setProtection(result.schedule.approval?.protected_assignment_ids??result.result.assignments.filter(shift=>shift.protected).map(shift=>shift.id));
   }
@@ -178,12 +184,15 @@ export function WorkforcePanel({workspace,planningInput,selected,onAsk}:{workspa
         {item.status} · {item.scope.start} to {item.scope.end}</button></li>)}</ul>
     </section>}
     {plan?.schedule&&<section className="review-box" aria-labelledby="workforce-review"><h2 id="workforce-review">Employee schedule</h2>
-      <p role="status">Status · {plan.schedule.status}</p>
+      <p role="status">Status · {plan.schedule.status} · {plan.schedule.scope.start} to {plan.schedule.scope.end}</p>
       <dl className="workforce-summary"><div><dt>Modeled wages</dt><dd>{money(plan.result.estimated_labor_cost*100)}</dd></div>
         <div><dt>Active hours</dt><dd>{plan.result.active_hours.toLocaleString()}</dd></div>
         <div><dt>Paid hours</dt><dd>{plan.result.paid_hours.toLocaleString()}</dd></div>
         <div><dt>Uncovered worker-intervals</dt><dd>{plan.result.uncovered_worker_slots}</dd></div></dl>
       {plan.result.outstanding_wage_cent_minutes!==undefined&&<p>Total modeled wages {money((plan.result.total_modeled_wage_cost??plan.result.estimated_labor_cost)*100)}, including {money(plan.result.outstanding_wage_cent_minutes/60)} in cancellation pay.</p>}
+      {plan.schedule.status==='approved'&&<div className="actions">
+        <button type="button" className="primary" disabled={!!busy||disruption} onClick={()=>setDisruption(true)}>Report employee absences</button>
+      </div>}
       {shifts.length?<div className="table workforce-assignments" tabIndex={0} aria-label="Employee assignments"><table><thead><tr>
         <th scope="col">Employee</th><th scope="col">Location</th><th scope="col">Role</th><th scope="col">Active shift</th>
         <th scope="col">Paid interval</th><th scope="col">Protect</th></tr></thead><tbody>{shifts.map((shift,i)=>{
@@ -214,5 +223,13 @@ export function WorkforcePanel({workspace,planningInput,selected,onAsk}:{workspa
             <td>{point.weighted_shortage}</td><td>{point.efficient?'Efficient':'Dominated'}</td></tr>)}</tbody></table></div>:<p>Calculate a proposal with a hard cap to compare tested budgets.</p>}
       </section>}
     </section>}
+    {disruption&&plan?.schedule.status==='approved'&&<div ref={disruptionPanel} tabIndex={-1}>
+      <GuidedStudio workspace={workspace} starting={{kind:'absence',source_id:plan.schedule.id}}
+        onClose={()=>setDisruption(false)} onOpenRun={onOpenRun}
+        onRoster={id=>{if(id)void handle('Opening repair',async()=>{
+          open(await api<Plan>(path+'/schedules/'+id));
+          await refresh();
+        })}}/>
+    </div>}
   </div>;
 }

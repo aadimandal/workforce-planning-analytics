@@ -238,7 +238,7 @@ class OllamaProvider(OpenAICompatibleProvider):
 
 def provider_from_env() -> Provider | None:
     load_env_file()
-    kind = os.environ.get("WPA_CHAT_PROVIDER", "ollama").strip().lower()
+    kind = os.environ.get("WPA_CHAT_PROVIDER", "disabled").strip().lower()
     if kind not in {"", "ollama"}:
         return None
     model = os.environ.get("WPA_CHAT_MODEL", "").strip() or DEFAULT_MODEL

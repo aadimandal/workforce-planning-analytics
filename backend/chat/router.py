@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from threading import Lock
 from typing import Any, Callable
@@ -28,7 +29,7 @@ from .conversations import ConversationHistory
 from .material_integrity import budget_scope_comparison, forecast_review, release_review, unsupported_queue
 from .model_policy import ChatModels, ModelPreference
 from .workflows import ATTACHMENT, blocked_workflow, combined_request, execute_workflow, unsupported_constraint
-from .providers import Provider, provider_from_env
+from .providers import Provider, load_env_file, provider_from_env
 from .requirement_language import advance_ledger, interpret_budget_turn, replace_wage_requirement
 from .planner import Planner
 
@@ -59,6 +60,7 @@ GUIDED_START = (
     ("wage", re.compile(r"\s*(?:check|start|open|review) (?:an? |the )?(?:guided )?(?:labor budget|wage budget|hard budget|budget)(?: review)?[.!?]?\s*", re.I)),
     ("forecast", re.compile(r"\s*(?:check|start|open|review) (?:an? |the )?(?:guided )?forecast scope(?: review)?[.!?]?\s*", re.I)),
 )
+STUDIO_READS = frozenset({"help", "data", "acknowledgment", "history", "settings"})
 
 
 class ChatContext(BaseModel):
@@ -108,7 +110,9 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
     lock = Lock()
     turn_locks = [Lock() for _ in range(64)]
     threads = ConversationHistory(conversation_db) if conversation_db else None
-    models = ChatModels(provider_factory())
+    load_env_file()
+    studio_only = os.environ.get("WPA_DECISION_STUDIO_ONLY") == "1"
+    models = ChatModels(None if studio_only else provider_factory(), allow_external=not studio_only)
     capabilities = capabilities or PUBLISHED_CAPABILITIES
     sample = pd.read_csv(SAMPLE, parse_dates=["bucket_start"])
 
@@ -326,8 +330,8 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                     locations = planner.locations if not (saved_workforce or saved_adaptive or op) else ()
                     reviewed = (unsupported_queue(message, key, locations) or
                                 release_review(message, key, scoped_reviews.get("protected_release"), saved_workforce))
-                    if not reviewed and not (saved_workforce or saved_adaptive or op):
-                        reviewed = ((budget_scope_comparison(message, planner, key) if payload.planning_input_id else None)
+                    if not reviewed and not (saved_workforce or saved_adaptive or op) and (payload.planning_input_id or not studio_only):
+                        reviewed = ((budget_scope_comparison(message, planner, key) if payload.planning_input_id and not studio_only else None)
                                     or forecast_review(message, planner, key, scoped_reviews.get("demand_forecast"),
                                                        approved_source=bool(payload.planning_input_id)))
             except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
@@ -351,7 +355,11 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                     data = describe(planner)
             elif saved_workforce:
                 if workforce_changes and availability_request(message):
-                    reply, action = availability_reply(workforce_changes, workspace, token, payload.workforce_schedule_id, message)
+                    if studio_only:
+                        guided = {"kind": "absence", "source_id": payload.workforce_schedule_id, "statement": message}
+                        reply = Reply("Review the employees, sites and absence dates before preparing an availability change.")
+                    else:
+                        reply, action = availability_reply(workforce_changes, workspace, token, payload.workforce_schedule_id, message)
                 else:
                     reply, action = answer_workforce(saved_workforce, message)
                 data = describe_workforce(saved_workforce)
@@ -364,6 +372,8 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                     reply = Reply("What exact USD wage cap should this review use?")
                 else:
                     reply, action = answer_adaptive(saved_adaptive, message)
+            elif op and studio_only:
+                reply, data = Reply("Open the selected operational plan in Results to review its saved calculations."), op_describe({})
             elif op:
                 selected = conv.get("op_run", payload.operational_run_id)
                 problem = fixed_source_problem(message, operational=True)
@@ -445,7 +455,7 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                         problem = "This wage review cannot enforce the added employee policy. Review it through the employee scheduling workflow before calculating."
                         ledger_update = advance_ledger(ledger, "unsupported", message, problem=problem)
                         reply = Reply(problem)
-                    elif workforce_changes and availability_request(message):
+                    elif workforce_changes and availability_request(message) and not studio_only:
                         reply, action = availability_reply(workforce_changes, workspace, token, None, message)
                         if not workspace:
                             action = None
@@ -474,6 +484,11 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                             action = None
                     elif handoff and not own_data:
                         reply = Reply("Review and approve current demand before calculating a replan or hard-budget proposal.")
+                    elif studio_only and (not q.recognized or q.intent not in STUDIO_READS or combined_request(message)):
+                        if payload.planning_input_id and q.intent in {"forecast", "peak"}:
+                            guided = {"kind": "forecast", "source_id": payload.planning_input_id, "statement": message}
+                        reply = Reply("Choose the guided forecast or budget review to confirm the site, dates and operation before calculating. "
+                                      "Use Employee rosters for a schedule change or open Results to read a saved plan.")
                     elif combined_request(message):
                         reply, workflow = execute_workflow(planner, q, own_data)
                     elif not own_data and ATTACHMENT.search(message.casefold()):
@@ -529,7 +544,9 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 result["intent_validation"] = intent.as_dict()
             if integrity:
                 result["material_integrity"] = integrity
-                if payload.planning_input_id and integrity["operation"] == "demand_forecast" and not integrity["ready"]:
+                forecast_excluded = studio_only and any(row["field"] == "operation" and row["negated"]
+                                                        for row in integrity["requirements"])
+                if payload.planning_input_id and integrity["operation"] == "demand_forecast" and not integrity["ready"] and not forecast_excluded:
                     guided = {"kind": "forecast", "source_id": payload.planning_input_id, "statement": message}
                     if threads is not None:
                         guided["conversation_ref"] = {"conversation_id": cid, "review_id": uuid4().hex}
