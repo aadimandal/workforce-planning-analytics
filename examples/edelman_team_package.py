@@ -13,13 +13,16 @@ import tarfile
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from examples.security_secret_scan import assert_release_content
+
 
 ROOT = Path(__file__).resolve().parents[1]
 STUDY = "34e154f97c093e9e3584442ad750d89c58b57f55"
 MANIFEST = "TEAM-CANDIDATE.json"
 FIXTURES = ("configuration.json", "studio.csv", "studio-roster.csv", "studio-availability.csv")
-SOURCE = (".env.example", ".gitignore", "README.md", "requirements.txt", "backend", "frontend", "src", "tests",
+SOURCE = (".env.example", ".gitignore", "README.md", "requirements.txt", "start.ps1", "Start Planner.bat", "backend", "frontend", "src", "tests",
           "examples", "configs", "data", "docs", "reports/edelman-external-validation",
+          "reports/workforce-ai-security-and-privacy",
           "reports/edelman-evidence-first-decision-studio", "reports/edelman-breakthrough",
           "reports/edelman-competition-validation")
 UNSHIPPED = {"node_modules", "dist", ".git", ".github", ".env", "outputs", "__pycache__", ".venv"}
@@ -44,6 +47,7 @@ def audit(name, contents):
         raise ValueError(f"Unexpected fixture entry {name!r}.")
     if path.suffix not in {".xlsx", ".png"} and SECRET.search(contents):
         raise ValueError(f"Possible credential material in {name!r}.")
+    assert_release_content(name, contents)
 
 
 def create(output):
