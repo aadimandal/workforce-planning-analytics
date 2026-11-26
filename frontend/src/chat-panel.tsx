@@ -15,7 +15,7 @@ type Props = {context:Context;selected:string|null;provider?:ProviderChoice;paus
   onAdaptiveReview:(action:AdaptiveAction)=>void;onMapFile:(file:File,sheet:string|null,columns:Columns)=>void;onBusinessSettings:()=>void;onWorkforceReview:(id?:string)=>void};
 type Retry = {requestId:string;conversationId:string|null;context:Context;text:string;provider?:ProviderChoice};
 type Entry = Message & {profile?:Profile;proposal?:Proposal;action?:ChatAction;workingSteps?:ChatReply['workflow'];
-  requirementLedger?:ChatReply['requirement_ledger'];retry?:Retry};
+  requirementLedger?:ChatReply['requirement_ledger'];integrity?:ChatReply['material_integrity'];retry?:Retry};
 const COLORS = ['#ab5137', '#568272', '#6d7296', '#ba8e48'];
 const NEUTRAL = '#B7C1CE';
 const seriesColor = (name:string, j:number) => /average|usual|recent|last/i.test(name) ? NEUTRAL : COLORS[j % COLORS.length];
@@ -95,7 +95,23 @@ function ReplyText({text}:{text:string}){
 function assistant(reply:ChatReply,id:number):Entry{
   return {id,from:'planner',text:reply.reply,blocks:reply.blocks,suggestions:reply.suggestions,run_id:reply.run_id,source_evidence:reply.source_evidence,
     facts:reply.facts,scope:reply.scope,assumptions:reply.assumptions,download:reply.download_url?base+reply.download_url:null,time:'',engine:reply.engine,ai:reply.ai,
-    model_status:reply.model_status,workingSteps:reply.workflow,action:reply.action,requirementLedger:reply.requirement_ledger};
+    model_status:reply.model_status,workingSteps:reply.workflow,action:reply.action,requirementLedger:reply.requirement_ledger,
+    integrity:reply.material_integrity};
+}
+function RequirementReview({review}:{review:NonNullable<ChatReply['material_integrity']>}){
+  function value(term:typeof review.requirements[number]){
+    if(term.units==='USD cents'&&typeof term.value==='number')return new Intl.NumberFormat(undefined,{style:'currency',currency:'USD'}).format(term.value/100);
+    if(Array.isArray(term.value))return term.value.length?Array.from(new Set(term.value)).join(' to '):'All locations';
+    return term.value==null?'':String(term.value);
+  }
+  return <details open={!review.ready}><summary>{review.ready?'Verified requirements':'Requirements to review'}</summary>
+    <dl className="mapping-list">{review.requirements.map(term=><React.Fragment key={term.field}>
+      <dt>{term.field.replaceAll('_',' ')}</dt>
+      <dd>{[value(term),term.validation_status.replaceAll('_',' ')].filter(Boolean).join(' · ')}
+        {term.validation_status!=='supported'&&<blockquote>{Array.from(term.source_statement).slice(...term.source_span).join('')}</blockquote>}
+      </dd>
+    </React.Fragment>)}</dl>
+  </details>;
 }
 function supersededReview(action:ChatAction, ledger:ChatReply['requirement_ledger']){
   return action.mode==='budget'&&!!action.formulation_ref&&!!ledger&&
@@ -234,6 +250,7 @@ export function ChatPanel({context,selected,provider,paused,onReply,onOpenRun,on
             {!!Object.keys(m.assumptions??{}).length&&<dl className="mapping-list">{Object.entries(m.assumptions!).map(([k,v])=><React.Fragment key={k}><dt>{k.replaceAll('_',' ')}</dt><dd>{typeof v==='object'?JSON.stringify(v):String(v)}</dd></React.Fragment>)}</dl>}
             {!!m.facts?.length&&<Table block={{type:'table',title:'Verified plan metrics',columns:['Metric','Value','Unit','Run'],rows:m.facts.map(f=>[f.metric.replaceAll('_',' '),f.value,f.unit,f.run_id])}}/>}</details>}
           {!!m.workingSteps?.length&&<details><summary>Workflow steps</summary><ul>{m.workingSteps.map((s,i)=><li key={i}>{s.label} · {s.status}</li>)}</ul></details>}
+          {m.integrity&&<RequirementReview review={m.integrity}/>}
           {m.action?.mode==='availability'&&<AvailabilityReview workspace={workspace} action={m.action} onRoster={onWorkforceReview}/>}
           {m.action&&m.action.mode!=='availability'&&(supersededReview(m.action,latestLedger)?<p>Earlier wage review</p>:<button type="button" onClick={()=>{
             if(m.action?.mode==='workforce')onWorkforceReview(m.action.schedule_id);

@@ -72,12 +72,19 @@ def build_workforce_workbook(schedule, result, provenance, roster, approval=None
     ]
     if result.get("budget"):
         overview_rows.append(("Hard wage cap (USD)", result["budget"]["limit_cents"] / 100))
+    if check := result.get("decision_verification"):
+        if check["remaining_wage_cent_minutes"] is not None:
+            overview_rows.append(("Remaining wage budget (USD)", check["remaining_wage_cent_minutes"] / 6000))
+        if "employees_with_assignment_changes" in result.get("repair", {}):
+            overview_rows.append(("Employees with added or removed assignments", result["repair"]["employees_with_assignment_changes"]))
     if "outstanding_wage_cent_minutes" in result:
         overview_rows.extend([
             ("Declared cancellation pay (USD)", result["outstanding_wage_cent_minutes"] / 6000),
             ("Total modeled wage cost including cancellation pay (USD)", result["total_wage_cent_minutes"] / 6000),
         ])
     overview = sheet("Schedule overview", ("Measure", "Value"), overview_rows)
+    if check:
+        sheet("Decision verification", ("Check", "Verified value"), ((key.replace("_", " "), value) for key, value in check.items()))
     for cell in overview["A"][1:]:
         if "USD" in cell.value:
             overview.cell(cell.row, 2).number_format = (EXACT_WAGE_FORMAT if cell.value.startswith("Total modeled")

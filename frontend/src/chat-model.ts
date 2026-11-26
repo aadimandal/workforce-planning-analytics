@@ -10,7 +10,10 @@ export type DataInfo = {label:string; history_end:string; plan_start:string; pla
 export type RunFact = {run_id:string; metric:string; value:number; unit:string; scope:Record<string,unknown>; comparison?:string};
 export type Provenance = {source_evidence?:{kind?:string;fingerprint?:string}; run_id?:string|null; facts?:RunFact[]; scope?:Record<string,unknown>; assumptions?:Record<string,unknown>};
 export type ChatAction = AdaptiveAction | AvailabilityAction | {mode:'workforce';schedule_id?:string};
+export type MaterialIntegrity = {operation:string; semantic:string; ready:boolean; operational?:Record<string,unknown>|null;
+  requirements:{field:string;source_statement:string;source_span:[number,number];value:unknown;units:string;validation_status:string}[]};
 export type ChatReply = Provenance & {conversation_id:string; action?:ChatAction;
+  material_integrity?:MaterialIntegrity;
   requirement_ledger?:{active_formulation_id:string|null};
   workflow?:{operation:string;label:string;status:'completed'|'blocked'|'failed'|'skipped';run_id?:string|null}[];
   reply:string; blocks:Block[]; suggestions:string[]; download_url:string|null; data:DataInfo; understood:string[];

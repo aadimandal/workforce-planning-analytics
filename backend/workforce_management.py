@@ -17,6 +17,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import Field, ValidationError, model_validator
 
+from backend.decision_verification import DecisionMismatch, verify_named_result
 from backend.named_scheduling import compile_named_source
 from backend.planning_runs import PlanningRun, dumps, fingerprint, records
 from backend.session_access import actor
@@ -454,8 +455,9 @@ class Workforce:
             options = {"budget_cents": budget}
             if outstanding:
                 options["outstanding_wage_cent_minutes"] = outstanding
-            if spec.repair_objective == "minimum_disruption":
-                options["repair_reference"] = self.repair_reference(previous)
+            repair_reference = self.repair_reference(previous) if spec.repair_objective == "minimum_disruption" else None
+            if repair_reference is not None:
+                options["repair_reference"] = repair_reference
             solved = solve_named(requirements, workforce, constraints, fixed, **options)
         with self.db.transaction(write=False):
             self.fresh(workspace, token, spec, evidence["id"], previous["schedule"] if previous else None)
@@ -463,6 +465,11 @@ class Workforce:
             failure = {key: value for key, value in solved.items() if key != "experimental"}
             failure["diagnosis"] = named_diagnosis(failure)
             return failure
+        try:
+            decision_check = verify_named_result(solved, requirements, fixed, constraints, workforce, budget, obligations,
+                                                 repair_reference=repair_reference)
+        except DecisionMismatch as error:
+            raise HTTPException(409, f"Named decision verification failed before saving the proposal. {error}") from error
 
         result = json.loads(dumps({name: records(value) if isinstance(value, pd.DataFrame) else value for name, value in solved.items()
                                   if name != "experimental"}))
@@ -484,9 +491,15 @@ class Workforce:
                 result["repair"] = {"reference_assignments": len(old), "preserved_assignments": len(old & new),
                                     "removed_assignments": len(old - new), "added_assignments": len(new - old),
                                     "changed_assignments": len(old ^ new)}
-            result["repair"].update(affected_employee_ids=sorted({row["worker_id"] for row in change["impact"]["affected_assignments"]}),
+            prior_workers = {row["id"]: row["worker_id"] for row in previous["result"]["assignments"]}
+            current_workers = {row["id"]: row["worker_id"] for row in result["assignments"]}
+            affected = {prior_workers[key] for key in prior_workers.keys() - current_workers.keys()} | {
+                current_workers[key] for key in current_workers.keys() - prior_workers.keys()}
+            result["repair"].update(employees_with_assignment_changes=len(affected),
+                                    affected_employee_ids=sorted({row["worker_id"] for row in change["impact"]["affected_assignments"]}),
                                     additional_modeled_wages_cent_minutes=result["labor_cost_sixtieth_cents"] + outstanding
                                     - previous["result"].get("total_wage_cent_minutes", previous["result"]["labor_cost_sixtieth_cents"]))
+        result["decision_verification"] = decision_check
         identifier = uuid4().hex
         schedule = {"id": identifier, "source_run_id": source.id, "parent_schedule_id": spec.parent_schedule_id,
                     "root_schedule_id": previous["schedule"]["root_schedule_id"] if previous else identifier,
@@ -501,6 +514,7 @@ class Workforce:
                       "workweek_start_weekday": roster["workweek_start_weekday"], "forecast_fingerprint": fingerprint(forecast),
                       "requirements_fingerprint": fingerprint(requirements), "roster_fingerprint": roster["fingerprint"],
                       "availability_fingerprint": availability["fingerprint"], "solver": "scipy.optimize.milp (HiGHS)",
+                      "decision_verification": decision_check,
                       "scipy_version": scipy.__version__, "retained_commitments": pending, "elapsed_commitments": elapsed}
         if obligations:
             provenance["cancellation_obligations"] = obligations

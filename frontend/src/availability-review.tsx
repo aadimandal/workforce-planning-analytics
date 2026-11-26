@@ -22,7 +22,8 @@ type Review = {id:string;status:'proposed'|'approved';review_fingerprint:string;
 type Release = {id:string;status:'proposed'|'approved'|'applied'|'superseded';review_fingerprint:string;outstanding_wage_cent_minutes:number;
   revision?:{schedule_id:string}};
 type Repair = {schedule?:{id:string};result?:{estimated_labor_cost:number;total_modeled_wage_cost?:number;outstanding_wage_cent_minutes?:number;
-  uncovered_worker_slots:number;repair?:{preserved_assignments:number;changed_assignments:number}};
+  uncovered_worker_slots:number;decision_verification?:{remaining_wage_cent_minutes:number|null;verified_protected:number};
+  repair?:{preserved_assignments:number;changed_assignments:number;employees_with_assignment_changes?:number;additional_modeled_wages_cent_minutes?:number}};
   reason?:string;budget?:{minimum_budget_cents?:number;additional_budget_cents?:number}};
 type FrontierPoint = {kind:'minimum_wages'|'minimum_disruption'|'wage_allowance'|'assignment_edit_limit'; solver_status:string;
   allowance_percent:number|null; maximum_assignment_edits:number|null; wage_cap_cent_minutes:number|null; wage_cent_minutes?:number;
@@ -208,6 +209,11 @@ export function AvailabilityReview({workspace,action,onRoster}:{workspace:string
       {repair?.schedule&&repair.result&&<><p>{money(repair.result.total_modeled_wage_cost??repair.result.estimated_labor_cost)} total modeled wages · {repair.result.uncovered_worker_slots} uncovered worker-intervals.</p>
         {!!repair.result.outstanding_wage_cent_minutes&&<p>Includes {money(repair.result.outstanding_wage_cent_minutes/6000)} in confirmed cancellation pay.</p>}
         {repair.result.repair&&<p>{repair.result.repair.preserved_assignments} exact assignments preserved · {repair.result.repair.changed_assignments} removals and additions.</p>}
+        {repair.result.decision_verification&&<p>Verified against the approved roster · {repair.result.decision_verification.verified_protected} protected assignments
+          {repair.result.decision_verification.remaining_wage_cent_minutes!==null&&
+            <> · {money(repair.result.decision_verification.remaining_wage_cent_minutes/6000)} remaining wage budget</>}.</p>}
+        {repair.result.repair?.employees_with_assignment_changes!==undefined&&<p>{repair.result.repair.employees_with_assignment_changes} employees with assignment changes
+          {repair.result.repair.additional_modeled_wages_cent_minutes!==undefined&&<> · {money(repair.result.repair.additional_modeled_wages_cent_minutes/6000)} wage difference from the approved roster</>}.</p>}
         <button type="button" onClick={()=>onRoster(repair.schedule!.id)}>Review saved repair</button></>}
       {repair&&!repair.schedule&&<div role="alert"><p>{repair.reason||'A verified repair could not be calculated.'}</p>
         {repair.budget?.minimum_budget_cents!==undefined&&<p>Minimum feasible budget {money(repair.budget.minimum_budget_cents/100)}.</p>}</div>}

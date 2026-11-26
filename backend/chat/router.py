@@ -25,6 +25,7 @@ from .budget_formulation import CEILING_CUE, reviewed_budget, unquantified_wage_
 from .intent_validation import IntentValidation, PUBLISHED_CAPABILITIES, Requirement, fixed_source_problem, validate_intent
 from .parser import Query, parse
 from .conversations import ConversationHistory
+from .material_integrity import budget_scope_comparison, forecast_review, release_review, unsupported_queue
 from .model_policy import ChatModels, ModelPreference
 from .workflows import ATTACHMENT, blocked_workflow, combined_request, execute_workflow, unsupported_constraint
 from .providers import Provider, provider_from_env
@@ -304,7 +305,35 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
             action = None
             intent = None
             ledger_update = None
-            if saved_workforce:
+            integrity = None
+            scoped_reviews = conv.setdefault("material_reviews", {})
+            try:
+                locations = planner.locations if not (saved_workforce or saved_adaptive or op) else ()
+                reviewed = (unsupported_queue(message, key, locations) or
+                            release_review(message, key, scoped_reviews.get("protected_release"), saved_workforce))
+                if not reviewed and not (saved_workforce or saved_adaptive or op):
+                    reviewed = ((budget_scope_comparison(message, planner, key) if payload.planning_input_id else None)
+                                or forecast_review(message, planner, key, scoped_reviews.get("demand_forecast")))
+            except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
+                logger.warning("A source-bound review failed verification: %s", type(exc).__name__)
+                reviewed = Reply("The proposed decision did not reconcile to the reviewed source. No planning result was saved."), None
+            if reviewed:
+                reply, integrity = reviewed
+                if integrity:
+                    scoped_reviews[integrity["operation"]] = integrity
+                    if integrity["operation"] == "budget_scope_comparison" and conv.get("budget_requirement_ledger"):
+                        ledger_update = advance_ledger(conv["budget_requirement_ledger"], "ambiguous", message, problem=reply.text)
+                if saved_workforce:
+                    data = describe_workforce(saved_workforce)
+                elif saved_adaptive:
+                    data = describe_adaptive(saved_adaptive)
+                elif op:
+                    data = op_describe({})
+                else:
+                    if reply.query:
+                        conv["previous"] = reply.query
+                    data = describe(planner)
+            elif saved_workforce:
                 if workforce_changes and availability_request(message):
                     reply, action = availability_reply(workforce_changes, workspace, token, payload.workforce_schedule_id, message)
                 else:
@@ -482,6 +511,8 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 result["action"] = action
             if intent:
                 result["intent_validation"] = intent.as_dict()
+            if integrity:
+                result["material_integrity"] = integrity
             if ledger_update:
                 conv["budget_requirement_ledger"] = ledger_update
                 result["requirement_ledger"] = ledger_update

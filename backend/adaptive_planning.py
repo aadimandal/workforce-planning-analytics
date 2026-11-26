@@ -15,10 +15,11 @@ from backend.planning_runs import (
     PLAN_TABLES, PlanningRun, dumps, fingerprint, forecast_scope, planning_scope, records, run_manifest, summarize,
 )
 from backend.session_access import actor
+from backend.decision_verification import verify_wage_result
 from backend.chat.budget_formulation import confirm_budget, solved_budget
 from backend.chat.conversations import ConversationHistory
 from planning_engine.run_export import with_run_metadata
-from planning_engine.workflow import make_plan, solver_config, write_plan_workbook
+from planning_engine.workflow import compile_role_plan, make_plan, solver_config, write_plan_workbook
 from staffing_optimizer import StaffingInfeasible
 
 
@@ -334,6 +335,8 @@ class AdaptivePlanning:
             if formulation:
                 solved_formulation = {**solved_budget(formulation, scope, policy, plan, summary), "result_run_id": run_id}
                 manifest["formulation"] = solved_formulation
+                requirements, fixed, constraints = compile_role_plan(forecast, config)
+                manifest["decision_verification"] = verify_wage_result(plan, scope, policy, requirements, fixed, constraints)
             tables = {name: records(plan[name]) for name in PLAN_TABLES}
             result = {"run_id": run_id, "run": manifest, "scope": scope, "summary": summary,
                       "dataset_id": approved["dataset_id"], "dataset_revision": approved["dataset_revision"],
@@ -347,6 +350,8 @@ class AdaptivePlanning:
                       "Shortages": tables["shortages"]}
             if formulation:
                 sheets["Requirement trace"] = manifest["formulation"]["requirements"]
+                check = manifest["decision_verification"]
+                sheets["Decision verification"] = [{"check": key, "value": value} for key, value in check.items()]
             if revision:
                 root = self.owned_run(workspace, policy["root_run_id"], token)
                 original = (revision if root.id == parent_id else

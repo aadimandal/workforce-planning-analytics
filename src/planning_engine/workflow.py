@@ -48,41 +48,45 @@ def write_plan_workbook(forecast: pd.DataFrame, plan: dict) -> bytes:
         return workbook_path.read_bytes()
 
 
+def compile_role_plan(forecast, config):
+    config = solver_config(config)
+    with tempfile.TemporaryDirectory() as temp:
+        config_path = Path(temp) / "config.json"
+        config_path.write_text(json.dumps(config), encoding="utf-8")
+        roles, rules = load_role_config(config_path)
+    windows = config.get("fixed_coverage_windows", [])
+    requirements = compile_requirements(forecast, roles, rules, config.get("location_overrides"), fixed_windows=windows)
+    width = int(config["bucket_minutes"])
+    fixed = compile_fixed_coverage(forecast, windows, roles, bucket_minutes=width)
+    shift = config.get("shift_constraints", {})
+    constraints = ShiftConstraints(width, float(shift.get("minimum_hours", 2)), float(shift.get("maximum_hours", 8)),
+                                   int(shift.get("start_increment_minutes", width)), int(shift.get("pre_shift_buffer_minutes", 0)),
+                                   int(shift.get("post_shift_buffer_minutes", 0)))
+    return requirements, fixed, constraints
+
+
 def make_plan(forecast: pd.DataFrame, config: dict, progress: ProgressCallback | None = None,
               include_workbook: bool = True, *, budget_cents: int | None = None,
               require_full_coverage: bool | None = None,
               committed_wage_cent_minutes: int = 0) -> tuple[dict, bytes | None]:
     """Turn a demand forecast into a role-level plan and optional workbook."""
-    config = solver_config(config)
-    with tempfile.TemporaryDirectory() as temp:
-        if progress:
-            progress(10, "Preparing staffing requirements")
-        config_path = Path(temp) / "config.json"
-        config_path.write_text(json.dumps(config), encoding="utf-8")
-        roles, rules = load_role_config(config_path)
-        requirements = compile_requirements(forecast, roles, rules, config.get("location_overrides"),
-                                            fixed_windows=config.get("fixed_coverage_windows", []))
-        fixed_coverage = compile_fixed_coverage(forecast, config.get("fixed_coverage_windows", []), roles,
-                                                bucket_minutes=int(config["bucket_minutes"]))
-        if progress:
-            progress(40, "Solving the staffing plan")
-        shift = config.get("shift_constraints", {})
-        plan = optimize(requirements, ShiftConstraints(
-            bucket_minutes=int(config["bucket_minutes"]), minimum_hours=float(shift.get("minimum_hours", 2)),
-            maximum_hours=float(shift.get("maximum_hours", 8)), start_increment_minutes=int(shift.get("start_increment_minutes", config["bucket_minutes"])),
-            pre_shift_buffer_minutes=int(shift.get("pre_shift_buffer_minutes", 0)), post_shift_buffer_minutes=int(shift.get("post_shift_buffer_minutes", 0)),
-        ), fixed_coverage, budget_cents=budget_cents, require_full_coverage=require_full_coverage,
-            committed_wage_cent_minutes=committed_wage_cent_minutes)
-        if not include_workbook:
-            if progress:
-                progress(100, "Staffing plan ready")
-            return plan, None
-        if progress:
-            progress(85, "Writing the Excel schedule")
-        workbook = write_plan_workbook(forecast, plan)
+    if progress:
+        progress(10, "Preparing staffing requirements")
+    requirements, fixed_coverage, constraints = compile_role_plan(forecast, config)
+    if progress:
+        progress(40, "Solving the staffing plan")
+    plan = optimize(requirements, constraints, fixed_coverage, budget_cents=budget_cents,
+                    require_full_coverage=require_full_coverage, committed_wage_cent_minutes=committed_wage_cent_minutes)
+    if not include_workbook:
         if progress:
             progress(100, "Staffing plan ready")
-        return plan, workbook
+        return plan, None
+    if progress:
+        progress(85, "Writing the Excel schedule")
+    workbook = write_plan_workbook(forecast, plan)
+    if progress:
+        progress(100, "Staffing plan ready")
+    return plan, workbook
 
 
 def run_planning_workflow(demand: pd.DataFrame, config: dict, settings: dict,
