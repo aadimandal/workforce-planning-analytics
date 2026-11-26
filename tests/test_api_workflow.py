@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from backend.main import app, build_demand as original_build_demand, run_planning_workflow as original_workflow
+from backend.verification_receipts import require_bound_receipt
 from test_planning_engine_workflow import config, sample_demand
 from planning_engine.workflow import run_planning_workflow, compare_planning_protection, write_plan_workbook
 
@@ -84,7 +85,17 @@ class ApiWorkflowTest(unittest.TestCase):
             reference = write_plan_workbook(pd.DataFrame(scenario['forecast']), selected_plan)
             direct_book = load_workbook(io.BytesIO(reference), data_only=True)
             self.assertEqual(actual_book.sheetnames, direct_book.sheetnames + [
-                "Planning run", "Summary", "Forecast data", "Role shifts", "Ordinary coverage", "Fixed coverage", "Shortages"])
+                "Planning run", "Summary", "Forecast data", "Role shifts", "Ordinary coverage", "Fixed coverage", "Shortages",
+                "Decision verification"])
+            canonical = client.get(f'/api/runs/{scenario["run_id"]}').json()
+            receipt = canonical["decision_verification"]
+            self.assertEqual(receipt, scenario["decision_verification"])
+            self.assertEqual(require_bound_receipt(receipt, "role_capacity", canonical), receipt)
+            self.assertEqual(receipt["version"], 3)
+            exported_receipt = dict(list(actual_book["Decision verification"].values)[1:])
+            for field in ("version", "workflow", "outcome", "eligible_for_approval", "input_fingerprint",
+                          "result_fingerprint", "receipt_fingerprint"):
+                self.assertEqual(exported_receipt[field], receipt[field])
             self.assertEqual(dict(actual_book["Planning run"].values)["Run ID"], scenario["run_id"])
             export_summary = dict(actual_book["Summary"].values)
             for metric in ("paid_hours", "active_hours", "estimated_labor_cost", "uncovered_worker_slots"):

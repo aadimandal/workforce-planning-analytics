@@ -320,9 +320,9 @@ def optimize(requirements: pd.DataFrame, constraints: ShiftConstraints = ShiftCo
     if budget_cents is not None:
         budget_cents = _nonnegative_integer(budget_cents, "Budget in cents")
     committed = _nonnegative_integer(committed_wage_cent_minutes, "Committed paid wage units")
-    if committed and budget_cents is None:
-        raise ValueError("Committed paid wage units require a hard budget.")
     strict = budget_cents is not None if require_full_coverage is None else require_full_coverage
+    if committed and budget_cents is None and not strict:
+        raise ValueError("Committed paid wage units require a hard budget or exact full-coverage accounting.")
     exact_wages = budget_cents is not None or strict
     req = validate_requirements(requirements, constraints)
     fixed = validate_fixed_coverage(fixed_coverage, constraints)

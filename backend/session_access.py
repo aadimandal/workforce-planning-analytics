@@ -1,5 +1,6 @@
 """Local bearer-cookie sessions. Only token digests are retained on disk."""
 from hashlib import sha256
+import os
 from secrets import token_urlsafe
 from time import time
 
@@ -28,6 +29,8 @@ class SessionAccess:
         starts_session = request.method == "POST" and request.url.path in {
             "/api/workspaces", "/api/mappings", "/api/workspace-access/claim", "/api/chat",
         }
+        if os.environ.get("WPA_BUSINESS_PILOT") == "1":
+            starts_session = request.method == "POST" and request.url.path == "/api/workspaces"
         known = bool(token) and self.store.one("SELECT 1 FROM sessions WHERE id=? AND expires>?", (session_id, time()))
         if not known:
             token = token_urlsafe(32)

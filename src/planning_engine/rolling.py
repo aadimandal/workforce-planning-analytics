@@ -447,7 +447,7 @@ def replan(parent, forecast, config, *, start, days, protected_days, locations=N
         )
         error.details["protected_shortage_worker_intervals"] = locked_shortage
         raise error
-    locked_wage = staffing.paid_wage_cent_minutes(locked) if budget_cents is not None else 0
+    locked_wage = staffing.paid_wage_cent_minutes(locked) if budget_cents is not None or strict else 0
     if not strict and type(budget_cents) is int and 0 <= budget_cents and locked_wage > budget_cents * 60:
         raise staffing.StaffingInfeasible(
             "protected_budget", "The paid obligations for protected shifts alone exceed the labor budget.",

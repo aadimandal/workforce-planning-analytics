@@ -15,6 +15,10 @@ from statistics import median, quantiles
 import sys
 from time import perf_counter
 
+from examples.research_runtime_security import require_safe_research_runtime
+
+require_safe_research_runtime()
+
 import ortools
 from ortools.sat.python import cp_model
 import pandas as pd

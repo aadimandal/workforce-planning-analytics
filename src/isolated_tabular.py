@@ -19,7 +19,23 @@ PARSER_SLOTS = BoundedSemaphore(2)
 WORKER = Path(__file__).with_name("tabular_worker.py")
 
 
-def decode_cell(value):
+def unique_json_object(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("The file parser returned repeated JSON fields.")
+        value[key] = item
+    return value
+
+
+def decode_cell(value, *, text_limit=None):
+    if text_limit is None:
+        from tabular_input import MAX_CSV_FIELD_CHARS
+        text_limit = MAX_CSV_FIELD_CHARS
+    if isinstance(value, str) and len(value) > text_limit:
+        raise ValueError("The file parser returned an oversized text cell.")
+    if type(value) is int and (value.bit_length() > 1024 or abs(value) > sys.float_info.max):
+        raise ValueError("The file parser returned an out-of-range integer cell.")
     if isinstance(value, float) and not math.isfinite(value):
         raise ValueError("The file parser returned a nonfinite cell.")
     if isinstance(value, (str, int, float, bool)) or value is None:
@@ -28,10 +44,19 @@ def decode_cell(value):
         raise ValueError("The file parser returned an invalid cell.")
     decoders = {"datetime": datetime.fromisoformat, "date": date.fromisoformat,
                 "time": time.fromisoformat, "timedelta": lambda seconds: timedelta(seconds=seconds)}
-    if value["type"] not in decoders:
+    kind, encoded = value["type"], value["value"]
+    if not isinstance(kind, str) or kind not in decoders:
         raise ValueError("The file parser returned an unsupported cell type.")
+    if kind == "timedelta":
+        if type(encoded) not in {int, float} or (isinstance(encoded, float) and not math.isfinite(encoded)):
+            raise ValueError("The file parser returned an invalid duration cell.")
+    elif not isinstance(encoded, str) or len(encoded) > 64:
+        raise ValueError("The file parser returned an invalid date/time cell.")
     try:
-        return decoders[value["type"]](value["value"])
+        decoded = decoders[kind](encoded)
+        if kind != "timedelta" and decoded.isoformat() != encoded:
+            raise ValueError("Date/time cells must use the canonical worker representation.")
+        return decoded
     except (TypeError, ValueError, OverflowError) as error:
         raise ValueError("The file parser returned an invalid typed cell.") from error
 
@@ -58,7 +83,7 @@ def parse_isolated(name, content, *, sheet, content_type):
             try:
                 process = subprocess.Popen([sys.executable, "-I", "-B", str(WORKER)], cwd=directory,
                                            env=worker_environment(directory), stdin=subprocess.DEVNULL,
-                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
             except OSError as error:
                 raise ValueError("The isolated file parser could not start. Retry the import.") from error
             try:
@@ -81,20 +106,20 @@ def parse_isolated(name, content, *, sheet, content_type):
                     body = output.read(MAX_OUTPUT_BYTES + 1)
                 if len(body) > MAX_OUTPUT_BYTES:
                     raise ValueError("Normalized file output exceeds the 64 MiB limit.")
-                response = json.loads(body)
+                response = json.loads(body, object_pairs_hook=unique_json_object)
             except (ValueError, UnicodeError, RecursionError, OSError) as error:
                 raise ValueError("The isolated file parser returned an invalid result.") from error
             if not isinstance(response, dict) or type(response.get("ok")) is not bool:
                 raise ValueError("The isolated file parser returned an invalid result.")
             if not response["ok"]:
                 raise ValueError(str(response.get("message", "The file parser rejected this export."))[:300])
-            return validated_response(response)
+            return validated_response(response, source_format=Path(name).suffix.lower())
     finally:
         PARSER_SLOTS.release()
 
 
-def validated_response(response):
-    from tabular_input import MAX_COLUMNS, MAX_ROWS, MAX_CELLS, MAX_SHEETS
+def validated_response(response, *, source_format=None):
+    from tabular_input import MAX_COLUMNS, MAX_ROWS, MAX_CELLS, MAX_SHEETS, MAX_CSV_FIELD_CHARS, MAX_XLSX_TEXT_CHARS
 
     headers, rows, sheets, selected = (response.get(key) for key in ("columns", "rows", "sheets", "selected"))
     if (not isinstance(headers, list) or not headers or len(headers) > MAX_COLUMNS
@@ -102,12 +127,17 @@ def validated_response(response):
             or len(set(headers)) != len(headers) or not isinstance(rows, list) or len(rows) + 1 > MAX_ROWS
             or (len(rows) + 1) * len(headers) > MAX_CELLS
             or not isinstance(sheets, list) or len(sheets) > MAX_SHEETS
-            or any(not isinstance(sheet, str) or len(sheet) > 31 for sheet in sheets)
+            or any(not isinstance(sheet, str) or not sheet or len(sheet) > 31 for sheet in sheets)
+            or len(set(sheets)) != len(sheets)
             or (selected is not None and selected not in sheets)):
         raise ValueError("The file parser returned an invalid table shape.")
+    if ((source_format == ".xlsx" and (not sheets or not isinstance(selected, str)))
+            or (source_format == ".csv" and (sheets or selected is not None))):
+        raise ValueError("The file parser returned inconsistent worksheet metadata.")
+    text_limit = MAX_XLSX_TEXT_CHARS if source_format == ".xlsx" or (source_format is None and sheets) else MAX_CSV_FIELD_CHARS
     decoded = []
     for row in rows:
         if not isinstance(row, list) or len(row) != len(headers):
             raise ValueError("The file parser returned an invalid row.")
-        decoded.append([decode_cell(cell) for cell in row])
+        decoded.append([decode_cell(cell, text_limit=text_limit) for cell in row])
     return headers, decoded, sheets, selected

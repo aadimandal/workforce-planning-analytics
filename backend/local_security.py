@@ -1,5 +1,7 @@
 """Local browser boundary and bounded request buffering before application mutation."""
 import asyncio
+from ipaddress import ip_address
+import os
 from pathlib import Path
 import shutil
 from urllib.parse import urlsplit
@@ -23,6 +25,10 @@ SECURITY_HEADERS = {
         "http://127.0.0.1:5173 ws://localhost:5173 ws://127.0.0.1:5173 "
         "ws://127.0.0.1:15173; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
 }
+PILOT_SECURITY_HEADERS = {**SECURITY_HEADERS, "content-security-policy":
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
+    "img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; "
+    "base-uri 'self'; form-action 'self'"}
 
 
 class LocalSecurity:
@@ -36,11 +42,24 @@ class LocalSecurity:
             return await self.app(scope, receive, send)
         async def protected_send(message):
             if message["type"] == "http.response.start":
-                message["headers"] = [*message["headers"], *[(key.encode(), value.encode()) for key, value in SECURITY_HEADERS.items()]]
+                policy = PILOT_SECURITY_HEADERS if os.environ.get("WPA_BUSINESS_PILOT") == "1" else SECURITY_HEADERS
+                message["headers"] = [*message["headers"], *[(key.encode(), value.encode()) for key, value in policy.items()]]
             await send(message)
 
         async def reject(status, message):
             await JSONResponse({"detail": message}, status_code=status)(scope, receive, protected_send)
+
+        peer = scope.get("client")
+        local_peer = peer == ("testclient", 50000)  # In-process Starlette test transport only.
+        if peer and not local_peer:
+            try:
+                address = ip_address(peer[0])
+                local_peer = address.is_loopback or bool(getattr(address, "ipv4_mapped", None)
+                                                         and address.ipv4_mapped.is_loopback)
+            except ValueError:
+                pass
+        if not local_peer:
+            return await reject(403, "The planner accepts only direct loopback connections. Shared deployment is unsupported.")
 
         headers = {}
         single = {"host", "origin", "content-length", "content-type", "sec-fetch-site", "transfer-encoding"}
@@ -64,7 +83,10 @@ class LocalSecurity:
             return await reject(400, "Use a loopback hostname for the local planner.")
         api = scope["path"].startswith("/api/")
         origin = headers.get("origin")
-        if api and ((origin and origin not in DEV_ORIGINS | {scope.get("scheme", "http") + "://" + headers.get("host", "")})
+        origins = {scope.get("scheme", "http") + "://" + headers.get("host", "")}
+        if os.environ.get("WPA_BUSINESS_PILOT") != "1":
+            origins |= DEV_ORIGINS
+        if api and ((origin and origin not in origins)
                     or headers.get("sec-fetch-site") == "cross-site"):
             return await reject(403, "This browser origin cannot access the local planner.")
         if api and scope["method"] in {"POST", "PUT", "PATCH"} and self.database_path:

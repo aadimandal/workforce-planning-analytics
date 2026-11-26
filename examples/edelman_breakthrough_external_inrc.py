@@ -11,6 +11,10 @@ from pathlib import Path
 from time import perf_counter
 from zipfile import ZipFile
 
+from examples.research_runtime_security import require_safe_research_runtime
+
+require_safe_research_runtime()
+
 import numpy as np
 from ortools.sat.python import cp_model
 from scipy.optimize import Bounds, LinearConstraint, milp

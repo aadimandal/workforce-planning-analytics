@@ -18,6 +18,8 @@ from fastapi.responses import Response
 from pydantic import Field, ValidationError, model_validator
 
 from backend.decision_verification import DecisionMismatch, verify_named_result
+from backend.role_verification import table as verified_table, verify_role_source
+from backend.verification_receipts import bind_receipt, named_context, require_bound_receipt, verification_summary
 from backend.named_scheduling import compile_named_source
 from backend.planning_runs import PlanningRun, dumps, fingerprint, records
 from backend.session_access import actor
@@ -26,6 +28,8 @@ from backend.workforce_export import build_workforce_workbook
 from backend.workforce_inputs import (MAX_IMPORT_BYTES, TEMPLATES, parse_availability, parse_roster, validate_roster_scope,
                                       validation_message, worker_profiles)
 from planning_engine.frontier import calculate_repair_frontier
+from planning_engine.workflow import solver_config
+from staffing_optimizer import shortage_ledger, validate_fixed_coverage, validate_requirements
 from planning_engine.named import MAX_BUDGET_CENTS, MAX_CHOICES, NamedRoster, PolicyInput, ProtectedShift, solve_named, split_by_week
 
 
@@ -274,15 +278,17 @@ class Workforce:
                           (workspace, identifier))
         if row is None:
             raise HTTPException(404, "Named schedule not found in this workspace.")
-        body = self.with_status(json.loads(row["body"]))
-        return {"schedule": body, "result": json.loads(row["result"]), "provenance": json.loads(row["provenance"])}
+        result, provenance = json.loads(row["result"]), json.loads(row["provenance"])
+        body = self.with_status(json.loads(row["body"]), result)
+        return {"schedule": body, "result": result, "provenance": provenance}
 
-    def with_status(self, body):
+    def with_status(self, body, result):
         found = self.db.one("SELECT approval FROM workforce_approvals WHERE schedule_id=?", (body["id"],))
         approval = json.loads(found["approval"]) if found else None
         current = self.head(body["root_schedule_id"])
         lifecycle = ("approved" if current == body["id"] else "superseded") if approval else "proposed"
-        return {**body, "status": lifecycle, "approval": approval, "current_schedule_id": current}
+        return {**body, "status": lifecycle, "approval": approval, "current_schedule_id": current,
+                **verification_summary(result.get("decision_verification"), "named_schedule", result)}
 
     def head(self, root):
         found = self.db.one("SELECT current_schedule_id FROM workforce_heads WHERE root_schedule_id=?", (root,))
@@ -300,10 +306,10 @@ class Workforce:
         with self.db.transaction(write=False) as conn:
             self.access.require(token, workspace)
             roster, availability = self.latest(workspace, "roster"), self.latest(workspace, "availability")
-            rows = conn.execute("SELECT body FROM workforce_schedules WHERE workspace_id=? ORDER BY rowid DESC LIMIT 100",
+            rows = conn.execute("SELECT body,result FROM workforce_schedules WHERE workspace_id=? ORDER BY rowid DESC LIMIT 100",
                                 (workspace,)).fetchall()
             return {"roster": roster, "availability": availability if availability and availability["roster_id"] == roster["id"] else None,
-                    "schedules": [self.with_status(json.loads(row["body"])) for row in rows]}
+                    "schedules": [self.with_status(json.loads(row["body"]), json.loads(row["result"])) for row in rows]}
 
     def budget_alternatives(self, workspace, token, identifier):
         with self.db.transaction(write=False) as conn:
@@ -346,9 +352,24 @@ class Workforce:
             if manifest["kind"] not in {"basic", "adaptive"} or not evidence or manifest["scope"].get("role") is not None:
                 raise HTTPException(422, "Choose a saved role-capacity run from an approved input using all applicable roles.")
             approved = self.inputs.require_current(workspace, evidence["id"])
+            try:
+                require_bound_receipt(manifest.get("decision_verification"), "role_capacity", source.result())
+                verify_role_source(manifest, approved)
+                if manifest["configuration"] != solver_config(approved["config"]):
+                    raise ValueError("The source run changes the approved staffing configuration.")
+            except (ValueError, DecisionMismatch) as error:
+                raise HTTPException(409, "Use a newly verified source run with the approved staffing configuration.") from error
             roster, availability = self.active_inputs(workspace, spec.roster_id, spec.availability_id)
             parent = self.schedule(workspace, spec.parent_schedule_id) if spec.parent_schedule_id else None
             self.check_current_parent(parent["schedule"] if parent else None)
+            if parent:
+                try:
+                    receipt = require_bound_receipt(parent["result"].get("decision_verification"), "named_schedule", parent["result"])
+                    if (parent["provenance"].get("decision_verification") != receipt
+                            or parent["schedule"]["approval"].get("result_fingerprint") != fingerprint(parent["result"])):
+                        raise ValueError("The parent result differs from its approved verification evidence.")
+                except ValueError as error:
+                    raise HTTPException(409, "The parent needs a current bound verification receipt before consequential revision.") from error
         scope = manifest["scope"]
         if availability["start_date"] > scope["start"] or availability["end_date"] < scope["end"]:
             raise HTTPException(422, "Select an availability snapshot covering every date of the forecast run.")
@@ -402,11 +423,39 @@ class Workforce:
         obligations = historical_costs + ([{**entry, "release_id": release["id"], "reason": release["reason"],
                                            "release_approval_id": release["approval"]["id"]}
                                           for entry in release["commitments"]] if release else [])
+        self.validate_obligations(workspace, obligations, previous["schedule"]["root_schedule_id"] if previous else None)
         outstanding = sum(item["cancellation_pay_cents"] * 60 for item in obligations)
         if outstanding > 60 * MAX_BUDGET_CENTS:
             raise HTTPException(422, "Keep cumulative cancellation obligations within the supported wage range.")
         return ScheduleContext(source, scope, evidence, roster, availability, previous, basis, cutoff,
                                change, pending, elapsed, budget, obligations, outstanding)
+
+    def validate_obligations(self, workspace, obligations, root):
+        """Reconcile every amount to its exact independently retained release approval."""
+        seen = set()
+        for obligation in obligations:
+            key = obligation.get("release_id"), obligation.get("assignment_id")
+            if None in key or key in seen:
+                raise HTTPException(409, "Cancellation obligations need unique exact authorized release references.")
+            seen.add(key)
+            release = self.changes.read(workspace, "release", key[0])
+            event = release.get("approval")
+            body = {name: value for name, value in release.items()
+                    if name not in {"id", "created_at", "review_fingerprint", "status", "approval", "revision"}}
+            if (not event or release.get("root_schedule_id") != root
+                    or event.get("review_fingerprint") != release["review_fingerprint"]
+                    or fingerprint(body) != release["review_fingerprint"]):
+                raise HTTPException(409, "A cancellation obligation has no intact approved release in this lineage.")
+            entries = {row["assignment_id"]: row for row in release["commitments"]}
+            entry = entries.get(key[1])
+            expected = {**entry, "release_id": release["id"], "reason": release["reason"],
+                        "release_approval_id": event["id"]} if entry else None
+            approved_parent = self.db.one("SELECT approval FROM workforce_approvals WHERE schedule_id=?", (release["parent_schedule_id"],))
+            parent_approval = json.loads(approved_parent["approval"]) if approved_parent else None
+            if (obligation != expected or not parent_approval
+                    or not (parent_approval["id"] == release["parent_approval_id"] == event.get("parent_approval_id"))
+                    or next((row for row in parent_approval["commitments"] if row["id"] == key[1]), None) != entry["original"]):
+                raise HTTPException(409, "Cancellation pay or its exact original approved commitment changed.")
 
     @contextmanager
     def solver_slot(self):
@@ -429,6 +478,59 @@ class Workforce:
         elapsed = validate_elapsed_minutes(context.elapsed, paid_start.to_pydatetime(), paid_end.to_pydatetime(),
                                            context.roster, context.availability)
         return forecast, requirements, fixed, constraints, workforce, elapsed
+
+    @staticmethod
+    def verification_context(context, spec, elapsed, identifier):
+        previous = context.previous["schedule"] if context.previous else None
+        return named_context(context.source.id, context.source.result(), context.evidence, context.roster,
+            context.availability, context.scope, spec.coverage_policy, context.budget,
+            context.pending, elapsed, context.obligations,
+            parent_id=previous["id"] if previous else None,
+            parent_approval_id=previous["approval"]["id"] if previous else None,
+            repair_objective=spec.repair_objective, maximum_affected_employees=spec.maximum_affected_employees,
+            minimum_retained_assignments=spec.minimum_retained_assignments, proposal_id=identifier)
+
+    def verify_saved_schedule(self, workspace, token, identifier, found):
+        schedule, result, provenance = found["schedule"], found["result"], found["provenance"]
+        if schedule.get("id") != identifier:
+            raise DecisionMismatch("The named proposal identity changed.")
+        spec = ScheduleRequest.model_validate({key: schedule[key] for key in ScheduleRequest.model_fields if key in schedule})
+        context = self.prepare_schedule(workspace, token, spec)
+        forecast, requirements, fixed, constraints, workforce, elapsed = self.prepare_model(context, spec.coverage_policy)
+        expected = {"planning_input": context.evidence, "scope_basis": context.basis,
+            "observation_cutoff": context.cutoff, "workweek_start_weekday": context.roster["workweek_start_weekday"],
+            "forecast_fingerprint": fingerprint(forecast), "requirements_fingerprint": fingerprint(requirements),
+            "roster_fingerprint": context.roster["fingerprint"], "availability_fingerprint": context.availability["fingerprint"],
+            "retained_commitments": context.pending, "elapsed_commitments": elapsed,
+            "cancellation_obligations": context.obligations}
+        if any(provenance.get(key, [] if isinstance(value, list) else None) != value for key, value in expected.items()):
+            raise DecisionMismatch("The named proposal provenance differs from its authoritative sources.")
+        if schedule["scope"] != context.scope or schedule["budget_cents"] != context.budget:
+            raise DecisionMismatch("The saved named scope or wage cap differs from the reviewed sources.")
+        input_context = self.verification_context(context, spec, elapsed, identifier)
+        receipt = require_bound_receipt(result.get("decision_verification"), "named_schedule", result, input_context)
+        if provenance.get("decision_verification") != receipt:
+            raise DecisionMismatch("The named result and provenance carry different verification receipts.")
+        names = {row["worker_id"]: row["display_name"] for row in context.roster["employees"]}
+        for row in result["assignments"]:
+            if row.get("id") != assignment_key(row) or row.get("display_name") != names.get(row.get("worker_id")):
+                raise DecisionMismatch("A named assignment identity or employee label changed.")
+        if set(schedule["inherited_assignment_ids"]) != {row["id"] for row in context.pending}:
+            raise DecisionMismatch("The saved named proposal changed its inherited commitments.")
+        reported = dict(result)
+        reported["shifts"] = verified_table(result["assignments"])
+        ordinary = validate_requirements(requirements, constraints)
+        floors = validate_fixed_coverage(fixed, constraints)
+        reported["coverage"] = verified_table(result["coverage"], [*ordinary.columns, "scheduled_headcount", "shortage_headcount"])
+        reported["fixed_coverage"] = verified_table(result["fixed_coverage"], [*floors.columns, "scheduled_headcount", "shortage_headcount"])
+        ledger = shortage_ledger(reported["coverage"], reported["fixed_coverage"])
+        reported["shortages"] = verified_table(result["shortages"], ledger.columns).reindex(columns=ledger.columns)
+        reference = self.repair_reference(context.previous) if spec.repair_objective else None
+        metrics = verify_named_result(reported, requirements, fixed, constraints, workforce, context.budget,
+            context.obligations, repair_reference=reference,
+            maximum_affected_employees=spec.maximum_affected_employees,
+            minimum_retained_assignments=spec.minimum_retained_assignments)
+        return bind_receipt("named_schedule", result, input_context, metrics)
 
     @staticmethod
     def repair_reference(previous):
@@ -560,6 +662,8 @@ class Workforce:
             provenance["availability_formulation"] = change["formulation"]
         if guided_review:
             provenance["guided_review"] = guided_review
+        receipt = bind_receipt("named_schedule", result, self.verification_context(context, spec, elapsed, identifier), decision_check)
+        result["decision_verification"] = provenance["decision_verification"] = receipt
         workbook = build_workforce_workbook(schedule, result, provenance, roster)
         with self.db.transaction() as conn:
             self.fresh(workspace, token, spec, evidence["id"], previous["schedule"] if previous else None)
@@ -585,6 +689,10 @@ class Workforce:
             previous = schedule["approval"]
             if previous:
                 if selected == set(previous["protected_assignment_ids"]):
+                    try:
+                        require_bound_receipt(result.get("decision_verification"), "named_schedule", result)
+                    except ValueError as error:
+                        raise HTTPException(409, "This historical approval has no current bound verification receipt. Review a newly calculated proposal.") from error
                     return found
                 raise HTTPException(409, "The existing approval is immutable. Propose a new schedule to add commitments.")
             if result.get("solver_status") != "optimal" or result.get("status") != "OPTIMAL_NAMED_SCHEDULE":
@@ -603,12 +711,16 @@ class Workforce:
             inherited = {row["id"]: row for row in provenance["retained_commitments"]}
             if inherited.keys() - selected:
                 raise HTTPException(409, "This revision must retain all unelapsed protected assignments.")
+            try:
+                verification = self.verify_saved_schedule(workspace, token, identifier, found)
+            except (DecisionMismatch, ValueError, KeyError, TypeError, AttributeError) as error:
+                raise HTTPException(409, "The saved named decision failed independent approval verification.") from error
             approval_id = uuid4().hex
             approval = {"id": approval_id, "approved_at": now(), "protected_assignment_ids": sorted(selected),
                         "commitments": [inherited.get(key) or exact_commitment(assignments[key], schedule, approval_id) for key in sorted(selected)],
                         "approval_method": "authorized workspace session", "schedule_id": identifier, "roster_id": schedule["roster_id"],
                         "availability_id": schedule["availability_id"], "planning_input_id": provenance["planning_input"]["id"],
-                        "result_fingerprint": fingerprint(result)}
+                        "result_fingerprint": fingerprint(result), "decision_verification": verification}
             if schedule.get("availability_change_id"):
                 approval.update(availability_change_id=schedule["availability_change_id"], release_id=schedule["release_id"])
             workbook = build_workforce_workbook(schedule, result, provenance, roster, approval=approval)

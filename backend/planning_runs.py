@@ -52,9 +52,11 @@ def records(frame):
 
 def frame(rows):
     table = pd.DataFrame(rows)
-    for column in ("bucket_start", "shift_start", "shift_end", "coverage_start", "coverage_end"):
+    for column in ("bucket_start", "shift_start", "shift_end", "coverage_start", "coverage_end", "coverage_until"):
         if column in table:
             table[column] = pd.to_datetime(table[column], format="ISO8601")
+    if "eligible_roles" in table:
+        table["eligible_roles"] = table["eligible_roles"].map(tuple)
     return table
 
 
@@ -438,6 +440,8 @@ class BasicPlanning:
         progress = progress or (lambda *_: None)
 
         def compute():
+            from backend.role_verification import role_input_context, verify_role_plan
+            from backend.verification_receipts import bind_receipt
             base_book = None
             forecast_source = None
             for model in settings["models"]:
@@ -464,6 +468,12 @@ class BasicPlanning:
                     forecast_source = parent
                 selection, forecast, plan = self.scoped(demand, effective, settings, origin, start, scope,
                                                         demand_change_pct, progress, recovered)
+            if "continuity_shortage" not in plan:
+                fixed = plan["fixed_coverage"]
+                plan["continuity_shortage"] = (int(fixed.loc[fixed.constraint_type.eq("continuity"), "shortage_headcount"].sum())
+                                                if not fixed.empty else 0)
+            decision_metrics = verify_role_plan(plan, forecast, effective, scope, sorted(demand.location_id.unique()),
+                                               timezone=planning_input.get("timezone") if planning_input else None)
             full_summary = None
             if role is not None:
                 plan, full_summary = role_view(plan, role)
@@ -488,10 +498,26 @@ class BasicPlanning:
                           download_url=f"/api/runs/{run_id}/workbook", **summary, **tables)
             if full_summary is not None:
                 result["whole_plan_summary"] = full_summary
+            eligible = bool(planning_input and role is None and effective == original_config
+                            and decision_metrics["eligible_for_approval"])
+            if role is not None:
+                decision_metrics = {"reason": "A role projection omits other assignments needed to recount shared coverage.",
+                                    "eligible_for_approval": False}
+            receipt = bind_receipt("role_capacity", result,
+                                   role_input_context(manifest, effective, sorted(demand.location_id.unique())),
+                                   decision_metrics, eligible=eligible,
+                                   outcome=("unverified_role_projection" if role is not None else
+                                            "unverified_shortages_require_explicit_policy" if not decision_metrics["eligible_for_approval"]
+                                            else None))
+            result["decision_verification"] = manifest["decision_verification"] = receipt
             book_summary = {**summary, **{f"whole_plan_{key}": value for key, value in (full_summary or {}).items()}}
-            book = with_run_metadata(base_book or write_plan_workbook(forecast, plan), manifest, book_summary, {
+            # Rebuild the export from the independently checked assignments.
+            # An opaque workbook returned by an upstream workflow is not proof
+            # that its pre-existing sheets reconcile to this verified result.
+            book = with_run_metadata(write_plan_workbook(forecast, plan), manifest, book_summary, {
                 "Forecast data": result["forecast"], "Role shifts": tables["shifts"], "Ordinary coverage": tables["coverage"],
                 "Fixed coverage": tables["fixed_coverage"], "Shortages": tables["shortages"],
+                "Decision verification": [{"check": key, "value": value} for key, value in receipt.items()],
             })
             selection_record = dict(model_name=selection["model_name"], metric=selection["metric"],
                                     scorecard=result["scorecard"], model_parameters=selection["model_parameters"])

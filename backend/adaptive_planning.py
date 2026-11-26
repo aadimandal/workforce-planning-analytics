@@ -18,6 +18,8 @@ from backend.session_access import actor
 from backend.decision_verification import (
     DecisionMismatch, verify_completed_role_status, verify_saved_wage_result, verify_wage_result,
 )
+from backend.role_verification import role_input_context, verify_role_plan, verify_role_source, verify_saved_role
+from backend.verification_receipts import bind_receipt, require_bound_receipt, verification_summary
 from backend.chat.budget_formulation import confirm_budget, solved_budget
 from backend.chat.conversations import ConversationHistory
 from planning_engine.run_export import with_run_metadata
@@ -142,10 +144,12 @@ class AdaptivePlanning:
             manifest = run.manifest
             approval = self.approval(workspace, run_id)
             root = (manifest.get("adaptive") or {}).get("root_run_id") or run_id
+            verification = verification_summary(manifest.get("decision_verification"), "role_capacity", run.result())
             return {"run_id": run_id, "status": "approved" if approval else "proposed",
                     "approval": approval, "current_run_id": self.head(workspace, root),
                     "eligible": bool(manifest.get("planning_input") and manifest["kind"] in {"basic", "adaptive"}
-                                     and manifest["scope"].get("role") is None)}
+                                     and manifest["scope"].get("role") is None and verification["verification_eligible"]),
+                    **verification}
 
     def approve(self, workspace, run_id, token, payload):
         with self.db.transaction() as conn:
@@ -158,15 +162,33 @@ class AdaptivePlanning:
             previous = self.approval(workspace, run_id)
             if previous:
                 if previous["protected_through"] == locked:
+                    try:
+                        require_bound_receipt(manifest.get("decision_verification"), "role_capacity", run.result())
+                    except ValueError as error:
+                        raise HTTPException(409, "This historical approval has no current bound verification receipt. Review a newly calculated proposal.") from error
                     return previous
                 raise HTTPException(409, "This plan's approval is immutable. Review a new proposal to change commitments.")
             if (formulation := manifest.get("formulation")) and formulation.get("conversation_id"):
                 self.conversations.require_current_budget(token, workspace, formulation)
             approved = self.inputs.require_current(workspace, evidence["id"])
+            policy = manifest.get("adaptive") or {}
+            parent_run = self.owned_run(workspace, manifest["parent_run_id"], token) if policy and manifest.get("parent_run_id") else None
             try:
-                verify_completed_role_status(run.result())
-                if not manifest.get("parent_run_id") and (manifest.get("adaptive") or {}).get("budget_cents") is not None:
-                    verify_saved_wage_result(run.result(), manifest, approved["config"])
+                verify_role_source(manifest, approved)
+                if parent_run:
+                    parent_approval = self.approval(workspace, parent_run.id)
+                    if (not parent_approval or policy.get("parent_approval_id") != parent_approval["id"]
+                            or policy.get("root_run_id") != parent_approval["root_run_id"]):
+                        raise DecisionMismatch("The revision has no exact current parent approval basis.")
+                    required = parent_approval.get("protected_through")
+                    first_unobserved = (pd.Timestamp(max(window["end_date"] for window in approved["observation_windows"]))
+                                        + pd.Timedelta(days=1)).date().isoformat()
+                    if required and required >= first_unobserved and (
+                            not policy.get("protected_through") or policy["protected_through"] < required):
+                        raise DecisionMismatch("The revision omitted an unelapsed protected parent prefix.")
+                verification = verify_saved_role(run.result(), manifest, approved["config"],
+                    sorted(window["location_id"] for window in approved["observation_windows"]),
+                    input_reference=self.input_ref(approved), parent=parent_run.result() if parent_run else None)
             except (DecisionMismatch, KeyError, TypeError, ValueError, AttributeError) as error:
                 raise HTTPException(409, "The saved role decision failed independent approval verification.") from error
             scope = manifest["scope"]
@@ -182,7 +204,7 @@ class AdaptivePlanning:
                 raise HTTPException(409, "Another proposal has already replaced this parent. Use the current approved plan.")
             approval = {"id": uuid4().hex, "workspace_id": workspace, "run_id": run_id, "root_run_id": root,
                         "parent_run_id": parent, "planning_input_id": evidence["id"], "protected_through": locked,
-                        "approved_at": datetime.now(timezone.utc).isoformat()}
+                        "approved_at": datetime.now(timezone.utc).isoformat(), "decision_verification": verification}
             conn.execute("INSERT INTO adaptive_approvals VALUES(?,?,?)", (run_id, workspace, dumps(approval)))
             conn.execute("INSERT INTO adaptive_heads VALUES(?,?,?) ON CONFLICT(root_run_id) "
                          "DO UPDATE SET current_run_id=excluded.current_run_id",
@@ -347,10 +369,9 @@ class AdaptivePlanning:
                 manifest["formulation"] = solved_formulation
             if guided:
                 manifest["guided_review"] = guided
-            verify_decision = bool(formulation or guided or (not parent and policy["budget_cents"] is not None))
-            if verify_decision:
-                requirements, fixed, constraints = compile_role_plan(forecast, config)
-                manifest["decision_verification"] = verify_wage_result(plan, scope, policy, requirements, fixed, constraints)
+            approved_locations = sorted(window["location_id"] for window in approved["observation_windows"])
+            decision_metrics = verify_role_plan(plan, forecast, config, scope, approved_locations,
+                                                policy=policy, parent=previous, timezone=approved["timezone"])
             tables = {name: records(plan[name]) for name in PLAN_TABLES}
             result = {"run_id": run_id, "run": manifest, "scope": scope, "summary": summary,
                       "dataset_id": approved["dataset_id"], "dataset_revision": approved["dataset_revision"],
@@ -366,9 +387,6 @@ class AdaptivePlanning:
                 sheets["Requirement trace"] = manifest["formulation"]["requirements"]
             if guided:
                 sheets["Guided inputs"] = [{"field": field, **row} for field, row in guided["evidence"].items()]
-            if verify_decision:
-                check = manifest["decision_verification"]
-                sheets["Decision verification"] = [{"check": key, "value": value} for key, value in check.items()]
             if revision:
                 root = self.owned_run(workspace, policy["root_run_id"], token)
                 original = (revision if root.id == parent_id else
@@ -385,6 +403,11 @@ class AdaptivePlanning:
                     reference, scope, parent_id, policy["parent_approval_id"], policy["protected_through"],
                     policy["coverage_policy"], policy["prefer_existing"], fingerprint(forecast), runtime,
                 ])
+            receipt = bind_receipt("role_capacity", result,
+                                   role_input_context(manifest, config, approved_locations, previous),
+                                   decision_metrics, eligible=decision_metrics["eligible_for_approval"])
+            result["decision_verification"] = manifest["decision_verification"] = receipt
+            sheets["Decision verification"] = [{"check": key, "value": value} for key, value in receipt.items()]
             progress(94, "Writing the immutable proposal workbook")
             book = with_run_metadata(write_plan_workbook(forecast, plan), manifest, summary, sheets)
             return PlanningRun(run_id, workspace, dumps(manifest), dumps(result), book)

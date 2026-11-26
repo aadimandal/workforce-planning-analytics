@@ -1,6 +1,7 @@
 """One-process job authority, cancellation state and atomic publication checks."""
 from threading import Event, Lock
 from time import monotonic
+from datetime import datetime, timezone
 
 from fastapi import HTTPException
 
@@ -18,8 +19,18 @@ class JobControl:
         self.cancel = Event()
         self.deadline = monotonic() + JOB_SECONDS
         self.worker = None
+        from backend.pilot_profile import enabled
+        self.pilot_attestation = None
+        self.pilot_restricted = enabled()
+        if self.pilot_restricted:
+            job = self.db.job(identifier)
+            self.pilot_attestation = self.db.item(job["workspace_id"], "pilot_attestation", job["workspace_id"]) if job else None
 
     def check(self):
+        if self.pilot_restricted and (not self.pilot_attestation or
+                self.pilot_attestation.get("valid_until", "") <= datetime.now(timezone.utc).isoformat()):
+            from backend.pilot_profile import PilotPolicyExpired
+            raise PilotPolicyExpired("The admitted pilot conditions expired before completion.")
         if self.cancel.is_set():
             raise JobCancelled("Cancellation confirmed.")
         if monotonic() >= self.deadline:
@@ -30,6 +41,11 @@ class JobControl:
         job = self.db.job(self.identifier)
         if job is None or job["status"] == "cancel_requested":
             raise JobCancelled("Cancellation confirmed.")
+        from backend.pilot_profile import require_workspace_attestation
+        current_attestation = require_workspace_attestation(self.db, job["workspace_id"])
+        if self.pilot_restricted and current_attestation["id"] != self.pilot_attestation["id"]:
+            from backend.pilot_profile import PilotPolicyExpired
+            raise PilotPolicyExpired("The pilot conditions changed during calculation.")
         if self.interruptible:
             self.db.update_job(self.identifier, status="completed", stage="Complete", run_id=run_id)
 

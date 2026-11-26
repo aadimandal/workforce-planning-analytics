@@ -136,10 +136,17 @@ class LocalStore:
         db = self.connect()
         self._local.db = db
         try:
+            from job_cancellation import ACTIVE_JOB
+            control = ACTIVE_JOB.get()
+            guarded = write and control and getattr(control, "guard_transactions", False)
+            if guarded:
+                control.check_persistence()
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             if write:
                 install_transaction_triggers(db)
             yield db
+            if guarded:
+                control.check_persistence()
             db.commit()
         except BaseException:
             db.rollback()

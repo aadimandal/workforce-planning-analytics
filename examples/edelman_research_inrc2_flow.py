@@ -7,6 +7,10 @@ from pathlib import Path
 from statistics import median
 from time import perf_counter
 
+from examples.research_runtime_security import require_safe_research_runtime
+
+require_safe_research_runtime()
+
 from ortools.graph.python import min_cost_flow
 
 from examples.edelman_research_adaptive import Assignment, finish, fingerprint

@@ -12,6 +12,10 @@ from time import perf_counter
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
+from examples.research_runtime_security import require_safe_research_runtime
+
+require_safe_research_runtime()
+
 from ortools.sat.python import cp_model
 
 

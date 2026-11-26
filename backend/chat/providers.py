@@ -21,14 +21,16 @@ MODEL_TAG = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._/-]{0,120}(?::[a-zA-Z0-9][a-zA-Z
 
 
 def load_env_file(path: Path = ROOT / ".env") -> None:
-    """Read KEY=VALUE lines from .env without overriding real environment variables."""
+    """Read provider settings without overriding process or startup-profile policy."""
     if not path.is_file():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+            if key.strip() in {"WPA_CHAT_PROVIDER", "WPA_CHAT_MODEL", "WPA_CHAT_BASE_URL", "WPA_CHAT_OLLAMA_ROUTING",
+                               "WPA_GEMINI_ENABLED", "WPA_GEMINI_FREE_TIER_VERIFIED", "WPA_GEMINI_MODEL", "WPA_GEMINI_API_KEY"}:
+                os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
 class Provider:

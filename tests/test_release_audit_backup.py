@@ -224,8 +224,10 @@ print(json.dumps({'approved_roster_restored':True,'exact_workbook_restored':True
         corrupt = tmp_path / "corrupted.sqlite"
         copy_snapshot(snapshot, corrupt)
         with sqlite3.connect(corrupt) as connection:
+            immutable = connection.execute("SELECT sql FROM sqlite_schema WHERE type='trigger' AND name='immutable_workforce_approvals'").fetchone()[0]
             connection.execute("DROP TRIGGER immutable_workforce_approvals")
             connection.execute("UPDATE workforce_approvals SET workbook=? WHERE schedule_id=?", (b"Synthetic corrupted artifact", final_id))
+            connection.execute(immutable)
         with pytest.raises(ValueError, match="disagrees with its retained audit receipt"):
             verify_file(corrupt)
         lineage_corrupt = tmp_path / "invalid-lineage.sqlite"

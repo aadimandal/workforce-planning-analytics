@@ -1,5 +1,6 @@
 """Parse and validate the versioned employee and availability import formats."""
 from collections import defaultdict
+import os
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from re import fullmatch
@@ -106,6 +107,8 @@ def parse_roster(filename, content, sheet, timezone, weekday, approved_input=Non
             entry = employee.model_dump(mode="json", exclude={"availability", "outside_plan_paid_minutes",
                                         "maximum_daily_paid_minutes", "outside_plan_daily_paid_minutes"})
             entry["skills"].sort()
+            if os.environ.get("WPA_BUSINESS_PILOT") == "1" and row["display_name"].strip() != employee.worker_id:
+                raise ValueError("Pilot rosters must use the scheduling ID as display_name. Keep the name mapping outside this application.")
             employees[employee.worker_id] = {
                 **entry, "display_name": safe_text(row["display_name"], "Display name"),
                 "contracted_weekly_paid_minutes": contracted,
@@ -114,6 +117,8 @@ def parse_roster(filename, content, sheet, timezone, weekday, approved_input=Non
             detail = validation_message(error) if isinstance(error, ValidationError) else str(error)
             raise ValueError(f"Roster row {line}: {detail}") from error
     roster = {"timezone": timezone, "workweek_start_weekday": weekday, "employees": list(employees.values())}
+    if os.environ.get("WPA_BUSINESS_PILOT") == "1" and len(employees) > 40:
+        raise ValueError("Pilot rosters are limited to forty pseudonymous employees.")
     if approved_input is not None:
         validate_roster_scope(roster, approved_input)
     roster["employees"].sort(key=lambda person: person["worker_id"])

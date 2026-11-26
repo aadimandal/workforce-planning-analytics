@@ -176,11 +176,17 @@ def verify_artifact_receipts(connection):
         ("named_schedule_approved", "workforce_approvals", "schedule_id", "workforce_schedules"),
     ):
         if table not in tables:
+            if connection.execute("SELECT 1 FROM audit_events e JOIN workspaces w ON w.id=e.workspace_ref WHERE e.category=? LIMIT 1",
+                                  (category,)).fetchone():
+                raise ValueError("A retained audit receipt references a missing analytical artifact in a live workspace.")
             continue
-        query = (f'SELECT e.details,a.workbook,r.result FROM audit_events e JOIN "{table}" a '
-                 f'ON a."{identity}"=e.resource_ref JOIN "{record_table}" r ON r.id=e.resource_ref WHERE e.category=?')
+        query = (f'SELECT e.details,a.workbook,r.result FROM audit_events e JOIN workspaces w ON w.id=e.workspace_ref '
+                 f'LEFT JOIN "{table}" a ON a."{identity}"=e.resource_ref '
+                 f'LEFT JOIN "{record_table}" r ON r.id=e.resource_ref WHERE e.category=?')
         for row in connection.execute(query, (category,)):
             details = json.loads(row[0])
+            if row[1] is None or row[2] is None:
+                raise ValueError("A retained audit receipt references a missing analytical artifact in a live workspace.")
             if details.get("workbook_sha256") != digest_value(row[1]) or details.get("record_sha256") != digest_value(row[2]):
                 raise ValueError("An analytical artifact disagrees with its retained audit receipt.")
             verified += 1
@@ -247,7 +253,7 @@ class AuditHTTP:
         async def capture(message):
             if message["type"] == "http.response.start":
                 status = message["status"]
-                rejected = status in {400, 401, 403, 404, 408, 413, 415, 422, 429, 507}
+                rejected = status in {400, 401, 403, 404, 408, 413, 415, 422, 428, 429, 504, 507}
                 if rejected:
                     minute = int(monotonic() // 60)
                     if self.rejection_minute != minute:

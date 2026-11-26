@@ -23,6 +23,8 @@ from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from backend.pilot_profile import PilotBoundary, PilotPolicyExpired, PilotProfile, enabled as pilot_enabled, install as install_pilot, preflight_database, validate_configuration as validate_pilot_configuration
+_NEW_PILOT_DATABASE = preflight_database()
 from forecast_baseline import validate_demand
 from forecast_candidates import MODELS, default_models, validate_parameters
 from demand_builder import build_demand, combine_date_and_time, detect_datetime_format, parse_datetime, FORMAT_OPTIONS
@@ -47,6 +49,9 @@ from job_cancellation import JobCancelled, JobTimedOut, check_cancelled, job_sco
 app = FastAPI(title="Workforce Planning API", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
 access = SessionAccess(store)
+pilot = PilotProfile(store, access)
+pilot.initialize(_NEW_PILOT_DATABASE)
+app.add_middleware(PilotBoundary, profile=pilot)
 app.middleware("http")(access.middleware)
 app.add_middleware(LocalSecurity, database_path=store.path)
 install_audit(app, store)
@@ -253,6 +258,10 @@ def workspace_detail(identifier: str, http: Request):
             dataset = {"id": state["active"], "source_kind": metadata["source"],
                        "source_fingerprint": metadata["input_sha256"], **metadata["description"]}
         approved = planning_inputs.latest(identifier)
+        if pilot_enabled() and not pilot.status(identifier, actor(http))["active"]:
+            return {"id": identifier, "name": row["name"], "active": None, "revision": state["revision"],
+                    "candidate_revision": state["candidate_revision"], "source_generation": state["source_generation"],
+                    "replacement_pending": False, "config_version": 0, "config": None, "dataset": None, "planning_input": None}
         return {"id": identifier, "name": row["name"], **state, "config_version": version, "config": config, "dataset": dataset,
                 "planning_input": input_reference(approved) if approved else None}
 
@@ -413,7 +422,10 @@ def forecast_models(http: Request, dataset_id: str | None = None):
 
 @app.get("/api/config/default")
 def default_config():
-    return json.loads((ROOT / "configs" / "coffee_shop_demo.json").read_text(encoding="utf-8"))
+    config = json.loads((ROOT / "configs" / "coffee_shop_demo.json").read_text(encoding="utf-8"))
+    if pilot_enabled():
+        config.setdefault("backtest_settings", {}).update(models=["seasonal_median"], folds=1, forecast_days=7)
+    return config
 
 
 class ConfigImport(BaseModel):
@@ -458,6 +470,7 @@ def check_calendar(settings, bucket):
 def inspect_config(payload: ConfigImport):
     """Validate engine-facing settings without replacing or normalizing the source document."""
     source = payload.config
+    validate_pilot_configuration(source)
     try:
         effective = solver_config(source)
         bucket = effective["bucket_minutes"]
@@ -702,9 +715,13 @@ def upload(workspace_id: str, http: Request, file: UploadFile = File(...), bucke
     if len(content) > 25 * 1024 * 1024:
         raise HTTPException(413, "File exceeds the 25 MB limit.")
     try:
-        uploaded, _, selected_sheet = read_upload(file.filename, content, dtype={"location_id": "string"}, sheet=sheet,
+        uploaded, worksheets, selected_sheet = read_upload(file.filename, content, dtype={"location_id": "string"}, sheet=sheet,
                                                  content_type=file.content_type)
+        if pilot_enabled() and (set(uploaded.columns) != {"location_id", "bucket_start", "demand_units"} or len(worksheets) > 1):
+            raise ValueError("Pilot demand imports require one worksheet and exactly location_id, bucket_start and demand_units.")
         demand = validate_demand(uploaded, bucket_minutes)
+        if pilot_enabled() and (len(demand) > 10_000 or demand.location_id.nunique() > 2):
+            raise ValueError("Pilot demand is limited to 10,000 observations across at most two sites.")
     except BadZipFile as exc:
         raise HTTPException(422, "Invalid Excel workbook. Open the file and export it again as XLSX or CSV.") from exc
     except (ValueError, KeyError) as exc:
@@ -878,10 +895,16 @@ def complete_job(identifier, compute):
                     raise JobCancelled("Cancellation confirmed.")
                 if current["status"] != "completed":
                     control.check()
+                    from backend.pilot_profile import require_workspace_attestation
+                    require_workspace_attestation(store, current["workspace_id"])
                 store.update_job(identifier, status="completed", stage="Complete", **result)
     except JobCancelled:
         job_controls.forget(identifier)
         finish_job_error(identifier, status="cancelled", stage="Cancellation confirmed", error=None)
+    except PilotPolicyExpired:
+        job_controls.forget(identifier)
+        finish_job_error(identifier, status="failed", stage="Pilot conditions changed",
+                         error="Renew the pilot conditions and submit a new calculation. Previously committed results remain historical.")
     except JobTimedOut:
         job_controls.forget(identifier)
         finish_job_error(identifier, status="timed_out", stage="Timed out", error="The calculation exceeded the local time limit.")
@@ -1101,6 +1124,7 @@ from backend.guided_decisions import GuidedDecisions, install_guided_decisions  
 from backend.study_mode import install_study_mode  # noqa: E402
 
 install_intake(app, access, store)
+install_pilot(app, pilot)
 install_study_mode(app)
 adaptive = AdaptivePlanning(store, runs, access, planning_inputs, read_run, input_reference, validate_inputs)
 install_adaptive(app, adaptive, submit_job, JobStatus)

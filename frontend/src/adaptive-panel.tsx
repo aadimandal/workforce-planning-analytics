@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {api, json} from './studio-api';
 import {JobCancellation,type CancellableJob} from './job-cancellation';
+import {VerificationStatus,type Verification} from './verification-status';
 
 type BudgetFormulation = {
   source: {statement: string};
@@ -27,14 +28,15 @@ export type AdaptiveRun = {
   scope: {start: string; end: string; location: string | null; role: string | null};
   run?: {kind?: string; parent_run_id?: string | null; planning_input?: {id: string};
     adaptive?: {protected_through?: string; next_review_on?: string; observation_cutoff_date: string; root_run_id?: string;
-      coverage_policy?: string}; formulation?: BudgetFormulation};
+      coverage_policy?: string}; formulation?: BudgetFormulation; decision_verification?:Verification};
   revision?: {comparison: Record<string, unknown>; shift_changes: unknown[]};
   original_comparison?: Record<string, unknown>;
   budget?: {limit_cents: number; total_wage_cent_minutes: number; require_full_coverage: boolean};
 };
 
 type Approval = {run_id: string; protected_through: string | null};
-type Review = {status: 'proposed' | 'approved'; eligible: boolean; approval: Approval | null; current_run_id: string | null};
+type Review = {status: 'proposed' | 'approved'; eligible: boolean; approval: Approval | null; current_run_id: string | null;
+  verification_status?:string;verification_binding_valid?:boolean;verification_eligible?:boolean};
 type Job = {id: string; status: string; stage: string; error?: string | null;
   infeasibility?: {minimum_budget_cents?: number | null; additional_budget_cents?: number | null;
     diagnosis?: {conflicting_group: string; unchanged_constraints: string; budget_increase_can_help: boolean; proof?: string}}};
@@ -242,13 +244,15 @@ export function AdaptivePanel({workspace, inputId, locations = [], parent, actio
         {onAsk && <button type="button" onClick={() => onAsk(parent.run_id)}>Ask about this proposal</button>}
       </>}
       {eligible && !review && !error && <p role="status">Checking approval status…</p>}
+      {parent&&<VerificationStatus value={review?.verification_binding_valid&&review.verification_status?{
+        outcome:review.verification_status,eligible_for_approval:review.verification_eligible===true}:undefined}/>}
       {review?.status === 'approved' && <p role="status">{current ? 'Current approved plan.' : 'Earlier approved plan.'}
         {review.approval?.protected_through ? ' Protected through ' + review.approval.protected_through + '.' : ' No dates are locked.'}</p>}
       {review?.status === 'proposed' && <form onSubmit={event => {event.preventDefault(); void approve();}}>
         <label>Protect shifts through <input type="date" min={parent?.scope.start} max={parent?.scope.end}
           value={through} onChange={event => setThrough(event.target.value)}/></label>
         <p className="hint">This inclusive date reserves the full shifts and paid obligations. Leave blank to approve without locking any dates.</p>
-        <button type="submit" disabled={!!stage || !inputId}>Approve plan and commitments</button>
+        <button type="submit" disabled={!!stage || !inputId || !review.eligible}>Approve plan and commitments</button>
       </form>}
       {canPropose && <details open={action?.kind === 'adaptive_review' ? true : undefined}>
         <summary>{parent ? 'Propose a replan' : 'Review budget and coverage'}</summary>

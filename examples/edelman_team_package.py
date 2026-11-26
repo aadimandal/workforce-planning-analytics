@@ -1,8 +1,10 @@
 """Create and verify a source-only teammate package from a committed candidate."""
 
 from argparse import ArgumentParser
+import csv
 from hashlib import sha256
 from io import BytesIO
+from io import StringIO
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -20,10 +22,12 @@ ROOT = Path(__file__).resolve().parents[1]
 STUDY = "34e154f97c093e9e3584442ad750d89c58b57f55"
 MANIFEST = "TEAM-CANDIDATE.json"
 FIXTURES = ("configuration.json", "studio.csv", "studio-roster.csv", "studio-availability.csv")
+PILOT_FIXTURES = ("studio-pilot-roster.csv", "studio-pilot-availability.csv")
 SOURCE = (".env.example", ".gitignore", "README.md", "requirements.txt", "start.ps1", "Start Planner.bat", "backend", "frontend", "src", "tests",
           "examples", "configs", "data", "docs", "reports/edelman-external-validation",
           "reports/workforce-ai-security-and-privacy",
           "reports/workforce-ai-release-assurance",
+          "reports/workforce-ai-zero-trust-assurance",
           "reports/edelman-evidence-first-decision-studio", "reports/edelman-breakthrough",
           "reports/edelman-competition-validation")
 UNSHIPPED = {"node_modules", "dist", ".git", ".github", ".env", "outputs", "__pycache__", ".venv"}
@@ -44,11 +48,31 @@ def audit(name, contents):
         raise ValueError(f"Unexpected package entry {name!r}.")
     if path.parts[0] == "data" and path.relative_to("data").as_posix() not in SAMPLE_DATA:
         raise ValueError(f"Data outside the known synthetic sample list: {name!r}.")
-    if path.parts[0] == "team-fixtures" and name not in {f"team-fixtures/{file}" for file in FIXTURES}:
+    if path.parts[0] == "team-fixtures" and name not in {f"team-fixtures/{file}" for file in (*FIXTURES, *PILOT_FIXTURES)}:
         raise ValueError(f"Unexpected fixture entry {name!r}.")
     if path.suffix not in {".xlsx", ".png"} and SECRET.search(contents):
         raise ValueError(f"Possible credential material in {name!r}.")
     assert_release_content(name, contents)
+
+
+def pilot_workforce_fixtures(roster, availability):
+    """Derive deterministic opaque labels from the fixed fictional studio case."""
+    employees = list(csv.DictReader(StringIO(roster.decode("utf-8"))))
+    codes = {identifier: f"worker-{index:02d}" for index, identifier in enumerate(
+        sorted(row["worker_id"] for row in employees), 1)}
+    tables = [employees, list(csv.DictReader(StringIO(availability.decode("utf-8"))))]
+    outputs = {}
+    for name, rows in zip(PILOT_FIXTURES, tables):
+        output = StringIO(newline="")
+        writer = csv.DictWriter(output, fieldnames=list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        for row in rows:
+            row = {**row, "worker_id": codes[row["worker_id"]]}
+            if "display_name" in row:
+                row["display_name"] = row["worker_id"]
+            writer.writerow(row)
+        outputs[name] = output.getvalue().encode("utf-8")
+    return outputs, codes
 
 
 def create(output):
@@ -69,6 +93,10 @@ def create(output):
                                                     "WPA_CHAT_PROVIDER": "disabled", "WPA_GEMINI_ENABLED": "0"})
         for file in FIXTURES:
             contents[f"team-fixtures/{file}"] = (Path(directory) / file).read_bytes()
+        pilot_files, _ = pilot_workforce_fixtures(contents["team-fixtures/studio-roster.csv"],
+                                                contents["team-fixtures/studio-availability.csv"])
+        for name, data in pilot_files.items():
+            contents[f"team-fixtures/{name}"] = data
     for name, data in contents.items():
         audit(name, data)
     manifest = {"candidate_sha": sha, "candidate_branch": git("branch", "--show-current").decode().strip(),

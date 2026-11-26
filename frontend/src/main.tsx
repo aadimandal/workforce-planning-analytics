@@ -5,6 +5,8 @@ import './style.css';
 import './studio.css';
 import {api,base,json,ApiError,type Workspace} from './studio-api';
 import {JobCancellation,type CancellableJob} from './job-cancellation';
+import {PilotPanel} from './pilot-panel';
+import {RunVerificationStatus} from './verification-status';
 import {StudioShell} from './studio-shell';
 import {AssistantModelSettings, saveLocalChoice, storedLocalChoice, type LocalChoice, type ProviderChoice} from './assistant-model-settings';
 import {Icon} from './studio-icons';
@@ -57,6 +59,7 @@ function Sheet({title,help,children}:{title:string;help?:React.ReactNode;childre
 type AppProps={detail:WorkspaceDetail;workspaces:Workspace[];onSelect:(id:string)=>void;onWorkspaceAction:(action:'create'|'rename'|'delete',name?:string)=>Promise<void>;startupError:string};
 function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProps){
  const workspace=detail.id;
+ const [pilotMode,setPilotMode]=useState(false);
  const [localAssistant,setLocalAssistant]=useState(storedLocalChoice);
  const [externalAssistant,setExternalAssistant]=useState(false);
  const assistantProvider:ProviderChoice|undefined=externalAssistant?{mode:'gemini',fallback:localAssistant}:localAssistant;
@@ -386,9 +389,10 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
  return <StudioShell workspace={{id:workspace,name:workspaces.find(w=>w.id===workspace)?.name||detail.name}} workspaces={workspaces} onSelect={onSelect}
    onWorkspaceAction={onWorkspaceAction} page={page} setPage={setPage} source={pending?'Data under review':dataset?activeName:operationalChat?'Operational run':'Sample data'}
    onThread={chooseThread} activeThread={thread} historyVersion={historyVersion} locked={importBusy}
-   modelSettings={<AssistantModelSettings local={localAssistant} setLocal={selectLocalAssistant}
+   modelSettings={pilotMode?<p>Model assistance is disabled in the protected shadow pilot.</p>:<AssistantModelSettings local={localAssistant} setLocal={selectLocalAssistant}
      external={externalAssistant} setExternal={setExternalAssistant}/>}>
  <article className={page==='Ask the planner'?'page page-ask':'page '+(page==='Planning guide'?'page-guide':'analytical-page')}>
+ <PilotPanel workspace={workspace} onProfile={setPilotMode}/>
  {page!=='Ask the planner'&&<div className="page-head"><h1>{HEAD[page]?.[0]??page}</h1><p>{HEAD[page]?.[1]}</p></div>}
  {operation&&(page==='Import data'||importBusy)&&<OperationStatus title="Dataset import" value={operation}/>}{error&&!(page==='Import data'&&operation?.state==='failure'&&operation.message===error)&&<div role="alert" className="error">{error}</div>}
  {page==='Dashboard'&&<ol className="checklist">
@@ -397,7 +401,7 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
   <li className={result?(stale?'stale':'done'):'todo'}><div><h2>Staffing plan</h2><p>{result?`${stale?'Built from earlier inputs. ':''}Estimated labor ${currency(result.summary.estimated_labor_cost)}, uncovered worker-intervals ${result.summary.uncovered_worker_slots}.`:'No plan yet.'}</p></div><button className="primary" onClick={()=>setPage(dataset&&!pending?'Generate plan':'Import data')}>{dataset&&!pending?'Generate staffing plan':'Import data'}</button></li>
  </ol>}
  {page==='Dashboard'&&<p className="aside-note">Prefer to just ask? <button className="link" onClick={()=>setPage('Ask the planner')}>Ask the planner</button> how many people you need, when, and what it costs.</p>}
- {page==='Import data'&&<FileLibrary workspace={workspace} onMap={mapAttachment}/>}
+ {page==='Import data'&&!pilotMode&&<FileLibrary workspace={workspace} onMap={mapAttachment}/>}
  {page==='Employee rosters'&&<WorkforcePanel workspace={workspace} planningInput={canonicalPending?null:approvedInput?.id??null} selected={namedArtifact}
    onAsk={id=>{chooseThread(null);setNamedChat(id)}} onOpenRun={openRun}/>}
  {page==='Import data'&&dataset&&!pending&&<PlanningInputReview key={dataset.id+':'+revision+':'+configVersion}
@@ -409,7 +413,7 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
   <Sheet title="Choose your data" help={<>Active: {dataset?`${activeName}, ${dataset.rows.toLocaleString()} intervals`:'none yet'}.{pending?' A replacement is pending, so planning is paused.':''}</>}>
    {pending&&dataset&&<button onClick={()=>activate(dataset,activeName)}>Continue with previous dataset</button>}
    <div className="choice"><label>Ready-to-use demand CSV/XLSX <input disabled={!workspace||!cfg} type="file" accept=".csv,.xlsx" onChange={e=>chooseFile(e,'canonical')}/></label><p className="hint">Columns location_id, bucket_start and demand_units, in local business time.</p></div>
-   <div className="choice"><label>Or upload a raw sales/booking export <input disabled={!workspace||!cfg} type="file" accept=".csv,.xlsx" onChange={e=>chooseFile(e,'raw')}/></label><p className="hint">Each record is counted, or its quantity summed, at its timestamp. Tables are not joined.</p></div>
+   {!pilotMode&&<div className="choice"><label>Or upload a raw sales/booking export <input disabled={!workspace||!cfg} type="file" accept=".csv,.xlsx" onChange={e=>chooseFile(e,'raw')}/></label><p className="hint">Each record is counted, or its quantity summed, at its timestamp. Tables are not joined.</p></div>}
   </Sheet>
   {raw&&<Sheet title="Map columns" help="Tell the planner which column holds each piece of information.">
    <div className="fields">{(['timestamp_column','time_column','location_column','quantity_column'] as const).map(k=><label key={k}>{k.replaceAll('_',' ')} <select value={mapping[k]} onChange={e=>setMapping({...mapping,[k]:e.target.value})}><option value="">{k==='timestamp_column'?'Choose':'None'}</option>{raw.columns.map(c=><option key={c}>{c}</option>)}</select></label>)}</div>
@@ -469,6 +473,7 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
    {!!operationalArtifact.plan.shifts?.length&&<><h3>Proposed shifts</h3><Grid rows={operationalArtifact.plan.shifts}/></>}</section>}
  {page==='Results'&&!operationalArtifact&&(!result?<div className="empty"><p>{savedPlans.length?'Choose a saved run above to inspect its result.':'Generate a staffing plan to see shifts, coverage and estimated wages here.'}</p><button className="primary" onClick={()=>setPage('Generate plan')}>Run the plan</button></div>:<>
   {stale&&<p role="alert" className="error">These results use earlier data or settings. Generate a new plan to reflect the current inputs.</p>}
+  <RunVerificationStatus workspace={workspace} runId={result.run_id}/>
   <section className="ledger" aria-label="Plan summary"><h2 className="visually-hidden">Plan summary</h2>
    <div><span>Estimated labor</span><strong>{currency(result.summary.estimated_labor_cost)}</strong></div>
    <div><span>Uncovered worker-intervals</span><strong className={result.summary.uncovered_worker_slots>0?'bad':'good'}>{result.summary.uncovered_worker_slots}</strong></div>
@@ -495,8 +500,8 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
  </>)}
  {page==='Planning guide'&&<PlanningGuide/>}
  {page==='Results & Analysis'&&result&&<p className="aside-note"><button className="link" onClick={()=>setPage('Results')}>Open current single-measure plan</button></p>}
- <div hidden={page!=='Results & Analysis'}><ResultsExplorer base={base} workspace={page==='Results & Analysis'?workspace:''}
-   onAsk={(workspaceId,runId)=>{chooseThread(null);setOperationalChat({workspaceId,runId});setPage('Ask the planner')}}/></div>
+ {pilotMode&&page==='Results & Analysis'?<p role="status">Operational research tools are outside this pilot. Use Saved plans to inspect the reviewed staffing proposals.</p>:<div hidden={page!=='Results & Analysis'}><ResultsExplorer base={base} workspace={page==='Results & Analysis'?workspace:''}
+   onAsk={(workspaceId,runId)=>{chooseThread(null);setOperationalChat({workspaceId,runId});setPage('Ask the planner')}}/></div>}
  <div className="chat-host" hidden={page!=='Ask the planner'}>
    {(operationalChat||adaptiveChat||namedChat)&&<p><button className="link" onClick={()=>chooseThread(null)}>Switch to the basic planner</button></p>}
    <ChatPanel key={selection.key} selected={selection.id} provider={assistantProvider} paused={(pending||canonicalPending)&&!operationalChat&&!adaptiveChat&&!namedChat} context={namedChat?{workspace_id:workspace,workforce_schedule_id:namedChat}:operationalChat?{workspace_id:workspace,operational_workspace_id:operationalChat.workspaceId,operational_run_id:operationalChat.runId}:

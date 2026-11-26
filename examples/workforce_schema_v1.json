@@ -1,0 +1,523 @@
+{
+  "application": "workforce-ai",
+  "objects": [
+    {
+      "name": "chat_conversations_scope",
+      "sql": "CREATE INDEX chat_conversations_scope\n        ON chat_conversations(owner_key, workspace_id, archived, updated_at DESC)",
+      "tbl_name": "chat_conversations",
+      "type": "index"
+    },
+    {
+      "name": "chat_turns_conversation",
+      "sql": "CREATE INDEX chat_turns_conversation ON chat_turns(conversation_id, id)",
+      "tbl_name": "chat_turns",
+      "type": "index"
+    },
+    {
+      "name": "guided_sources",
+      "sql": "CREATE INDEX guided_sources ON guided_decisions(workspace_id,owner,kind,source_id)",
+      "tbl_name": "guided_decisions",
+      "type": "index"
+    },
+    {
+      "name": "planning_run_owner",
+      "sql": "CREATE INDEX planning_run_owner ON planning_runs(workspace_id)",
+      "tbl_name": "planning_runs",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_adaptive_approvals_1",
+      "sql": null,
+      "tbl_name": "adaptive_approvals",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_adaptive_heads_1",
+      "sql": null,
+      "tbl_name": "adaptive_heads",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_approved_planning_inputs_1",
+      "sql": null,
+      "tbl_name": "approved_planning_inputs",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_approved_planning_inputs_2",
+      "sql": null,
+      "tbl_name": "approved_planning_inputs",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_chat_conversations_1",
+      "sql": null,
+      "tbl_name": "chat_conversations",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_chat_turns_1",
+      "sql": null,
+      "tbl_name": "chat_turns",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_configurations_1",
+      "sql": null,
+      "tbl_name": "configurations",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_datasets_1",
+      "sql": null,
+      "tbl_name": "datasets",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_grants_1",
+      "sql": null,
+      "tbl_name": "grants",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_guided_decisions_1",
+      "sql": null,
+      "tbl_name": "guided_decisions",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_intake_file_mappings_1",
+      "sql": null,
+      "tbl_name": "intake_file_mappings",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_intake_files_1",
+      "sql": null,
+      "tbl_name": "intake_files",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_mapping_profiles_1",
+      "sql": null,
+      "tbl_name": "mapping_profiles",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_planning_runs_1",
+      "sql": null,
+      "tbl_name": "planning_runs",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_planning_runs_2",
+      "sql": null,
+      "tbl_name": "planning_runs",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_planning_runs_3",
+      "sql": null,
+      "tbl_name": "planning_runs",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_sessions_1",
+      "sql": null,
+      "tbl_name": "sessions",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_transfers_1",
+      "sql": null,
+      "tbl_name": "transfers",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_uploads_1",
+      "sql": null,
+      "tbl_name": "uploads",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_workforce_approvals_1",
+      "sql": null,
+      "tbl_name": "workforce_approvals",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_workforce_change_approvals_1",
+      "sql": null,
+      "tbl_name": "workforce_change_approvals",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_workforce_change_reviews_1",
+      "sql": null,
+      "tbl_name": "workforce_change_reviews",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_workforce_change_reviews_2",
+      "sql": null,
+      "tbl_name": "workforce_change_reviews",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_workforce_heads_1",
+      "sql": null,
+      "tbl_name": "workforce_heads",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_workforce_schedules_1",
+      "sql": null,
+      "tbl_name": "workforce_schedules",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_workforce_schedules_2",
+      "sql": null,
+      "tbl_name": "workforce_schedules",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_workforce_snapshots_1",
+      "sql": null,
+      "tbl_name": "workforce_snapshots",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_workforce_snapshots_2",
+      "sql": null,
+      "tbl_name": "workforce_snapshots",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_workspace_items_1",
+      "sql": null,
+      "tbl_name": "workspace_items",
+      "type": "index"
+    },
+    {
+      "name": "sqlite_autoindex_workspaces_1",
+      "sql": null,
+      "tbl_name": "workspaces",
+      "type": "index"
+    },
+    {
+      "name": "workspace_item_owner",
+      "sql": "CREATE INDEX workspace_item_owner ON workspace_items(workspace_id,kind)",
+      "tbl_name": "workspace_items",
+      "type": "index"
+    },
+    {
+      "name": "adaptive_approvals",
+      "sql": "CREATE TABLE adaptive_approvals (\n        run_id TEXT PRIMARY KEY REFERENCES planning_runs(id) ON DELETE CASCADE,\n        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        approval TEXT NOT NULL\n    )",
+      "tbl_name": "adaptive_approvals",
+      "type": "table"
+    },
+    {
+      "name": "adaptive_heads",
+      "sql": "CREATE TABLE adaptive_heads (\n        root_run_id TEXT PRIMARY KEY REFERENCES planning_runs(id) ON DELETE CASCADE,\n        current_run_id TEXT NOT NULL REFERENCES planning_runs(id) ON DELETE CASCADE,\n        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE\n    )",
+      "tbl_name": "adaptive_heads",
+      "type": "table"
+    },
+    {
+      "name": "approved_planning_inputs",
+      "sql": "CREATE TABLE approved_planning_inputs (\n        id TEXT PRIMARY KEY,\n        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        version INTEGER NOT NULL,\n        record TEXT NOT NULL,\n        observations TEXT NOT NULL,\n        UNIQUE(workspace_id, version)\n    )",
+      "tbl_name": "approved_planning_inputs",
+      "type": "table"
+    },
+    {
+      "name": "audit_events",
+      "sql": "CREATE TABLE audit_events (\n    sequence INTEGER PRIMARY KEY AUTOINCREMENT,\n    occurred_at TEXT NOT NULL, category TEXT NOT NULL,\n    workspace_ref TEXT, resource_ref TEXT, configuration_revision INTEGER,\n    run_ref TEXT, actor_scope TEXT NOT NULL, actor_ref TEXT,\n    details TEXT NOT NULL, previous_hash TEXT NOT NULL, event_hash TEXT NOT NULL\n)",
+      "tbl_name": "audit_events",
+      "type": "table"
+    },
+    {
+      "name": "audit_state",
+      "sql": "CREATE TABLE audit_state (\n    singleton INTEGER PRIMARY KEY CHECK(singleton=1), base_hash TEXT NOT NULL\n)",
+      "tbl_name": "audit_state",
+      "type": "table"
+    },
+    {
+      "name": "chat_conversations",
+      "sql": "CREATE TABLE chat_conversations(\n        id TEXT PRIMARY KEY,\n        owner_key TEXT NOT NULL,\n        workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,\n        title TEXT NOT NULL,\n        source_key TEXT NOT NULL,\n        context_json TEXT NOT NULL,\n        state_json TEXT NOT NULL,\n        updated_at TEXT NOT NULL,\n        archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)),\n        revision INTEGER NOT NULL DEFAULT 0\n    )",
+      "tbl_name": "chat_conversations",
+      "type": "table"
+    },
+    {
+      "name": "chat_turns",
+      "sql": "CREATE TABLE chat_turns(\n        id INTEGER PRIMARY KEY,\n        conversation_id TEXT NOT NULL REFERENCES chat_conversations(id) ON DELETE CASCADE,\n        owner_key TEXT NOT NULL,\n        workspace_key TEXT NOT NULL,\n        request_id TEXT,\n        input_hash TEXT,\n        message TEXT NOT NULL,\n        reply_json TEXT NOT NULL,\n        UNIQUE(owner_key, workspace_key, request_id)\n    )",
+      "tbl_name": "chat_turns",
+      "type": "table"
+    },
+    {
+      "name": "configurations",
+      "sql": "CREATE TABLE configurations (\n    workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE, domain TEXT NOT NULL, version INTEGER NOT NULL,\n    content TEXT NOT NULL, PRIMARY KEY(workspace_id,domain,version)\n)",
+      "tbl_name": "configurations",
+      "type": "table"
+    },
+    {
+      "name": "datasets",
+      "sql": "CREATE TABLE datasets (\n    id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,\n    upload_id TEXT NOT NULL REFERENCES uploads ON DELETE CASCADE, metadata TEXT NOT NULL, frame TEXT NOT NULL\n)",
+      "tbl_name": "datasets",
+      "type": "table"
+    },
+    {
+      "name": "grants",
+      "sql": "CREATE TABLE grants (\n    session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,\n    workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,\n    PRIMARY KEY(session_id,workspace_id)\n)",
+      "tbl_name": "grants",
+      "type": "table"
+    },
+    {
+      "name": "guided_decisions",
+      "sql": "CREATE TABLE guided_decisions (\n    id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n    owner TEXT NOT NULL, kind TEXT NOT NULL, source_id TEXT NOT NULL,\n    revision INTEGER NOT NULL, record TEXT NOT NULL)",
+      "tbl_name": "guided_decisions",
+      "type": "table"
+    },
+    {
+      "name": "intake_file_mappings",
+      "sql": "CREATE TABLE intake_file_mappings (\n            file_id TEXT NOT NULL REFERENCES intake_files(id) ON DELETE CASCADE, sheet TEXT NOT NULL,\n            revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(file_id,sheet,revision))",
+      "tbl_name": "intake_file_mappings",
+      "type": "table"
+    },
+    {
+      "name": "intake_files",
+      "sql": "CREATE TABLE intake_files (\n            id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n            filename TEXT NOT NULL, content BLOB NOT NULL, fingerprint TEXT NOT NULL)",
+      "tbl_name": "intake_files",
+      "type": "table"
+    },
+    {
+      "name": "mapping_profiles",
+      "sql": "CREATE TABLE mapping_profiles (\n    id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE, entry TEXT NOT NULL\n)",
+      "tbl_name": "mapping_profiles",
+      "type": "table"
+    },
+    {
+      "name": "planning_runs",
+      "sql": "CREATE TABLE planning_runs (\n    id TEXT PRIMARY KEY, workspace_id TEXT REFERENCES workspaces ON DELETE CASCADE,\n    session_id TEXT REFERENCES sessions ON DELETE CASCADE, request_key TEXT,\n    manifest TEXT NOT NULL, result TEXT NOT NULL, workbook BLOB NOT NULL, selection TEXT NOT NULL,\n    CHECK ((workspace_id IS NULL) != (session_id IS NULL)),\n    UNIQUE(workspace_id,request_key), UNIQUE(session_id,request_key)\n)",
+      "tbl_name": "planning_runs",
+      "type": "table"
+    },
+    {
+      "name": "sessions",
+      "sql": "CREATE TABLE sessions (id TEXT PRIMARY KEY, expires REAL NOT NULL)",
+      "tbl_name": "sessions",
+      "type": "table"
+    },
+    {
+      "name": "sqlite_sequence",
+      "sql": "CREATE TABLE sqlite_sequence(name,seq)",
+      "tbl_name": "sqlite_sequence",
+      "type": "table"
+    },
+    {
+      "name": "transfers",
+      "sql": "CREATE TABLE transfers (\n    code TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE, expires REAL NOT NULL\n)",
+      "tbl_name": "transfers",
+      "type": "table"
+    },
+    {
+      "name": "uploads",
+      "sql": "CREATE TABLE uploads (\n    id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE, generation INTEGER NOT NULL,\n    filename TEXT NOT NULL, sheet TEXT, sha256 TEXT NOT NULL, original BLOB NOT NULL, raw_frame TEXT\n)",
+      "tbl_name": "uploads",
+      "type": "table"
+    },
+    {
+      "name": "workforce_approvals",
+      "sql": "CREATE TABLE workforce_approvals (\n        schedule_id TEXT PRIMARY KEY REFERENCES workforce_schedules(id) ON DELETE CASCADE,\n        approval TEXT NOT NULL, workbook BLOB NOT NULL\n    )",
+      "tbl_name": "workforce_approvals",
+      "type": "table"
+    },
+    {
+      "name": "workforce_change_approvals",
+      "sql": "CREATE TABLE workforce_change_approvals (\n           review_id TEXT PRIMARY KEY REFERENCES workforce_change_reviews(id) ON DELETE CASCADE, content TEXT NOT NULL)",
+      "tbl_name": "workforce_change_approvals",
+      "type": "table"
+    },
+    {
+      "name": "workforce_change_reviews",
+      "sql": "CREATE TABLE workforce_change_reviews (\n           id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n           kind TEXT NOT NULL CHECK (kind IN ('availability', 'release')), request_key TEXT NOT NULL,\n           content TEXT NOT NULL, UNIQUE (workspace_id, kind, request_key))",
+      "tbl_name": "workforce_change_reviews",
+      "type": "table"
+    },
+    {
+      "name": "workforce_heads",
+      "sql": "CREATE TABLE workforce_heads (\n        root_schedule_id TEXT PRIMARY KEY REFERENCES workforce_schedules(id) ON DELETE CASCADE,\n        current_schedule_id TEXT NOT NULL REFERENCES workforce_schedules(id) ON DELETE CASCADE\n    )",
+      "tbl_name": "workforce_heads",
+      "type": "table"
+    },
+    {
+      "name": "workforce_schedules",
+      "sql": "CREATE TABLE workforce_schedules (\n        id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        request_key TEXT NOT NULL, body TEXT NOT NULL, result TEXT NOT NULL, provenance TEXT NOT NULL,\n        workbook BLOB NOT NULL, UNIQUE (workspace_id, request_key)\n    )",
+      "tbl_name": "workforce_schedules",
+      "type": "table"
+    },
+    {
+      "name": "workforce_snapshots",
+      "sql": "CREATE TABLE workforce_snapshots (\n        id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        kind TEXT NOT NULL CHECK (kind IN ('roster', 'availability')), version INTEGER NOT NULL,\n        snapshot TEXT NOT NULL, UNIQUE (workspace_id, kind, version)\n    )",
+      "tbl_name": "workforce_snapshots",
+      "type": "table"
+    },
+    {
+      "name": "workspace_items",
+      "sql": "CREATE TABLE workspace_items (\n    workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE, kind TEXT NOT NULL,\n    id TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY(kind,id)\n)",
+      "tbl_name": "workspace_items",
+      "type": "table"
+    },
+    {
+      "name": "workspaces",
+      "sql": "CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, state TEXT NOT NULL)",
+      "tbl_name": "workspaces",
+      "type": "table"
+    },
+    {
+      "name": "audit_adaptive_approvals_insert",
+      "sql": "CREATE TRIGGER audit_adaptive_approvals_insert AFTER INSERT ON adaptive_approvals WHEN 1 BEGIN SELECT wpa_audit('planning_run_approved',NEW.workspace_id,NEW.run_id,NULL,NEW.run_id,'{}'); END",
+      "tbl_name": "adaptive_approvals",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_approved_planning_inputs_insert",
+      "sql": "CREATE TRIGGER audit_approved_planning_inputs_insert AFTER INSERT ON approved_planning_inputs WHEN 1 BEGIN SELECT wpa_audit('planning_input_approved',NEW.workspace_id,NEW.id,json_extract(NEW.record,'$.configuration_version'),NULL,'{}'); END",
+      "tbl_name": "approved_planning_inputs",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_configurations_insert",
+      "sql": "CREATE TRIGGER audit_configurations_insert AFTER INSERT ON configurations WHEN 1 BEGIN SELECT wpa_audit('configuration_saved',NEW.workspace_id,NULL,NEW.version,NULL,'{}'); END",
+      "tbl_name": "configurations",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_datasets_insert",
+      "sql": "CREATE TRIGGER audit_datasets_insert AFTER INSERT ON datasets WHEN 1 BEGIN SELECT wpa_audit('normalized_data_saved',NEW.workspace_id,NEW.id,NULL,NULL,'{}'); END",
+      "tbl_name": "datasets",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_guided_decisions_budget",
+      "sql": "CREATE TRIGGER audit_guided_decisions_budget AFTER UPDATE ON guided_decisions WHEN NEW.kind='wage' AND json_extract(OLD.record,'$.fields.budget_cents') IS NOT json_extract(NEW.record,'$.fields.budget_cents') BEGIN SELECT wpa_audit('budget_review_changed',NEW.workspace_id,NEW.id,(SELECT json_extract(record,'$.configuration_version') FROM approved_planning_inputs WHERE id=NEW.source_id),NULL,json_object('budget_cents',json_extract(NEW.record,'$.fields.budget_cents'),'previous_budget_cents',json_extract(OLD.record,'$.fields.budget_cents'))); END",
+      "tbl_name": "guided_decisions",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_planning_runs_insert",
+      "sql": "CREATE TRIGGER audit_planning_runs_insert AFTER INSERT ON planning_runs WHEN 1 BEGIN SELECT wpa_audit('planning_run_saved',NEW.workspace_id,NEW.id,json_extract(NEW.manifest,'$.planning_input.configuration_version'),NEW.id,json_object('record_sha256',wpa_digest(NEW.result),'workbook_sha256',wpa_digest(NEW.workbook),'budget_cents',json_extract(NEW.manifest,'$.adaptive.budget_cents'))); END",
+      "tbl_name": "planning_runs",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_uploads_insert",
+      "sql": "CREATE TRIGGER audit_uploads_insert AFTER INSERT ON uploads WHEN 1 BEGIN SELECT wpa_audit('data_imported',NEW.workspace_id,NEW.id,NULL,NULL,json_object('bytes',length(NEW.original))); END",
+      "tbl_name": "uploads",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_workforce_approvals_insert",
+      "sql": "CREATE TRIGGER audit_workforce_approvals_insert AFTER INSERT ON workforce_approvals WHEN 1 BEGIN SELECT wpa_audit('named_schedule_approved',(SELECT workspace_id FROM workforce_schedules WHERE id=NEW.schedule_id),NEW.schedule_id,(SELECT json_extract(provenance,'$.planning_input.configuration_version') FROM workforce_schedules WHERE id=NEW.schedule_id),(SELECT json_extract(body,'$.source_run_id') FROM workforce_schedules WHERE id=NEW.schedule_id),json_object('record_sha256',json_extract(NEW.approval,'$.result_fingerprint'),'workbook_sha256',wpa_digest(NEW.workbook))); END",
+      "tbl_name": "workforce_approvals",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_workforce_change_approvals_insert",
+      "sql": "CREATE TRIGGER audit_workforce_change_approvals_insert AFTER INSERT ON workforce_change_approvals WHEN 1 BEGIN SELECT wpa_audit(CASE WHEN (SELECT kind FROM workforce_change_reviews WHERE id=NEW.review_id)='release' THEN 'commitment_release_approved' ELSE 'availability_approved' END,(SELECT workspace_id FROM workforce_change_reviews WHERE id=NEW.review_id),NEW.review_id,NULL,(SELECT json_extract(content,'$.source_run_id') FROM workforce_change_reviews WHERE id=NEW.review_id),json_object('cancellation_total_cents',wpa_release_total((SELECT content FROM workforce_change_reviews WHERE id=NEW.review_id)))); END",
+      "tbl_name": "workforce_change_approvals",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_workforce_change_reviews_insert",
+      "sql": "CREATE TRIGGER audit_workforce_change_reviews_insert AFTER INSERT ON workforce_change_reviews WHEN 1 BEGIN SELECT wpa_audit(CASE WHEN NEW.kind='release' THEN 'commitment_release_reviewed' ELSE 'availability_reviewed' END,NEW.workspace_id,NEW.id,NULL,json_extract(NEW.content,'$.source_run_id'),'{}'); END",
+      "tbl_name": "workforce_change_reviews",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_workforce_schedules_insert",
+      "sql": "CREATE TRIGGER audit_workforce_schedules_insert AFTER INSERT ON workforce_schedules WHEN 1 BEGIN SELECT wpa_audit('named_schedule_proposed',NEW.workspace_id,NEW.id,json_extract(NEW.provenance,'$.planning_input.configuration_version'),json_extract(NEW.body,'$.source_run_id'),json_object('record_sha256',wpa_digest(NEW.result),'workbook_sha256',wpa_digest(NEW.workbook),'budget_cents',json_extract(NEW.body,'$.budget_cents'))); END",
+      "tbl_name": "workforce_schedules",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_workforce_snapshots_insert",
+      "sql": "CREATE TRIGGER audit_workforce_snapshots_insert AFTER INSERT ON workforce_snapshots WHEN 1 BEGIN SELECT wpa_audit('workforce_imported',NEW.workspace_id,NEW.id,NULL,NULL,'{}'); END",
+      "tbl_name": "workforce_snapshots",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_workspace_items_job",
+      "sql": "CREATE TRIGGER audit_workspace_items_job AFTER UPDATE ON workspace_items WHEN NEW.kind='job' AND json_extract(NEW.content,'$.status') IS NOT json_extract(OLD.content,'$.status') BEGIN SELECT wpa_audit(CASE json_extract(NEW.content,'$.status') WHEN 'cancel_requested' THEN 'job_cancel_requested' WHEN 'cancelled' THEN 'job_cancelled' WHEN 'completed' THEN 'job_completed' WHEN 'failed' THEN 'job_failed' WHEN 'timed_out' THEN 'job_timed_out' ELSE 'job_status_changed' END,NEW.workspace_id,NEW.id,NULL,json_extract(NEW.content,'$.run_id'),'{}'); END",
+      "tbl_name": "workspace_items",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_workspace_items_job_created",
+      "sql": "CREATE TRIGGER audit_workspace_items_job_created AFTER INSERT ON workspace_items WHEN NEW.kind='job' BEGIN SELECT wpa_audit('job_queued',NEW.workspace_id,NEW.id,NULL,NULL,'{}'); END",
+      "tbl_name": "workspace_items",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_workspaces_delete",
+      "sql": "CREATE TRIGGER audit_workspaces_delete AFTER DELETE ON workspaces WHEN 1 BEGIN SELECT wpa_audit('workspace_deleted',OLD.id,NULL,NULL,NULL,'{}'); END",
+      "tbl_name": "workspaces",
+      "type": "trigger"
+    },
+    {
+      "name": "audit_workspaces_insert",
+      "sql": "CREATE TRIGGER audit_workspaces_insert AFTER INSERT ON workspaces WHEN 1 BEGIN SELECT wpa_audit('workspace_created',NEW.id,NEW.id,NULL,NULL,'{}'); END",
+      "tbl_name": "workspaces",
+      "type": "trigger"
+    },
+    {
+      "name": "immutable_adaptive_approval",
+      "sql": "CREATE TRIGGER immutable_adaptive_approval BEFORE UPDATE ON adaptive_approvals\n       BEGIN SELECT RAISE(ABORT, 'Approved shift commitments are immutable'); END",
+      "tbl_name": "adaptive_approvals",
+      "type": "trigger"
+    },
+    {
+      "name": "immutable_planning_input",
+      "sql": "CREATE TRIGGER immutable_planning_input\n        BEFORE UPDATE ON approved_planning_inputs\n        BEGIN SELECT RAISE(ABORT, 'Approved planning inputs are immutable'); END",
+      "tbl_name": "approved_planning_inputs",
+      "type": "trigger"
+    },
+    {
+      "name": "immutable_run",
+      "sql": "CREATE TRIGGER immutable_run BEFORE UPDATE ON planning_runs\nBEGIN SELECT RAISE(ABORT,'Completed planning runs are immutable'); END",
+      "tbl_name": "planning_runs",
+      "type": "trigger"
+    },
+    {
+      "name": "immutable_workforce_approvals",
+      "sql": "CREATE TRIGGER immutable_workforce_approvals BEFORE UPDATE ON workforce_approvals\n           BEGIN SELECT RAISE(ABORT, 'Workforce versions and evidence are immutable'); END",
+      "tbl_name": "workforce_approvals",
+      "type": "trigger"
+    },
+    {
+      "name": "immutable_workforce_change_approvals",
+      "sql": "CREATE TRIGGER immutable_workforce_change_approvals BEFORE UPDATE ON workforce_change_approvals\n           BEGIN SELECT RAISE(ABORT, 'Workforce change review evidence is immutable'); END",
+      "tbl_name": "workforce_change_approvals",
+      "type": "trigger"
+    },
+    {
+      "name": "immutable_workforce_change_reviews",
+      "sql": "CREATE TRIGGER immutable_workforce_change_reviews BEFORE UPDATE ON workforce_change_reviews\n           BEGIN SELECT RAISE(ABORT, 'Workforce change review evidence is immutable'); END",
+      "tbl_name": "workforce_change_reviews",
+      "type": "trigger"
+    },
+    {
+      "name": "immutable_workforce_schedules",
+      "sql": "CREATE TRIGGER immutable_workforce_schedules BEFORE UPDATE ON workforce_schedules\n           BEGIN SELECT RAISE(ABORT, 'Workforce versions and evidence are immutable'); END",
+      "tbl_name": "workforce_schedules",
+      "type": "trigger"
+    },
+    {
+      "name": "immutable_workforce_snapshots",
+      "sql": "CREATE TRIGGER immutable_workforce_snapshots BEFORE UPDATE ON workforce_snapshots\n           BEGIN SELECT RAISE(ABORT, 'Workforce versions and evidence are immutable'); END",
+      "tbl_name": "workforce_snapshots",
+      "type": "trigger"
+    }
+  ],
+  "schema_version": 1,
+  "source_checkpoint": "0f346f194cbddd2da0fe6dbd6ef5867c29816e5c"
+}

@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {api, base, json} from './studio-api';
 import {GuidedStudio} from './guided-studio';
+import {VerificationStatus} from './verification-status';
 
 type Employee = {worker_id:string; display_name:string; hourly_wage_cents:number};
 type Availability = {kind:string; worker_id:string; location_id?:string; start?:string; end?:string; week_start?:string; outside_plan_paid_minutes?:number};
@@ -9,7 +10,8 @@ type Snapshot = {id:string; version:number; roster_id:string; start_date:string;
 type Assignment = {id:string; worker_id:string; display_name:string; location_id:string; role_id:string;
   coverage_start:string; coverage_end:string; shift_start:string; shift_end:string; paid_minutes:number; hourly_wage_cents:number; protected:boolean};
 type Schedule = {id:string; status:'proposed'|'approved'|'superseded'; source_run_id:string; parent_schedule_id:string|null;
-  created_at:string; download_url:string; scope:{start:string;end:string}; budget_cents:number|null; approval?:{protected_assignment_ids:string[]}|null};
+  created_at:string; download_url:string; scope:{start:string;end:string}; budget_cents:number|null; approval?:{protected_assignment_ids:string[]}|null;
+  verification_status?:string;verification_binding_valid?:boolean;verification_eligible?:boolean};
 type Totals = {wage_cent_minutes:number; paid_minutes:number; uncovered_worker_slots:number; assignments:number};
 type Comparison = {matched_dates:string[]; appended_dates:string[]; previous_matched:Totals; current_matched:Totals; appended:Totals;
   previous_only_intervals:number; current_only_intervals:number; removed_assignment_ids:string[]; added_assignment_ids:string[]};
@@ -185,6 +187,8 @@ export function WorkforcePanel({workspace,planningInput,selected,onAsk,onOpenRun
     </section>}
     {plan?.schedule&&<section className="review-box" aria-labelledby="workforce-review"><h2 id="workforce-review">Employee schedule</h2>
       <p role="status">Status · {plan.schedule.status} · {plan.schedule.scope.start} to {plan.schedule.scope.end}</p>
+      <VerificationStatus value={plan.schedule.verification_binding_valid&&plan.schedule.verification_status?{
+        outcome:plan.schedule.verification_status,eligible_for_approval:plan.schedule.verification_eligible===true}:undefined}/>
       <dl className="workforce-summary"><div><dt>Modeled wages</dt><dd>{money(plan.result.estimated_labor_cost*100)}</dd></div>
         <div><dt>Active hours</dt><dd>{plan.result.active_hours.toLocaleString()}</dd></div>
         <div><dt>Paid hours</dt><dd>{plan.result.paid_hours.toLocaleString()}</dd></div>
@@ -209,7 +213,7 @@ export function WorkforcePanel({workspace,planningInput,selected,onAsk,onOpenRun
           const comparison = await api<{points:BudgetPoint[]}>(path+'/schedules/'+plan.schedule.id+'/budget-alternatives');
           setAlternatives(comparison.points);
         })}>Compare tested budgets</button>}
-        {plan.schedule.status==='proposed'&&<button className="primary" type="button" disabled={!!busy} onClick={()=>void approve()}>Approve reviewed roster</button>}</div>
+        {plan.schedule.status==='proposed'&&<button className="primary" type="button" disabled={!!busy||plan.schedule.verification_eligible!==true} onClick={()=>void approve()}>Approve reviewed roster</button>}</div>
       {comparison&&<details><summary>Compare with the prior roster</summary>
         <p>{comparison.matched_dates.length} matched dates and {comparison.appended_dates.length} appended dates. The matching dates have {comparison.removed_assignment_ids.length} removed and {comparison.added_assignment_ids.length} new assignments.</p>
         {(comparison.previous_only_intervals>0||comparison.current_only_intervals>0)&&<p>Opening intervals changed. Shortages are compared only on shared intervals.</p>}

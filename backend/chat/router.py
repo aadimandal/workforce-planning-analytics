@@ -110,8 +110,9 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
     lock = Lock()
     turn_locks = [Lock() for _ in range(64)]
     threads = ConversationHistory(conversation_db) if conversation_db else None
-    load_env_file()
-    studio_only = os.environ.get("WPA_DECISION_STUDIO_ONLY") == "1"
+    studio_only = os.environ.get("WPA_DECISION_STUDIO_ONLY") == "1" or os.environ.get("WPA_BUSINESS_PILOT") == "1"
+    if not studio_only:
+        load_env_file()
     models = ChatModels(None if studio_only else provider_factory(), allow_external=not studio_only)
     capabilities = capabilities or PUBLISHED_CAPABILITIES
     sample = pd.read_csv(SAMPLE, parse_dates=["bucket_start"])
@@ -137,6 +138,8 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
         if ctx.planning_input_id and canonical_source is None:
             raise HTTPException(422, "Approved planning input is unavailable.")
         approved = canonical_source(ctx.workspace_id, ctx.planning_input_id, token) if canonical_source else None
+        if os.environ.get("WPA_BUSINESS_PILOT") == "1" and not approved:
+            raise HTTPException(409, "Approve the canonical planning input before using pilot forecast or chat analysis.")
         if approved:
             record, frame = approved
             dataset_id, revision = record["dataset_id"], record["dataset_revision"]

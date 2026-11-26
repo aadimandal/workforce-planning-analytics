@@ -9,6 +9,10 @@ import json
 from pathlib import Path
 from time import perf_counter
 
+from examples.research_runtime_security import require_safe_research_runtime
+
+require_safe_research_runtime()
+
 from ortools.sat.python import cp_model
 
 from examples import edelman_grand_robust_disruption as study

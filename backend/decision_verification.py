@@ -7,6 +7,7 @@ from math import isclose
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+from numpy import bool_
 
 from staffing_optimizer import shortage_ledger, validate_fixed_coverage, validate_requirements
 
@@ -96,11 +97,18 @@ def check_coverage(result, ordinary, floors, counters, by_site, strict):
         result["fixed_coverage"].constraint_type.eq("continuity"), "shortage_headcount"].sum())
     expected_weighted = sum(result["coverage"].shortage_headcount * result["coverage"].shortage_weight) + fixed_missing
     expected_status = "soft_shortage" if shortage["uncovered_worker_slots"].any() or continuity_missing else "covered"
+    reported_shortage = result["shortages"]
+    # Canonical saved JSON sorts object keys. Column presentation order must
+    # not invalidate an otherwise exact independent recount after recovery.
+    # Preserve every column/value/type check, including extra/duplicate fields.
+    same_shortages = (len(reported_shortage.columns) == len(shortage.columns)
+                      and set(reported_shortage.columns) == set(shortage.columns)
+                      and reported_shortage.loc[:, shortage.columns].equals(shortage))
     require(result["continuity_shortage"] == continuity_missing and result["coverage_status"] == expected_status
             and isclose(result["weighted_shortage"], expected_weighted, abs_tol=1e-9)
             and all(result[column] == int(shortage[column].sum())
                     for column in ("ordinary_shortage_slots", "fixed_shortage_slots", "uncovered_worker_slots"))
-            and result["shortages"].equals(shortage), "Summary or interval shortages do not reconcile.")
+            and same_shortages, "Summary or interval shortages do not reconcile.")
     return ordinary_missing, fixed_missing
 
 
@@ -342,6 +350,10 @@ def verify_named_result(result, requirements, fixed, constraints, roster, budget
                         maximum_wage_cent_minutes=None, maximum_assignment_edits=None,
                         maximum_affected_employees=None, minimum_retained_assignments=None):
     """Check named decisions against approved inputs and reconcile displayed costs and counts."""
+    require(result.get("solver_status") == "optimal" and result.get("status") in {
+        "OPTIMAL_EXPERIMENTAL_NAMED_SCHEDULE", "OPTIMAL_NAMED_SCHEDULE"},
+        "The named result is incomplete, timed out or has no reported optimal solver status.")
+    require(result.get("coverage_policy") == roster.coverage_policy, "The result changed its authorized shortage policy.")
     approved = {(*approved_key(row), row.hourly_wage_cents) for row in roster.protected_shifts}
     retained, chosen = set(), set()
     employees = {worker.worker_id: worker for worker in roster.workers}
@@ -351,9 +363,10 @@ def verify_named_result(result, requirements, fixed, constraints, roster, budget
     counters, by_site = defaultdict(int), defaultdict(list)
     week_minutes, day_minutes = defaultdict(int), defaultdict(int)
     worker_assignments = defaultdict(list)
-    total_minutes = wages = committed = 0
+    total_minutes = total_active_minutes = wages = committed = 0
     zone = ZoneInfo(roster.timezone)
     for row in result["shifts"].itertuples(index=False):
+        require(isinstance(row.protected, (bool, bool_)), "The protected-assignment marker is not an explicit Boolean.")
         worker = employees.get(row.worker_id)
         require(worker is not None, "Assignment has no approved employee.")
         require(any(item.role_id == row.role_id and item.location_id == row.location_id for item in worker.eligibility)
@@ -398,6 +411,7 @@ def verify_named_result(result, requirements, fixed, constraints, roster, budget
                 "Assignment wages differ from minutes times hourly wage.")
         wages += value
         total_minutes += duration
+        total_active_minutes += active
         worker_assignments[row.worker_id].append((row.shift_start, row.shift_end))
         by_site[row.location_id].append(row)
         count_shift(counters, grid, row, MINUTE * constraints.bucket_minutes)
@@ -416,10 +430,17 @@ def verify_named_result(result, requirements, fixed, constraints, roster, budget
     ordinary_missing, fixed_missing = check_coverage(result, ordinary, floors, counters, by_site,
                                                      roster.coverage_policy == "required")
 
+    require(all(type(row["cancellation_pay_cents"]) is int and row["cancellation_pay_cents"] >= 0 for row in obligations),
+            "Cancellation pay must be authorized nonnegative whole cents.")
+    identified_obligations = [(row["release_id"], row["assignment_id"]) for row in obligations
+                              if "release_id" in row and "assignment_id" in row]
+    require(len(identified_obligations) == len(set(identified_obligations)), "A cancellation obligation was counted more than once.")
     cancellation = sum(row["cancellation_pay_cents"] * 60 for row in obligations)
     amount = wages + cancellation
-    require(cancellation >= 0 and total_minutes == round(result["paid_hours"] * 60)
-            and wages == result["labor_cost_sixtieth_cents"] and isclose(wages / 6000, result["estimated_labor_cost"]),
+    require(cancellation >= 0 and isclose(result["paid_hours"], total_minutes / 60, rel_tol=0, abs_tol=1e-9)
+            and isclose(result["active_hours"], total_active_minutes / 60, rel_tol=0, abs_tol=1e-9)
+            and wages == result["labor_cost_sixtieth_cents"]
+            and isclose(wages / 6000, result["estimated_labor_cost"], rel_tol=0, abs_tol=1e-8),
             "Result wage or paid-time totals fail reconciliation.")
     if budget is not None:
         proof = result["budget"]
@@ -428,13 +449,17 @@ def verify_named_result(result, requirements, fixed, constraints, roster, budget
                 and proof.get("outstanding_wage_cent_minutes", 0) == cancellation
                 and proof["total_wage_cent_minutes"] == amount,
                 "The hard cap, protected wages or cancellation obligations could not be reconciled.")
+    else:
+        require(result.get("budget") is None, "The result claims a hard wage cap that was not authorized.")
     if maximum_wage_cent_minutes is not None:
         ceiling = min(budget * 60, maximum_wage_cent_minutes) if budget is not None else maximum_wage_cent_minutes
         require(amount <= ceiling == result.get("maximum_wage_cent_minutes"),
                 "The verified schedule exceeds or misstates its exact comparison wage ceiling.")
-    if cancellation or "total_wage_cent_minutes" in result:
-        require(result["outstanding_wage_cent_minutes"] == cancellation and result["total_wage_cent_minutes"] == amount
-                and isclose(result["total_modeled_wage_cost"], amount / 6000, abs_tol=1e-9),
+    totals = ("outstanding_wage_cent_minutes", "total_wage_cent_minutes", "total_modeled_wage_cost")
+    if cancellation or any(name in result for name in totals):
+        require(all(name in result for name in totals)
+                and result["outstanding_wage_cent_minutes"] == cancellation and result["total_wage_cent_minutes"] == amount
+                and isclose(result["total_modeled_wage_cost"], amount / 6000, rel_tol=0, abs_tol=1e-8),
                 "Reported named wage obligation totals differ from approved records.")
     stability = {}
     if repair_reference is not None:
