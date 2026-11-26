@@ -21,6 +21,10 @@ from scipy.sparse import coo_matrix, hstack
 
 REQUIRED_COLUMNS = {"location_id", "bucket_start", "role_id", "required_headcount", "hourly_cost", "shortage_weight"}
 FIXED_COVERAGE_COLUMNS = {"location_id", "bucket_start", "window_id", "minimum_headcount", "eligible_roles"}
+ROLE_SOLVER_SECONDS = 20
+MAX_ROLE_REQUIREMENTS = 20_000
+MAX_ROLE_CHOICES = 50_000
+MAX_ROLE_COEFFICIENTS = 2_000_000
 
 
 class StaffingInfeasible(ValueError):
@@ -115,6 +119,8 @@ class ShiftConstraints:
 
 def validate_requirements(requirements: pd.DataFrame, constraints: ShiftConstraints) -> pd.DataFrame:
     constraints.validate()
+    if len(requirements) > MAX_ROLE_REQUIREMENTS:
+        raise ValueError(f"Plan at most {MAX_ROLE_REQUIREMENTS:,} role requirements in one calculation.")
     missing = sorted(REQUIRED_COLUMNS - set(requirements.columns))
     if missing:
         raise ValueError(f"Requirements input missing: {', '.join(missing)}")
@@ -156,6 +162,8 @@ def candidate_shifts(requirements: pd.DataFrame, constraints: ShiftConstraints) 
                 if ((segment[start_index].hour * 60 + segment[start_index].minute) % constraints.start_increment_minutes) != 0:
                     continue
                 for slots in range(min_slots, min(max_slots, len(segment) - start_index) + 1):
+                    if len(candidates) >= MAX_ROLE_CHOICES:
+                        raise ValueError(f"The role plan exceeds {MAX_ROLE_CHOICES:,} shift choices. Reduce the period or role scope.")
                     start = segment[start_index]
                     end = segment[start_index + slots - 1] + bucket
                     candidates.append({
@@ -171,6 +179,8 @@ def candidate_shifts(requirements: pd.DataFrame, constraints: ShiftConstraints) 
 
 
 def validate_fixed_coverage(fixed_coverage: pd.DataFrame | None, constraints: ShiftConstraints) -> pd.DataFrame:
+    if fixed_coverage is not None and len(fixed_coverage) > MAX_ROLE_REQUIREMENTS:
+        raise ValueError(f"Plan at most {MAX_ROLE_REQUIREMENTS:,} fixed coverage requirements in one calculation.")
     if fixed_coverage is None or fixed_coverage.empty:
         return pd.DataFrame(columns=[*sorted(FIXED_COVERAGE_COLUMNS), "coverage_until", "constraint_type"])
     missing = sorted(FIXED_COVERAGE_COLUMNS - set(fixed_coverage.columns))
@@ -227,7 +237,7 @@ def additional_window_workers(residual):
     incidence = [[int(role in group) for role in roles] for group in eligible]
     result = milp(np.ones(len(roles)), integrality=np.ones(len(roles)),
                   bounds=Bounds(0, max(counts)), constraints=LinearConstraint(incidence, counts, np.inf),
-                  options={"mip_rel_gap": 0})
+                  options={"mip_rel_gap": 0, "time_limit": ROLE_SOLVER_SECONDS})
     if not result.success:
         raise RuntimeError(f"Physical shortage accounting failed: {result.message}")
     added = np.rint(result.x).astype(int)
@@ -381,6 +391,8 @@ def optimize(requirements: pd.DataFrame, constraints: ShiftConstraints = ShiftCo
     for shift_index, shift in enumerate(candidates.itertuples(index=False)):
         covered = req.index[(req["location_id"] == shift.location_id) & (req["role_id"] == shift.role_id) &
                             (req["bucket_start"] >= shift.coverage_start) & (req["bucket_start"] < shift.coverage_end)]
+        if len(values) + len(covered) > MAX_ROLE_COEFFICIENTS:
+            raise ValueError("The role coverage matrix exceeds the local resource limit. Reduce the period or role scope.")
         rows.extend(covered.tolist())
         cols.extend([shift_index] * len(covered))
         values.extend([1.0] * len(covered))
@@ -393,6 +405,8 @@ def optimize(requirements: pd.DataFrame, constraints: ShiftConstraints = ShiftCo
                                    (candidates["role_id"].isin(row.eligible_roles)) &
                                    (candidates["coverage_start"] <= row.bucket_start) &
                                    (candidates["coverage_end"] >= row.coverage_until)]
+        if len(values) + len(fixed_values) + len(covered) > MAX_ROLE_COEFFICIENTS:
+            raise ValueError("The fixed coverage matrix exceeds the local resource limit. Reduce the period or role scope.")
         fixed_rows.extend([fixed_index] * len(covered))
         fixed_cols.extend(covered.tolist())
         fixed_values.extend([1.0] * len(covered))
@@ -438,7 +452,7 @@ def optimize(requirements: pd.DataFrame, constraints: ShiftConstraints = ShiftCo
         shortage_weights = integer_objective(np.concatenate([weights, np.ones(fixed_count)]))
         stage_one_cost = np.concatenate([np.zeros(shift_count), shortage_weights])
         stage_one = milp(c=stage_one_cost, integrality=integrality, bounds=bounds, constraints=base_constraints,
-                         options={"mip_rel_gap": 0})
+                         options={"mip_rel_gap": 0, "time_limit": ROLE_SOLVER_SECONDS})
         if not stage_one.success:
             raise RuntimeError(f"Stage 1 optimization failed: {stage_one.message}")
         optimal_shortage = float(np.dot(shortage_weights, np.rint(stage_one.x[shift_count:])))
@@ -446,7 +460,8 @@ def optimize(requirements: pd.DataFrame, constraints: ShiftConstraints = ShiftCo
                                     shape=(1, shift_count + shortage_count))
         stage_two_constraints = base_constraints + [LinearConstraint(shortage_limit, -np.inf, optimal_shortage)]
     stage_two = milp(c=np.concatenate([cost_units, np.zeros(shortage_count)]), integrality=integrality,
-                     bounds=bounds, constraints=stage_two_constraints, options={"mip_rel_gap": 0})
+                     bounds=bounds, constraints=stage_two_constraints,
+                     options={"mip_rel_gap": 0, "time_limit": ROLE_SOLVER_SECONDS})
     if not stage_two.success:
         if strict and stage_two.status == 2:
             raise coverage_failure() if budget_cents is None else budget_failure()

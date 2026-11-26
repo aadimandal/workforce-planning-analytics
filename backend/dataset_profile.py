@@ -15,7 +15,7 @@ from starlette.formparsers import MultiPartException
 from pydantic import BaseModel, Field
 
 from backend.session_access import actor
-from tabular_input import MAX_BYTES, read_upload
+from tabular_input import MAX_BYTES, read_upload, validate_content_type
 
 
 KINDS = {
@@ -217,6 +217,10 @@ def install_files(app, access, store):
     @app.post('/api/workspaces/{workspace_id}/files', status_code=201)
     async def add_file(workspace_id: str, request: Request, file: UploadFile = File(...), sheet: str | None = None):
         access.require(actor(request), workspace_id)
+        try:
+            validate_content_type(file.filename or '', file.content_type)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
         data = await file.read(MAX_BYTES + 1)
         if len(data) > MAX_BYTES:
             raise HTTPException(413, 'File exceeds the 25 MB limit.')

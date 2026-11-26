@@ -27,10 +27,10 @@ class ApiWorkflowTest(unittest.TestCase):
         settings = {'models': ['seasonal_median'], 'metric': 'wape', 'folds': 1, 'training_days': 14,
                     'evaluation_horizon_days': 7, 'forecast_days': 1, 'confidence_label': 'Typical'}
         request = {'dataset_id': dataset_id, 'workspace_id': workspace, 'revision': revision, 'config': config(), 'settings': settings}
+        before_rejected_import = client.get(f'/api/workspaces/{workspace}').json()
         bad = client.post('/api/datasets', params={'workspace_id': workspace}, files={'file': ('bad.txt', b'x', 'text/plain')})
         self.assertEqual(bad.status_code, 400)
-        self.assertEqual(client.post('/api/jobs', json=request).status_code, 409)
-        request['revision'] = client.post(f'/api/workspaces/{workspace}/activate', json={'dataset_id': dataset_id, 'config': config()}).json()['revision']
+        self.assertEqual(client.get(f'/api/workspaces/{workspace}').json(), before_rejected_import)
         changed = {**request, 'config': {**config(), 'bucket_minutes': 60}}
         self.assertEqual(client.post('/api/jobs', json=changed).status_code, 409)
         created = client.post('/api/jobs', json=request)
@@ -171,6 +171,14 @@ class ApiWorkflowTest(unittest.TestCase):
         download = client.get(f"/api/raw-datasets/{uploaded['id']}/rejections.csv", params={'workspace_id': workspace, 'candidate_revision': revision})
         self.assertEqual(len(download.text.splitlines()), 136)
         self.assertIn("'-1", download.text)
+        workbook_response = client.get(f"/api/raw-datasets/{uploaded['id']}/rejections.xlsx",
+                                       params={'workspace_id': workspace, 'candidate_revision': revision})
+        self.assertEqual(workbook_response.status_code, 200)
+        workbook = load_workbook(io.BytesIO(workbook_response.content), data_only=False)
+        sheet = workbook['Rejected records']
+        self.assertEqual(sheet['A2'].data_type, 'n')
+        self.assertEqual((sheet['C2'].value, sheet['C2'].data_type), ('-1', 's'))
+        workbook.close()
         client.post(f'/api/workspaces/{workspace}/invalidate-candidate')
         self.assertEqual(client.get(f"/api/raw-datasets/{uploaded['id']}/rejections", params=params).status_code, 409)
 

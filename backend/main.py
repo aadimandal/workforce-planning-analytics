@@ -16,6 +16,7 @@ from uuid import uuid4
 from zipfile import BadZipFile
 
 import pandas as pd
+from openpyxl import Workbook
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
@@ -32,16 +33,19 @@ from planning_calendar import outside_operating_hours
 from coverage_rules import load_role_config, compile_requirements, compile_fixed_coverage
 from staffing_optimizer import ShiftConstraints, StaffingInfeasible
 from tabular_input import read_upload
+from workbook_text import append_values
 from backend.canonical_inputs import PlanningInputs, PlanningInputRequest
 from backend.operating_periods import install as install_operating_periods
 from backend.planning_runs import BasicPlanning, DurableRunStore, effective_settings, fingerprint
 from backend.session_access import SessionAccess, actor
 from backend.persistence import store, encode
+from backend.local_security import LocalSecurity
 
-app = FastAPI(title="Workforce Planning API")
+app = FastAPI(title="Workforce Planning API", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
 access = SessionAccess(store)
 app.middleware("http")(access.middleware)
+app.add_middleware(LocalSecurity, database_path=store.path)
 runs = DurableRunStore(store)
 planner = BasicPlanning(runs)
 planning_inputs = PlanningInputs(store, lambda config, source: preparation_fingerprint(config, source))
@@ -523,14 +527,14 @@ def inspect_config(payload: ConfigImport):
 @app.post("/api/raw-datasets")
 def upload_raw(workspace_id: str, http: Request, file: UploadFile = File(...), sheet: str | None = None):
     access.require(actor(http), workspace_id)
-    replacement = replace_dataset(workspace_id)
+    previous_generation = workspace_state(workspace_id)["source_generation"]
     if Path(file.filename or "").suffix.lower() not in {".csv", ".xlsx"}:
         raise HTTPException(400, "Choose a CSV or XLSX file.")
     content = file.file.read(25 * 1024 * 1024 + 1)
     if len(content) > 25 * 1024 * 1024:
         raise HTTPException(413, "File exceeds the 25 MB limit.")
     try:
-        raw, _, selected_sheet = read_upload(file.filename, content, dtype=str, sheet=sheet)
+        raw, _, selected_sheet = read_upload(file.filename, content, dtype=str, sheet=sheet, content_type=file.content_type)
         if raw.empty:
             raise ValueError("The file contains no rows.")
     except BadZipFile as exc:
@@ -539,8 +543,10 @@ def upload_raw(workspace_id: str, http: Request, file: UploadFile = File(...), s
         raise HTTPException(422, str(exc)) from exc
     identifier = uuid4().hex
     with store.transaction():
-        if workspace_state(workspace_id)["source_generation"] != replacement["source_generation"]:
+        access.require(actor(http), workspace_id)
+        if workspace_state(workspace_id)["source_generation"] != previous_generation:
             raise HTTPException(409, "A newer import superseded this file.")
+        replacement = replace_dataset(workspace_id)
         store.save_upload(identifier, workspace_id, replacement["source_generation"], file.filename,
                           selected_sheet, content, raw)
     return {"id": identifier, "columns": list(raw.columns), "rows": len(raw), "preview": records(raw.head(20)), "candidate_revision": replacement["candidate_revision"]}
@@ -637,6 +643,22 @@ def download_rejections(raw_id: str, workspace_id: str, candidate_revision: int,
     return Response(output.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="rejected_records.csv"'})
 
 
+@app.get("/api/raw-datasets/{raw_id}/rejections.xlsx")
+def download_rejections_workbook(raw_id: str, workspace_id: str, candidate_revision: int, http: Request):
+    access.require(actor(http), workspace_id)
+    rows = report_rows(raw_id, workspace_id, candidate_revision, "", "")
+    book = Workbook(write_only=True)
+    sheet = book.create_sheet("Rejected records")
+    columns = ("record_number", "column", "value", "reason", "category", "blocking")
+    append_values(sheet, columns)
+    for row in rows:
+        append_values(sheet, (row[name] for name in columns))
+    output = io.BytesIO()
+    book.save(output)
+    return Response(output.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="rejected_records.xlsx"'})
+
+
 @app.post("/api/datasets/date-preview")
 def date_preview(request: MappingRequest, http: Request):
     access.require(actor(http), request.workspace_id)
@@ -666,14 +688,15 @@ def dataset_description(demand, filename, sheet):
 @app.post("/api/datasets")
 def upload(workspace_id: str, http: Request, file: UploadFile = File(...), bucket_minutes: int = 30, sheet: str | None = None):
     access.require(actor(http), workspace_id)
-    replacement = replace_dataset(workspace_id)
+    previous_revision = workspace_state(workspace_id)["candidate_revision"]
     if Path(file.filename or "").suffix.lower() not in {".csv", ".xlsx"}:
         raise HTTPException(400, "Choose a CSV or XLSX file.")
     content = file.file.read(25 * 1024 * 1024 + 1)
     if len(content) > 25 * 1024 * 1024:
         raise HTTPException(413, "File exceeds the 25 MB limit.")
     try:
-        uploaded, _, selected_sheet = read_upload(file.filename, content, dtype={"location_id": "string"}, sheet=sheet)
+        uploaded, _, selected_sheet = read_upload(file.filename, content, dtype={"location_id": "string"}, sheet=sheet,
+                                                 content_type=file.content_type)
         demand = validate_demand(uploaded, bucket_minutes)
     except BadZipFile as exc:
         raise HTTPException(422, "Invalid Excel workbook. Open the file and export it again as XLSX or CSV.") from exc
@@ -681,8 +704,10 @@ def upload(workspace_id: str, http: Request, file: UploadFile = File(...), bucke
         raise HTTPException(422, str(exc)) from exc
     identifier = uuid4().hex
     with store.transaction():
-        if workspace_state(workspace_id)["candidate_revision"] != replacement["candidate_revision"]:
+        access.require(actor(http), workspace_id)
+        if workspace_state(workspace_id)["candidate_revision"] != previous_revision:
             raise HTTPException(409, "A newer import or settings change superseded this candidate.")
+        replacement = replace_dataset(workspace_id)
         store.save_upload(identifier, workspace_id, replacement["source_generation"], file.filename, selected_sheet, content)
         info = store.raw_info(identifier)
         description = dataset_description(demand, info["filename"], selected_sheet)
@@ -813,8 +838,12 @@ def resolve_plan(dataset_id, workspace_id, revision, config, settings, start, da
 
 def queued_job(workspace_id, **details):
     identifier = uuid4().hex
-    with store.transaction():
+    with store.transaction() as connection:
         workspace_state(workspace_id)
+        pending = connection.execute("SELECT count(*) FROM workspace_items WHERE kind='job' "
+                                     "AND json_extract(content,'$.status') IN ('queued','running')").fetchone()[0]
+        if pending >= 4:
+            raise HTTPException(429, "Four calculations are already pending. Wait for a result before submitting another.")
         store.put_item(workspace_id, "job", identifier, dict(id=identifier, workspace_id=workspace_id, status="queued",
                                                             stage="Queued", error=None, **details))
     return identifier

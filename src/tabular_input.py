@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import csv
+import posixpath
 import re
 from io import BytesIO, StringIO
 from pathlib import PurePosixPath
+from urllib.parse import unquote
 from xml.parsers import expat
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 
@@ -20,6 +22,15 @@ MAX_COLUMNS = 256
 MAX_CELLS = 1_000_000
 MAX_SHEETS = 24
 MAX_CSV_FIELD_CHARS = 1_048_576
+MAX_XLSX_TEXT_CHARS = 32_767
+CONTENT_TYPES = {
+    '.csv': {'text/csv', 'application/csv', 'text/plain', 'application/vnd.ms-excel', 'application/octet-stream'},
+    '.xlsx': {'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'},
+}
+XLSX_PART = re.compile(r'(?:\[Content_Types\]\.xml|_rels/\.rels|docProps/(?:app|core|custom)\.xml|'
+                       r'xl/(?:workbook|styles|sharedStrings|metadata|calcChain)\.xml|xl/_rels/workbook\.xml\.rels|'
+                       r'xl/theme/theme\d+\.xml|xl/worksheets/[^/]+\.xml|'
+                       r'xl/worksheets/_rels/[^/]+\.xml\.rels|xl/tables/table\d+\.xml)')
 # Long CSV notes must survive the shared reader. The file byte limit also
 # bounds the total text, and the column preflight bounds each row's width.
 csv.field_size_limit(MAX_CSV_FIELD_CHARS)
@@ -30,6 +41,12 @@ def _safe_name(name: str) -> None:
         raise ValueError("Choose a plain filename without a directory or control characters.")
     if PurePosixPath(name).suffix.lower() not in {'.csv', '.xlsx'}:
         raise ValueError("Upload a CSV or .xlsx file.")
+
+
+def validate_content_type(name: str, content_type: str | None) -> None:
+    _safe_name(name)
+    if content_type is not None and content_type.split(';', 1)[0].strip().lower() not in CONTENT_TYPES[PurePosixPath(name).suffix.lower()]:
+        raise ValueError("The file content type must match a supported CSV or XLSX upload.")
 
 
 def _dimensions(rows: int, cols: int) -> None:
@@ -85,7 +102,11 @@ def _check_csv_shape(raw):
 
 def _csv_table(content, dtype):
     try:
+        if content.startswith((b'PK', b'MZ', b'\x7fELF', b'SQLite format 3\x00', b'\xd0\xcf\x11\xe0', b'%PDF')):
+            raise ValueError("The file signature does not match a CSV text export.")
         raw = content.decode('utf-8-sig')
+        if raw.lstrip().startswith('#!') or re.match(r'\s*(?:DROP|CREATE|ALTER)\s+(?:TABLE|DATABASE)\b', raw, re.I):
+            raise ValueError("Scripts are unsupported. Choose a CSV business-data export.")
         if re.search(r'[\x00-\x08\x0b-\x0c\x0e-\x1f]', raw):
             raise ValueError("CSV contains unsupported control characters. Use a UTF-8 text export.")
         _check_csv_shape(raw)
@@ -109,10 +130,11 @@ def _csv_table(content, dtype):
         raise ValueError("Invalid CSV. Use UTF-8, comma-separated fields and consistent quoting.") from exc
 
 
-def _inspect_xml(source, budget):
+def _inspect_xml(source, budget, package_name, members):
     """Reject active content and bound actual coordinates before openpyxl expands rows."""
     parser = expat.ParserCreate(namespace_separator='}')
     occupied_rows = occupied_cols = depth = 0
+    text_lengths = []
 
     def reject_declaration(*args):
         raise ValueError("XLSX XML declarations referring to entities or DTDs are unsupported.")
@@ -128,6 +150,18 @@ def _inspect_xml(source, budget):
             raise ValueError("Use a values-only XLSX export. Formula cells and active or linked content are unsupported.")
         if attrs.get('TargetMode', '').lower() == 'external' or 'macroenabled' in attrs.get('ContentType', '').lower():
             raise ValueError("External links and macro-enabled workbooks are unsupported.")
+        if tag == 'Relationship':
+            target = unquote(attrs.get('Target', ''))
+            base = posixpath.dirname(posixpath.dirname(package_name))
+            resolved = posixpath.normpath(posixpath.join(base, target)) if not target.startswith('/') else target[1:]
+            if (not target or re.search(r'^[A-Za-z][A-Za-z0-9+.-]*:|^//|\\|[\x00-\x1f]', target)
+                    or resolved not in members):
+                raise ValueError("Unsupported workbook relationship target.")
+        if re.search(r'vba|activex|oleobject|attachedtemplate|externallink|connections|querytable',
+                     attrs.get('Type', '') + attrs.get('ContentType', ''), re.I):
+            raise ValueError("Active or linked workbook content is unsupported.")
+        if tag in {'si', 'is', 'v'}:
+            text_lengths.append(0)
         if tag == 'dimension' and 'ref' in attrs:
             try:
                 _, _, col, row = range_boundaries(attrs['ref'])
@@ -141,6 +175,9 @@ def _inspect_xml(source, budget):
             occupied_rows = row
             _dimensions(row, max(occupied_cols, 1))
         if tag == 'c':
+            budget['actual_cells'] += 1
+            if budget['actual_cells'] > MAX_CELLS:
+                raise ValueError("Workbook exceeds one million physical cells across all sheets.")
             ref = re.fullmatch(r'([A-Z]{1,3})([1-9]\d{0,6})', attrs.get('r', ''))
             if not ref or int(ref[2]) != occupied_rows:
                 raise ValueError("Invalid spreadsheet cell address.")
@@ -154,11 +191,20 @@ def _inspect_xml(source, budget):
     def end(_name):
         nonlocal depth
         depth -= 1
+        if _name.rsplit('}', 1)[-1] in {'si', 'is', 'v'}:
+            text_lengths.pop()
+
+    def text(value):
+        if text_lengths:
+            text_lengths[-1] += len(value)
+            if text_lengths[-1] > MAX_XLSX_TEXT_CHARS:
+                raise ValueError("A workbook cell exceeds the 32,767-character text limit.")
 
     parser.StartDoctypeDeclHandler = reject_declaration
     parser.EntityDeclHandler = reject_declaration
     parser.StartElementHandler = start
     parser.EndElementHandler = end
+    parser.CharacterDataHandler = text
     parser.ParseFile(source)
     budget['cells'] += occupied_rows * occupied_cols
     if budget['cells'] > MAX_CELLS:
@@ -173,7 +219,7 @@ def _check_archive(content):
             raise ValueError("The workbook exceeds the expanded-size or archive member limit, or contains duplicate members.")
         if not {'[Content_Types].xml', 'xl/workbook.xml'} <= names:
             raise ValueError("Invalid Excel workbook. Choose a values-only XLSX export.")
-        budget = {'cells': 0, 'sheets': 0, 'elements': 0}
+        budget = {'cells': 0, 'actual_cells': 0, 'sheets': 0, 'elements': 0}
         for member in members:
             name = member.filename
             if (re.search(r'[\\:\x00-\x1f]', name) or name.startswith('/') or '..' in name.split('/')
@@ -181,16 +227,18 @@ def _check_archive(content):
                 raise ValueError("Unsupported workbook archive member.")
             if member.is_dir():
                 continue
-            if name.lower().endswith(('.xml', '.rels')):
+            if (member.external_attr >> 16) & 0o170000 == 0o120000:
+                raise ValueError("Workbook symbolic links are unsupported.")
+            if XLSX_PART.fullmatch(name):
                 with archive.open(member) as source:
-                    _inspect_xml(source, budget)
-            elif not re.fullmatch(r'(?:xl/media/|docProps/)[^/]+\.(?:png|jpeg|jpg|gif)', name, re.I):
+                    _inspect_xml(source, budget, name, names)
+            else:
                 raise ValueError("Use a values-only workbook without embedded files or macros.")
 
 
-def read_upload(name: str, content: bytes, dtype: object | None = None, sheet: str | None = None):
+def read_upload(name: str, content: bytes, dtype: object | None = None, sheet: str | None = None, *, content_type: str | None = None):
     """Return an untransformed table, worksheet names and selected worksheet name."""
-    _safe_name(name)
+    validate_content_type(name, content_type)
     if len(content) > MAX_BYTES:
         raise ValueError("File exceeds the 25 MB limit.")
     if name.lower().endswith('.csv'):

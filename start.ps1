@@ -6,6 +6,10 @@
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
 $Port = 8000
+$env:WPA_DECISION_STUDIO_ONLY = "1"
+$env:WPA_CHAT_PROVIDER = "disabled"
+$env:WPA_GEMINI_ENABLED = "0"
+$env:WPA_GEMINI_FREE_TIER_VERIFIED = "0"
 
 function Say($text) { Write-Host "  $text" -ForegroundColor Cyan }
 function Fail($text) { Write-Host "`n  $text`n" -ForegroundColor Red; Read-Host "  Press Enter to close"; exit 1 }
@@ -29,10 +33,16 @@ if (-not (Test-Path $Python)) {
     if ($LASTEXITCODE -ne 0) { Fail "Could not create the Python environment." }
 }
 $stamp = Join-Path $PSScriptRoot ".venv\.requirements-installed"
-$reqTime = @((Get-Item requirements.txt).LastWriteTime, (Get-Item backend\requirements.txt).LastWriteTime) | Sort-Object | Select-Object -Last 1
+$constraints = "reports\workforce-ai-security-and-privacy\validation-constraints.txt"
+$reqTime = @((Get-Item requirements.txt).LastWriteTime, (Get-Item backend\requirements.txt).LastWriteTime, (Get-Item $constraints).LastWriteTime) | Sort-Object | Select-Object -Last 1
+& $Python -c "from importlib.metadata import version; raise SystemExit(tuple(int(part) for part in version('pip').split('.')[:2]) < (26, 2))"
+if ($LASTEXITCODE -ne 0) {
+    & $Python -m pip install --disable-pip-version-check --upgrade "pip>=26.2"
+    if ($LASTEXITCODE -ne 0) { Fail "Updating the Python installer failed." }
+}
 if (-not (Test-Path $stamp) -or (Get-Item $stamp).LastWriteTime -lt $reqTime) {
     Say "Installing Python packages (first run takes a few minutes)..."
-    & $Python -m pip install --disable-pip-version-check -q -r requirements.txt -r backend\requirements.txt
+    & $Python -m pip install --disable-pip-version-check -q -c $constraints -r requirements.txt -r backend\requirements.txt tzdata
     if ($LASTEXITCODE -ne 0) { Fail "Installing Python packages failed. Scroll up for the reason." }
     New-Item -ItemType File -Force $stamp | Out-Null
 }
@@ -48,7 +58,7 @@ if ($needsBuild) {
     try {
         if (-not (Test-Path node_modules)) {
             Say "Installing website packages..."
-            & npm.cmd install --no-fund --no-audit
+            & npm.cmd ci --no-fund --no-audit
             if ($LASTEXITCODE -ne 0) { Fail "npm install failed. Scroll up for the reason." }
         }
         Say "Building the website..."
@@ -57,17 +67,8 @@ if ($needsBuild) {
     } finally { Pop-Location }
 }
 
-# 3. AI model (optional) ------------------------------------------------------------
-if (Test-Path .env) {
-    if ((Get-Content .env -Raw) -match "(?m)^\s*WPA_CHAT_PROVIDER\s*=\s*ollama") {
-        $ollama = Get-Command ollama -ErrorAction SilentlyContinue
-        if (-not $ollama) { $ollama = Get-Item "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" -ErrorAction SilentlyContinue }
-        if ($ollama) {
-            try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://127.0.0.1:11434 | Out-Null }
-            catch { Say "Starting Ollama..."; Start-Process -WindowStyle Hidden $ollama.Source "serve"; Start-Sleep 3 }
-        } else { Say "Ollama is not installed, so the chat uses its built-in question rules." }
-    }
-} else { Say "No .env file, so the chat uses its built-in question rules. (Copy .env.example to .env to use Ollama.)" }
+# 3. The local review profile uses deterministic planning and guidance.
+Say "Starting the model-disabled Decision Studio."
 
 # 4. Start the app and open the browser ---------------------------------------------
 $busy = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
@@ -81,4 +82,4 @@ Write-Host ""
 Say "The app opens at http://localhost:$Port"
 Say "Keep this window open while you use it. Press Ctrl+C or close the window to stop."
 Write-Host ""
-& $Python -m uvicorn backend.main:app --host 127.0.0.1 --port $Port
+& $Python -m uvicorn backend.main:app --host 127.0.0.1 --port $Port --no-proxy-headers

@@ -32,10 +32,10 @@ ROSTER_LIMIT = 80
 AVAILABILITY_LIMIT = 10_000
 
 
-def columns(filename, content, sheet, kind, maximum):
+def columns(filename, content, sheet, kind, maximum, content_type=None):
     if len(content) > MAX_IMPORT_BYTES:
         raise ValueError("Workforce files may contain at most 2 MB of data.")
-    table, sheets, selected = read_upload(filename, content, dtype=str, sheet=sheet)
+    table, sheets, selected = read_upload(filename, content, dtype=str, sheet=sheet, content_type=content_type)
     expected = TEMPLATES[kind][0]
     if set(table.columns) != set(expected):
         raise ValueError(f"Use the {kind} template's exact column headers.")
@@ -73,14 +73,14 @@ def validation_message(error):
     return error.errors(include_url=False, include_context=False, include_input=False)[0]["msg"]
 
 
-def parse_roster(filename, content, sheet, timezone, weekday, approved_input=None):
+def parse_roster(filename, content, sheet, timezone, weekday, approved_input=None, *, content_type=None):
     try:
         ZoneInfo(timezone)
     except (ZoneInfoNotFoundError, ValueError) as error:
         raise ValueError("Use an IANA timezone such as America/Indiana/Indianapolis.") from error
     if not 0 <= weekday <= 6:
         raise ValueError("Workweek start must be between 0 (Monday) and 6 (Sunday).")
-    rows, selected = columns(filename, content, sheet, "roster", ROSTER_LIMIT)
+    rows, selected = columns(filename, content, sheet, "roster", ROSTER_LIMIT, content_type)
     employees = {}
     for line, row in enumerate(rows, 2):
         try:
@@ -150,9 +150,9 @@ def reject_overlaps(entries):
                 raise ValueError(f"An employee has overlapping {kind} windows. Review the source timestamps before importing.")
 
 
-def parse_availability(filename, content, sheet, roster, start_date, end_date):
+def parse_availability(filename, content, sheet, roster, start_date, end_date, *, content_type=None):
     start, end = snapshot_interval(start_date, end_date)
-    rows, selected = columns(filename, content, sheet, "availability", AVAILABILITY_LIMIT)
+    rows, selected = columns(filename, content, sheet, "availability", AVAILABILITY_LIMIT, content_type)
     employees = {worker["worker_id"]: {pair["location_id"] for pair in worker["eligibility"]}
                  for worker in roster["employees"]}
     zone = ZoneInfo(roster["timezone"])

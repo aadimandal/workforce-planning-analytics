@@ -3,6 +3,9 @@ import methodology from '../../docs/methodology.md?raw';
 
 export function PlanningGuide(){
   return <section>
+    <h2>Local data and privacy</h2>
+    <p>Uploads, employee availability, wage assumptions, conversations and approved decisions are stored on this computer in the local SQLite database, normally outputs/local/workforce.sqlite. The model-disabled team profile sends no prompts to an AI provider. Use pseudonymous employee IDs and collect only the fields needed for scheduling.</p>
+    <p>Delete a workspace from the workspace menu to remove its application records. Exported workbooks, downloaded files, backups and operating-system snapshots need separate deletion. Recovery of deleted database pages may still be possible. Use operating-system disk encryption and a private user account for business information.</p>
     <h2>Manager tutorial</h2>
     <ol>
       <li>In Import data, upload demand or map the timestamp and quantity from a booking or sales export. Check the dates and locations, then select Use this dataset.</li>

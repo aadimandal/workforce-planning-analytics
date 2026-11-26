@@ -670,7 +670,8 @@ def install_workforce(app, db, access, read_run, planning_inputs):
         access.require(token, workspace)
         content = file.file.read(MAX_IMPORT_BYTES + 1)
         try:
-            roster, selected = parse_roster(file.filename, content, sheet, timezone, workweek_start_weekday)
+            roster, selected = parse_roster(file.filename, content, sheet, timezone, workweek_start_weekday,
+                                            content_type=file.content_type)
             return service.save_snapshot(workspace, token, "roster", roster, {"sha256": sha256(content).hexdigest(), "sheet": selected})
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
@@ -684,7 +685,8 @@ def install_workforce(app, db, access, read_run, planning_inputs):
         roster = service.snapshot(workspace, "roster", roster_id)
         content = file.file.read(MAX_IMPORT_BYTES + 1)
         try:
-            availability, selected = parse_availability(file.filename, content, sheet, roster, start_date, end_date)
+            availability, selected = parse_availability(file.filename, content, sheet, roster, start_date, end_date,
+                                                        content_type=file.content_type)
             return service.save_snapshot(workspace, token, "availability", {**availability, "roster_id": roster_id},
                                          {"sha256": sha256(content).hexdigest(), "sheet": selected})
         except ValueError as error:
