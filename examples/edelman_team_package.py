@@ -100,7 +100,9 @@ def create(output):
     for name, data in contents.items():
         audit(name, data)
     manifest = {"candidate_sha": sha, "candidate_branch": git("branch", "--show-current").decode().strip(),
-                "frozen_study_sha": STUDY, "profile": "model-disabled guided Decision Studio",
+                "frozen_study_sha": STUDY, "profile": "model-disabled local Decision Studio",
+                "business_pilot": {"activation": "WPA_BUSINESS_PILOT=1", "scope": "canonical_role_and_named_shadow_v1",
+                                   "human_and_platform_acceptance": "required; not certified by this package"},
                 "sha256_by_file": {name: sha256(data).hexdigest() for name, data in sorted(contents.items())}}
     contents[MANIFEST] = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
     output.mkdir(parents=True, exist_ok=True)

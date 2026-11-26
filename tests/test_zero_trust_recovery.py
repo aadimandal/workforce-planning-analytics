@@ -95,13 +95,47 @@ def test_changed_known_trigger_cannot_pass_a_name_only_allowlist(source, tmp_pat
         verify_file(candidate)
 
 
-@pytest.mark.parametrize("value", ['{"step":{"a":1,"a":2}}', '{"amount":NaN}', '[]'])
+@pytest.mark.parametrize("value", ['{"step":{"a":1,"a":2}}', '{"amount":NaN}',
+                                 '{"nested":{"amount":1e999}}', '{"nested":{"amount":-1e999}}', '[]'])
 def test_ambiguous_nonfinite_or_wrong_shape_json_cannot_enter_restored_runtime(source, tmp_path, value):
     candidate = tmp_path / "json.sqlite"
     copy_snapshot(source.path, candidate)
     alter(candidate, "UPDATE workspaces SET state=?", (value,))
     with pytest.raises(ValueError, match="JSON record"):
         verify_file(candidate)
+
+
+def test_confirmed_business_intake_survives_verified_backup_and_owner_hash_restore(tmp_path):
+    with TestClient(app) as client:
+        workspace = checked(client.post("/api/workspaces", json={"name": "Synthetic intake recovery"}))["id"]
+        path = f"/api/workspaces/{workspace}/business"
+        proposal = checked(client.post(path + "/proposals", json={"message": "Managers earn $20 per hour."}))
+        confirmed = checked(client.post(path + f"/proposals/{proposal['id']}/confirm"))
+        assert confirmed["revision"] == 1 and confirmed["requirements"][0]["status"] == "confirmed"
+        snapshot, destination = tmp_path / "intake.sqlite", tmp_path / "restored.sqlite"
+        receipt = copy_snapshot(store.path, snapshot)
+        restored = restore_snapshot(snapshot, destination, expected_sha256=receipt["sha256"])
+        assert restored["verification"]["tables"] == receipt["verification"]["tables"]
+        with closing(read_connection(destination)) as db:
+            row = db.execute("SELECT version,content FROM configurations WHERE workspace_id=? AND domain='business-intake'",
+                             (workspace,)).fetchone()
+            assert row[0] == confirmed["revision"] and json.loads(row[1]) == confirmed["requirements"]
+
+
+@pytest.mark.parametrize("domain,content", [
+    ("basic", "[]"), ("operational", "[]"), ("business-intake", "{}"),
+    ("business-intake", "[1]"), ("business-intake", '[{"field":"hourly_cost"}]'),
+    ("business-intake", '[{"field":"hourly_cost","field":"role"}]'),
+    ("business-intake", '[{"value":NaN}]'),
+])
+def test_intake_list_exception_cannot_relax_other_domains_or_json_validation(source, tmp_path, domain, content):
+    with source.transaction() as db:
+        db.execute("INSERT INTO configurations VALUES(?,?,?,?)", ("1" * 32, domain, 1, content))
+    before = file_digest(source.path)
+    destination = tmp_path / "rejected.sqlite"
+    with pytest.raises(ValueError, match="JSON record"):
+        copy_snapshot(source.path, destination)
+    assert file_digest(source.path) == before and not destination.exists()
 
 
 def test_pilot_marker_survives_recovery_and_other_application_ids_are_refused(source, tmp_path):

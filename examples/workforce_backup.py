@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from functools import lru_cache
 import json
+from math import isfinite
 import os
 from pathlib import Path
 import re
@@ -149,12 +150,19 @@ def verified_json_records(connection, tables):
     def nonfinite(_value):
         raise ValueError("Nonfinite JSON value.")
 
+    def finite_float(value):
+        number = float(value)
+        if not isfinite(number):
+            raise ValueError("Nonfinite JSON value.")
+        return number
+
     checked = 0
     for table, columns in JSON_COLUMNS.items():
         if table not in tables:
             continue
         for column in columns:
-            selector = f'"{column}",kind' if table == "workspace_items" else f'"{column}"'
+            discriminator = {"workspace_items": "kind", "configurations": "domain"}.get(table)
+            selector = f'"{column}",{discriminator}' if discriminator else f'"{column}"'
             for row in connection.execute(f'SELECT {selector} FROM "{table}"'):
                 if row[0] is None and (table, column) == ("uploads", "raw_frame"):
                     continue
@@ -163,10 +171,20 @@ def verified_json_records(connection, tables):
                 try:
                     if not isinstance(row[0], str):
                         raise ValueError("JSON text is required.")
-                    value = json.loads(row[0], object_pairs_hook=unique, parse_constant=nonfinite)
-                    expected = list if table == "workspace_items" and row[1] == "rejections" else dict
+                    value = json.loads(row[0], object_pairs_hook=unique, parse_constant=nonfinite, parse_float=finite_float)
+                    requirements = table == "configurations" and row[1] == "business-intake"
+                    expected = list if requirements or (table == "workspace_items" and row[1] == "rejections") else dict
                     if not isinstance(value, expected):
                         raise ValueError("An application JSON object is required.")
+                    if requirements:
+                        # The confirmed intake encoder persists Requirement.model_dump()
+                        # records as a list; basic/operational configurations remain objects.
+                        text_fields = {"field", "subject", "label", "unit", "support", "status", "source"}
+                        if any(not isinstance(item, dict) or set(item) != text_fields | {"value"}
+                               or any(not isinstance(item[key], str) for key in text_fields)
+                               or item["status"] != "confirmed" or type(item["value"]) not in {str, int, float}
+                               for item in value):
+                            raise ValueError("Confirmed business requirement records are required.")
                 except (ValueError, TypeError, UnicodeError, RecursionError) as error:
                     raise ValueError(f"A stored application JSON record is invalid or ambiguous in {table}.{column}.") from error
                 checked += 1
