@@ -14,6 +14,8 @@ The [autonomous operations handover](reports/autonomous-operations-assistant/REA
 
 ## Try the React and FastAPI planner locally
 
+For the model-disabled Decision Studio candidate, use the [teammate launch and acceptance guide](reports/edelman-external-validation/teammate-acceptance.md). It includes the local validation mode, synthetic training-studio workflow, exact numerical checks and Linux and Windows test instructions.
+
 Use Python 3.12 and Node.js 24 to match CI. From the repository root, run `python -m venv .venv`. Activate it with `.\.venv\Scripts\Activate.ps1` (PowerShell) or `source .venv/bin/activate` (macOS/Linux). Then install the analytical and API packages and start the server.
 
 ```powershell

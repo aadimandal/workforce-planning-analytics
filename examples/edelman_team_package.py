@@ -1,0 +1,114 @@
+"""Create and verify a source-only teammate package from a committed candidate."""
+
+from argparse import ArgumentParser
+from hashlib import sha256
+from io import BytesIO
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import sys
+import tarfile
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+
+ROOT = Path(__file__).resolve().parents[1]
+STUDY = "34e154f97c093e9e3584442ad750d89c58b57f55"
+MANIFEST = "TEAM-CANDIDATE.json"
+FIXTURES = ("configuration.json", "studio.csv", "studio-roster.csv", "studio-availability.csv")
+SOURCE = (".env.example", ".gitignore", "README.md", "requirements.txt", "backend", "frontend", "src", "tests",
+          "examples", "configs", "data", "docs", "reports/edelman-external-validation",
+          "reports/edelman-evidence-first-decision-studio", "reports/edelman-breakthrough",
+          "reports/edelman-competition-validation")
+UNSHIPPED = {"node_modules", "dist", ".git", ".github", ".env", "outputs", "__pycache__", ".venv"}
+SAMPLE_DATA = {".gitkeep", "README.md", "sample/attendance_sample.csv", "sample/coffee_shop_sales.xlsx",
+               "sample/payroll_monthly_sample.csv", "sample/revenue_sample.csv", "sample/session_detail_source.csv",
+               "sample/shifts_sample.csv", "sample/shifts_tasked_sample.csv", "sample/synthetic_demand_16_weeks.csv"}
+SECRET = re.compile(rb"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|\bgh[pousr]_[A-Za-z0-9]{35,}|\bgithub_pat_[A-Za-z0-9_]{40,}")
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
+def audit(name, contents):
+    path = PurePosixPath(name)
+    if (path.is_absolute() or ".." in path.parts or "\\" in name or set(path.parts) & UNSHIPPED
+            or path.suffix in {".db", ".db-wal", ".sqlite", ".sqlite3", ".zip", ".gguf", ".exe", ".pyc"}):
+        raise ValueError(f"Unexpected package entry {name!r}.")
+    if path.parts[0] == "data" and path.relative_to("data").as_posix() not in SAMPLE_DATA:
+        raise ValueError(f"Data outside the known synthetic sample list: {name!r}.")
+    if path.parts[0] == "team-fixtures" and name not in {f"team-fixtures/{file}" for file in FIXTURES}:
+        raise ValueError(f"Unexpected fixture entry {name!r}.")
+    if path.suffix not in {".xlsx", ".png"} and SECRET.search(contents):
+        raise ValueError(f"Possible credential material in {name!r}.")
+
+
+def create(output):
+    if git("status", "--porcelain=v1"):
+        raise ValueError("Commit the candidate before packaging.")
+    sha = git("rev-parse", "HEAD").decode().strip()
+    contents = {}
+    with tarfile.open(fileobj=BytesIO(git("archive", "--format=tar", sha, *SOURCE))) as archive:
+        for entry in archive:
+            if entry.isdir():
+                continue
+            if not entry.isfile():
+                raise ValueError(f"Unexpected source entry type for {entry.name!r}.")
+            contents[entry.name] = archive.extractfile(entry).read()
+    with TemporaryDirectory(prefix="edelman-team-fixtures-") as directory:
+        subprocess.run([sys.executable, "-m", "examples.edelman_grand_workflow", "--fixtures", "--out", directory],
+                       cwd=ROOT, check=True, env={**os.environ, "PYTHONPATH": str(ROOT / "src"),
+                                                    "WPA_CHAT_PROVIDER": "disabled", "WPA_GEMINI_ENABLED": "0"})
+        for file in FIXTURES:
+            contents[f"team-fixtures/{file}"] = (Path(directory) / file).read_bytes()
+    for name, data in contents.items():
+        audit(name, data)
+    manifest = {"candidate_sha": sha, "candidate_branch": git("branch", "--show-current").decode().strip(),
+                "frozen_study_sha": STUDY, "profile": "model-disabled guided Decision Studio",
+                "sha256_by_file": {name: sha256(data).hexdigest() for name, data in sorted(contents.items())}}
+    contents[MANIFEST] = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
+    output.mkdir(parents=True, exist_ok=True)
+    target = output / f"workforce-ai-team-{sha[:12]}.zip"
+    with ZipFile(target, "w") as archive:
+        for name, data in sorted(contents.items()):
+            entry = ZipInfo(name)
+            entry.external_attr = 0o100644 << 16
+            archive.writestr(entry, data, compress_type=ZIP_DEFLATED)
+    digest = sha256(target.read_bytes()).hexdigest()
+    target.with_suffix(".sha256").write_text(f"{digest}  {target.name}\n", encoding="ascii")
+    return target
+
+
+def verify(path):
+    digest = sha256(path.read_bytes()).hexdigest()
+    with ZipFile(path) as archive:
+        manifest = json.loads(archive.read(MANIFEST))
+        files = manifest["sha256_by_file"]
+        if set(archive.namelist()) != {*files, MANIFEST} or len(archive.namelist()) != len(files) + 1:
+            raise ValueError("ZIP entries disagree with the manifest.")
+        if manifest["frozen_study_sha"] != STUDY or not re.fullmatch("[a-f0-9]{40}", manifest["candidate_sha"]):
+            raise ValueError("The candidate and frozen study identifiers must be exact Git SHAs.")
+        for name, expected in files.items():
+            data = archive.read(name)
+            audit(name, data)
+            if sha256(data).hexdigest() != expected:
+                raise ValueError(f"A file checksum does not match: {name!r}.")
+    return {"candidate_sha": manifest["candidate_sha"], "frozen_study_sha": STUDY, "files_verified": len(files),
+            "archive_sha256": digest, "file": str(path)}
+
+
+def main():
+    parser = ArgumentParser(description=__doc__)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--output-dir", type=Path)
+    action.add_argument("--verify", type=Path)
+    args = parser.parse_args()
+    target = create(args.output_dir) if args.output_dir else args.verify
+    print(json.dumps(verify(target), indent=2))
+
+
+if __name__ == "__main__":
+    main()
