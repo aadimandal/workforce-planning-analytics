@@ -343,6 +343,93 @@ def test_restore_cli_refuses_omitted_owner_checksum_and_sidecars(source, tmp_pat
     assert not target.exists()
 
 
+def test_restore_parses_only_authenticated_private_stage_after_benign_source_replacement(source, tmp_path, monkeypatch):
+    import examples.workforce_backup as backup
+    valid, destination = tmp_path / "original.sqlite", tmp_path / "restored.sqlite"
+    receipt = copy_snapshot(source.path, valid)
+    original_read, parsed = backup.read_connection, []
+
+    def inspect_stage(path):
+        staged = Path(path)
+        assert staged != valid and file_digest(staged) == receipt["sha256"]
+        if sys.platform != "win32":
+            assert staged.stat().st_mode & 0o777 == 0o600
+            assert staged.parent.stat().st_mode & 0o777 == 0o700
+        parsed.append(staged)
+        # A harmless replacement of the input name cannot change the bytes parsed.
+        replacement = tmp_path / "benign-replacement"
+        replacement.write_bytes(b"Synthetic replacement after authentication")
+        replacement.replace(valid)
+        return original_read(staged)
+
+    monkeypatch.setattr(backup, "read_connection", inspect_stage)
+    restored = restore_snapshot(valid, destination, expected_sha256=receipt["sha256"])
+    assert len(parsed) == 1 and not parsed[0].parent.exists()
+    assert restored["verification"] == receipt["verification"]
+    assert valid.read_bytes() == b"Synthetic replacement after authentication"
+
+
+@pytest.mark.parametrize("failure", ["wrong_digest", "deadline", "stream_growth", "parse_interruption"])
+def test_restore_stage_authentication_bounds_and_failure_cleanup(source, tmp_path, monkeypatch, failure):
+    import examples.workforce_backup as backup
+    valid, destination = tmp_path / "original.sqlite", tmp_path / "refused.sqlite"
+    receipt = copy_snapshot(source.path, valid)
+    directories, parsed = [], []
+    original_temporary = backup.TemporaryDirectory
+
+    def capture_directory(*args, **kwargs):
+        temporary = original_temporary(*args, **kwargs)
+        directories.append(Path(temporary.name))
+        return temporary
+
+    def forbidden_parse(path):
+        parsed.append(Path(path))
+        if failure == "parse_interruption":
+            raise OSError("Synthetic parser interruption after authenticated staging")
+        raise AssertionError("Unauthenticated bytes must never reach SQLite")
+
+    monkeypatch.setattr(backup, "TemporaryDirectory", capture_directory)
+    monkeypatch.setattr(backup, "read_connection", forbidden_parse)
+    expected = receipt["sha256"]
+    if failure == "wrong_digest":
+        expected = "0" * 64
+    elif failure == "deadline":
+        ticks = iter((0, 1))
+        monkeypatch.setattr(backup, "monotonic", lambda: next(ticks))
+        monkeypatch.setattr(backup, "RESTORE_STAGE_SECONDS", .5)
+    elif failure == "stream_growth":
+        original_fstat, identity = backup.os.fstat, valid.stat()
+        monkeypatch.setattr(backup, "MAX_SNAPSHOT_BYTES", identity.st_size + 8)
+
+        def grow_after_open(descriptor):
+            metadata = original_fstat(descriptor)
+            if (metadata.st_dev, metadata.st_ino) == (identity.st_dev, identity.st_ino):
+                with valid.open("ab") as output:
+                    output.write(b"Synthetic bounded source growth")
+            return metadata
+
+        monkeypatch.setattr(backup.os, "fstat", grow_after_open)
+    error = OSError if failure == "parse_interruption" else ValueError
+    with pytest.raises(error):
+        restore_snapshot(valid, destination, expected_sha256=expected)
+    assert directories and all(not path.exists() for path in directories)
+    assert len(parsed) == int(failure == "parse_interruption") and not destination.exists()
+
+
+@pytest.mark.parametrize("existing", ["destination", "destination_sidecar"])
+def test_authenticated_restore_preserves_existing_destination_and_sidecar(source, tmp_path, existing):
+    valid, destination = tmp_path / "original.sqlite", tmp_path / "existing.sqlite"
+    receipt = copy_snapshot(source.path, valid)
+    protected = destination if existing == "destination" else Path(str(destination) + "-wal")
+    protected.write_bytes(b"Synthetic pre-existing owner file")
+    before = file_digest(valid)
+    with pytest.raises(ValueError, match="never overwritten"):
+        restore_snapshot(valid, destination, expected_sha256=receipt["sha256"])
+    assert protected.read_bytes() == b"Synthetic pre-existing owner file" and file_digest(valid) == before
+    if existing == "destination_sidecar":
+        assert not destination.exists()
+
+
 def test_artifact_xml_check_rejects_formula_without_evaluating_it():
     book = Workbook()
     book.active.append(["Synthetic literal", 2])

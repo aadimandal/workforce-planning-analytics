@@ -10,6 +10,8 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import stat
+from tempfile import TemporaryDirectory
 from time import monotonic
 
 from backend.audit_trail import canonical, retain_since, verify_artifact_receipts, verify_chain
@@ -18,6 +20,7 @@ from backend.verification_receipts import evidence_fingerprint, named_context, r
 
 MAX_SNAPSHOT_BYTES = 768 * 1024 * 1024
 MAX_SQLITE_CELL_BYTES = 64 * 1024 * 1024
+RESTORE_STAGE_SECONDS = 30
 SCHEMA_MANIFEST = Path(__file__).with_name("workforce_schema_v1.json")
 CORE_TABLES = {"sessions", "workspaces", "grants", "transfers", "configurations", "uploads", "datasets",
                "mapping_profiles", "workspace_items", "planning_runs", "audit_events", "audit_state", "sqlite_sequence"}
@@ -632,23 +635,58 @@ def verify_file(path):
 
 
 def restore_snapshot(source, destination, *, expected_sha256):
-    """Restore only bytes matching an independently retained owner checksum."""
+    """Authenticate a private byte snapshot before SQLite can parse it."""
     if not isinstance(expected_sha256, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", expected_sha256):
         raise ValueError("Supply the SHA-256 from a separately trusted owner backup receipt.")
     source = Path(source)
-    if source.is_symlink() or not source.is_file() or source.stat().st_size > MAX_SNAPSHOT_BYTES:
+    try:
+        metadata = source.lstat()
+    except OSError as error:
+        raise ValueError("Select an existing regular snapshot within the local size limit.") from error
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > MAX_SNAPSHOT_BYTES:
         raise ValueError("Select an existing regular snapshot within the local size limit.")
     if any(Path(str(source) + suffix).exists() or Path(str(source) + suffix).is_symlink()
            for suffix in ("-journal", "-wal", "-shm")):
         raise ValueError("Restore an offline snapshot without SQLite sidecars.")
     expected = expected_sha256.lower()
-    if file_digest(source) != expected:
-        raise ValueError("The backup does not match the separately trusted owner checksum.")
-    result = copy_snapshot(source, destination)
-    if file_digest(source) != expected:
-        for suffix in ("", "-journal", "-wal", "-shm"):
-            Path(str(destination) + suffix).unlink(missing_ok=True)
-        raise ValueError("The backup changed during restoration; the new destination was removed.")
+    started = monotonic()
+    with TemporaryDirectory(prefix="workforce-restore-") as temporary:
+        directory = Path(temporary)
+        if os.name == "posix":
+            directory.chmod(0o700)
+        staged = directory / "authenticated.sqlite"
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        try:
+            descriptor = os.open(source, flags)
+        except OSError as error:
+            raise ValueError("Select an existing regular snapshot within the local size limit.") from error
+        with os.fdopen(descriptor, "rb") as original:
+            opened = os.fstat(original.fileno())
+            if (not stat.S_ISREG(opened.st_mode) or opened.st_size > MAX_SNAPSHOT_BYTES
+                    or (opened.st_dev, opened.st_ino) != (metadata.st_dev, metadata.st_ino)):
+                raise ValueError("The snapshot source changed before authentication.")
+            descriptor = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            digest, copied = sha256(), 0
+            with os.fdopen(descriptor, "wb") as output:
+                while True:
+                    if monotonic() - started > RESTORE_STAGE_SECONDS:
+                        raise ValueError("Snapshot authentication exceeded the local time or size limit.")
+                    block = original.read(1024 * 1024)
+                    if not block:
+                        break
+                    copied += len(block)
+                    if copied > MAX_SNAPSHOT_BYTES:
+                        raise ValueError("Snapshot authentication exceeded the local time or size limit.")
+                    output.write(block)
+                    digest.update(block)
+        if monotonic() - started > RESTORE_STAGE_SECONDS:
+            raise ValueError("Snapshot authentication exceeded the local time or size limit.")
+        if digest.hexdigest() != expected:
+            raise ValueError("The backup does not match the separately trusted owner checksum.")
+        if any(Path(str(source) + suffix).exists() or Path(str(source) + suffix).is_symlink()
+               for suffix in ("-journal", "-wal", "-shm")):
+            raise ValueError("Restore an offline snapshot without SQLite sidecars.")
+        result = copy_snapshot(staged, destination)
     return {**result, "trusted_source_sha256": expected}
 
 
