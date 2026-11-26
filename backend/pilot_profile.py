@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
+from math import isfinite
 import os
 from pathlib import Path
 import re
@@ -362,7 +363,13 @@ class PilotBoundary:
                 buffered = b"".join(chunks)
                 def reject_constant(_value):
                     raise ValueError("Nonfinite JSON values are not supported.")
-                body = json.loads(buffered, object_pairs_hook=no_duplicate_keys, parse_constant=reject_constant) if buffered else {}
+                def finite_float(value):
+                    number = float(value)
+                    if not isfinite(number):
+                        raise ValueError("Nonfinite JSON values are not supported.")
+                    return number
+                body = json.loads(buffered, object_pairs_hook=no_duplicate_keys, parse_constant=reject_constant,
+                                  parse_float=finite_float) if buffered else {}
                 if not isinstance(body, dict):
                     raise HTTPException(422, "Supply a JSON object for this operation.")
             token = scope.get("state", {}).get("session_token", "")

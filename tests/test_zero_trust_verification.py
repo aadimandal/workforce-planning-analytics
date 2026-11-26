@@ -13,7 +13,7 @@ from backend.decision_verification import DecisionMismatch, verify_named_result
 from backend.main import adaptive, app, workforce
 from backend.planning_runs import BasicPlanning, PLAN_TABLES, RunStore, dumps, frame, records, run_manifest, summarize
 from backend.role_verification import role_input_context, verify_role_plan, verify_saved_role
-from backend.verification_receipts import bind_receipt, require_bound_receipt
+from backend.verification_receipts import bind_receipt, evidence_fingerprint, require_bound_receipt, role_context
 from examples.edelman_breakthrough_external_verification import named_fixture
 from planning_engine.rolling import replan
 from planning_engine.named import NamedRoster, ProtectedShift, solve_named
@@ -37,6 +37,60 @@ def role_case(*, rate=20, days=1, budget=None, policy=None):
     plan, _ = make_plan(forecast, configuration, include_workbook=False, budget_cents=budget,
                          require_full_coverage=policy == "require_full_coverage" if policy else None)
     return plan, forecast, configuration, scope
+
+
+def legacy_role_context_fixture():
+    return {"planning_input": {"id": "reviewed", "version": 1}, "dataset_id": "dataset", "dataset_revision": 3,
+            "dataset_fingerprint": "source", "configuration": {"roles": [{"role_id": "desk", "hourly_cost": 20}]},
+            "scope": {"location": "site_a", "days": 1}, "assumptions": {"confidence": "Typical"}}
+
+
+@pytest.mark.parametrize("declared", (False, True))
+def test_full_input_location_declaration_preserves_the_exact_legacy_context_hash(declared):
+    manifest = legacy_role_context_fixture()
+    if declared:
+        manifest["input_locations"] = ["site_a", "site_b"]
+    # Captured from the prior pure helper before declarations were introduced.
+    assert evidence_fingerprint(role_context(manifest, ["site_a", "site_b"])) == (
+        "0abb2e02b95fd24b44a85e4755ad0795b18ea682689778e5a0ca3cb6b1dc636f")
+
+
+@pytest.mark.parametrize("declaration", (None, "site_a", [], ["site_a"], ["site_b", "site_a"],
+    ["site_a", "site_a", "site_b"], ["site_a", "unapproved"], [["site_a"], "site_b"]))
+def test_input_location_declarations_cannot_replace_the_authoritative_domain(declaration):
+    manifest = {**legacy_role_context_fixture(), "input_locations": declaration}
+    with pytest.raises(ValueError, match="input locations"):
+        role_context(manifest, ["site_a", "site_b"])
+
+
+def test_datasetless_chat_keeps_verified_numbers_but_cannot_promote_an_exploratory_source():
+    from backend.chat.planner import Planner
+    from backend.chat.tools import run_tool
+
+    _, _, configuration, _ = role_case()
+    observed = pd.DataFrame([{"location_id": site, "bucket_start": stamp, "demand_units": 1}
+        for site in ("site_a", "site_b") for stamp in pd.date_range("2025-12-29T08:00", periods=35, freq="D")])
+    planner = Planner(observed, configuration, "fictional local sample", settings={"models": ["seasonal_median"], "forecast_days": 1})
+    reply, _, download = run_tool(planner, "labor_cost", {"when": "tomorrow"})
+    run = planner.local_runs[reply["run_id"]]
+    result = run.result()
+    receipt = result["decision_verification"]
+    assert result["estimated_labor_cost"] == 40 and result["paid_hours"] == 2 and download
+    assert result["run"]["input_locations"] == ["site_a", "site_b"]
+    assert receipt["outcome"] == "unverified_input_context" and receipt["eligible_for_approval"] is False
+    require_bound_receipt(receipt, "role_capacity", result,
+                          role_context(run.manifest, ["site_a", "site_b"]))
+    with TestClient(app) as client:
+        workspace = checked(client.post("/api/workspaces"))["id"]
+        adaptive.runs.publish(replace(run, owner=workspace))
+        route = f"/api/workspaces/{workspace}/adaptive/runs/{run.id}/approval"
+        assert client.get(route).json()["eligible"] is False
+        assert client.get(f"/api/runs/{run.id}").json()["estimated_labor_cost"] == 40
+        before = protected_state()
+        assert client.post(route, json={"protected_through": None}).status_code == 422
+        assert client.post(f"/api/workspaces/{workspace}/workforce/schedules", json={"source_run_id": run.id,
+            "roster_id": "a" * 32, "availability_id": "b" * 32}).status_code == 422
+        assert protected_state() == before
 
 
 @pytest.mark.parametrize("fault", (None, "value", "extra_column", "duplicate_column"))
@@ -414,4 +468,36 @@ def test_old_anonymous_approval_gap_and_stale_receipts_are_closed(saved_named_pr
     before = protected_state()
     response = client.post(f"/api/workspaces/{workspace}/adaptive/runs/{identifier}/approval", json={"protected_through": None})
     assert response.status_code == 409
+    assert protected_state() == before
+
+
+@pytest.mark.parametrize("declared", (["north"], ["north", "south", "unapproved"]))
+def test_freshly_hashed_wrong_input_domain_cannot_enter_role_approval_or_named_planning(saved_named_proposal, monkeypatch, declared):
+    from backend.session_access import digest
+
+    client, workspace, _, proposal = saved_named_proposal
+    identifier = proposal["schedule"]["source_run_id"]
+    original = adaptive.read_run
+    source = original(identifier, digest(client.cookies["wpa_session"]))
+    manifest, changed = source.manifest, source.result()
+    metrics = {key: value for key, value in changed["decision_verification"].items()
+               if key not in {"receipt_fingerprint", "result_fingerprint", "input_fingerprint"}}
+    manifest["input_locations"] = declared
+    changed["run"] = manifest
+    receipt = bind_receipt("role_capacity", changed, role_context(manifest, declared), metrics)
+    manifest["decision_verification"] = changed["decision_verification"] = receipt
+    require_bound_receipt(receipt, "role_capacity", changed, role_context(manifest, declared))
+    mutated = replace(source, manifest_json=dumps(manifest), result_json=dumps(changed))
+
+    def substituted(key, token):
+        return mutated if key == identifier else original(key, token)
+
+    monkeypatch.setattr(adaptive, "read_run", substituted)
+    monkeypatch.setattr(workforce, "read_run", substituted)
+    before = protected_state()
+    approval = client.post(f"/api/workspaces/{workspace}/adaptive/runs/{identifier}/approval", json={"protected_through": None})
+    assert approval.status_code == 409, approval.text
+    named = client.post(f"/api/workspaces/{workspace}/workforce/schedules", json={"source_run_id": identifier,
+        "roster_id": proposal["schedule"]["roster_id"], "availability_id": proposal["schedule"]["availability_id"]})
+    assert named.status_code == 409, named.text
     assert protected_state() == before

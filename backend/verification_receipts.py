@@ -44,11 +44,18 @@ def result_payload(result):
 
 
 def role_context(manifest, locations, parent=None):
+    locations = sorted(locations)
+    if "input_locations" in manifest:
+        declared = manifest["input_locations"]
+        if (not isinstance(declared, list) or not declared
+                or any(not isinstance(value, str) or not value for value in declared)
+                or len(set(declared)) != len(declared) or declared != locations):
+            raise ValueError("The declared analytical input locations disagree with the authoritative source domain.")
     return {"planning_input": manifest.get("planning_input"), "dataset_id": manifest.get("dataset_id"),
             "dataset_revision": manifest.get("dataset_revision"), "dataset_fingerprint": manifest.get("dataset_fingerprint"),
             "configuration": manifest["configuration"], "scope": manifest["scope"],
             "policy": manifest.get("adaptive"), "assumptions": manifest.get("assumptions"),
-            "locations": sorted(locations), "parent_result_fingerprint": evidence_fingerprint(parent) if parent else None}
+            "locations": locations, "parent_result_fingerprint": evidence_fingerprint(parent) if parent else None}
 
 
 def named_context(source_id, source_result, evidence, roster, availability, scope, coverage_policy, budget,

@@ -15,7 +15,8 @@ import pytest
 from backend.audit_trail import verify_artifact_receipts
 from backend.main import app, store
 from backend.persistence import LocalStore
-from examples.workforce_backup import copy_snapshot, file_digest, read_connection, restore_snapshot, verify_file, verify_workbook_content
+from backend.verification_receipts import bind_receipt, role_context
+from examples.workforce_backup import copy_snapshot, file_digest, read_connection, restore_snapshot, validate_schema, verified_result_bindings, verify_file, verify_workbook_content
 from test_release_audit_backup import synthetic_process_environment
 from test_workforce_changes import absences, confirm, scenario
 from test_workforce_management import approval, checked, submit
@@ -136,6 +137,126 @@ def test_intake_list_exception_cannot_relax_other_domains_or_json_validation(sou
     with pytest.raises(ValueError, match="JSON record"):
         copy_snapshot(source.path, destination)
     assert file_digest(source.path) == before and not destination.exists()
+
+
+def historical_binding_fixture(local, identifier, *, declared=False, eligible=False, parent=None, reused=None, changed=False):
+    """Minimal receipt-policy fixture; it makes no claim of a numerical solve."""
+    manifest = {"id": identifier, "kind": "basic", "configuration": {}, "scope": {"location": "site_a"},
+                "dataset_id": None, "dataset_fingerprint": "synthetic-unretained-input", "parent_run_id": parent,
+                "forecasting": {"reused_from_run_id": reused} if reused else {}}
+    if declared:
+        manifest["input_locations"] = ["site_a", "site_b"]
+    result = {"run_id": identifier, "run": manifest, "forecast": [{"location_id": "site_a"}]}
+    receipt = bind_receipt("role_capacity", result, role_context(manifest, ["site_a", "site_b"]), {}, eligible=eligible)
+    manifest["decision_verification"] = result["decision_verification"] = receipt
+    if changed:
+        result["synthetic_after_binding_change"] = True
+    book, output = Workbook(), BytesIO()
+    book.active.append(["Synthetic receipt-classification fixture"])
+    book.save(output)
+    with local.transaction() as db:
+        db.execute("INSERT INTO planning_runs VALUES(?,?,?,?,?,?,?,?)", (identifier, "1" * 32, None, identifier,
+                   json.dumps(manifest), json.dumps(result), output.getvalue(), "{}"))
+
+
+@pytest.mark.parametrize("declared", [False, True])
+def test_sourceless_exploration_restores_with_explicit_unverified_classification(source, tmp_path, declared):
+    historical_binding_fixture(source, "a" * 32, declared=declared)
+    receipt = copy_snapshot(source.path, tmp_path / "exploratory.sqlite")
+    verified = receipt["verification"]["verification_bindings"]
+    assert verified["version_3_bound_results_checked"] == 0 and verified["warnings"]
+    assert verified["historical_input_context_unavailable"] == int(not declared)
+    assert verified["exploratory_declared_contexts_without_source"] == int(declared)
+    restored = restore_snapshot(tmp_path / "exploratory.sqlite", tmp_path / "restored.sqlite", expected_sha256=receipt["sha256"])
+    assert restored["verification"]["verification_bindings"] == verified
+
+
+@pytest.mark.parametrize("fault", ["eligible", "changed_result"])
+def test_missing_input_cannot_hide_approval_eligibility_or_invalid_self_binding(source, fault):
+    historical_binding_fixture(source, "synthetic-exploration", eligible=fault == "eligible", changed=fault == "changed_result")
+    with closing(read_connection(source.path)) as db, pytest.raises(ValueError):
+        verified_result_bindings(db, validate_schema(db))
+
+
+@pytest.mark.parametrize("dependency", ["adaptive_approval", "adaptive_head", "transitive_run", "reused_forecast",
+                                        "named_descendant", "named_head"])
+def test_unavailable_input_refuses_every_consequential_dependency_path(source, dependency):
+    from backend.adaptive_planning import SCHEMA as ADAPTIVE_SCHEMA
+    from backend.workforce_management import SCHEMA as WORKFORCE_SCHEMA
+    historical_binding_fixture(source, "unknown-source")
+    for identifier, parent, reused in (("child", "unknown-source" if dependency == "transitive_run" else None,
+                                      "unknown-source" if dependency == "reused_forecast" else None),
+                                     ("grandchild", "child" if dependency == "transitive_run" else None, None)):
+        historical_binding_fixture(source, identifier, declared=True, parent=parent, reused=reused)
+    schema = WORKFORCE_SCHEMA if dependency.startswith("named") else ADAPTIVE_SCHEMA
+    with source.transaction() as db:
+        for statement in schema:
+            db.execute(statement)
+    with source.transaction() as db:
+        if dependency == "adaptive_head":
+            db.execute("INSERT INTO adaptive_heads VALUES(?,?,?)", ("unknown-source", "child", "1" * 32))
+        elif not dependency.startswith("named"):
+            target = {"transitive_run": "grandchild", "reused_forecast": "child"}.get(dependency, "unknown-source")
+            db.execute("INSERT INTO adaptive_approvals VALUES(?,?,?)", (target, "1" * 32, "{}"))
+        else:
+            for identifier, source_id, parent in (("root-schedule", "unknown-source", None), ("child-schedule", "child", "root-schedule")):
+                body = {"source_run_id": source_id, "parent_schedule_id": parent, "root_schedule_id": "root-schedule"}
+                db.execute("INSERT INTO workforce_schedules VALUES(?,?,?,?,?,?,?)", (identifier, "1" * 32, identifier,
+                           json.dumps(body), "{}", "{}", b"synthetic policy fixture"))
+            if dependency == "named_head":
+                db.execute("INSERT INTO workforce_heads VALUES(?,?)", ("root-schedule", "child-schedule"))
+            else:
+                db.execute("INSERT INTO workforce_approvals VALUES(?,?,?)", ("child-schedule", "{}", b"synthetic policy fixture"))
+    with closing(read_connection(source.path)) as db, pytest.raises(ValueError, match="binding or input reference"):
+        verified_result_bindings(db, validate_schema(db))
+
+
+@pytest.mark.parametrize("mode", ["adaptive_scoped", "basic_scoped", "basic_closed"])
+def test_real_scoped_or_closed_result_recovers_full_input_location_domain(tmp_path, mode):
+    from backend.main import planner
+    from test_adaptive_api import approved_data, result as completed
+    from test_planning_engine_workflow import config, sample_demand
+    import pandas as pd
+    with TestClient(app) as client:
+        workspace = checked(client.post("/api/workspaces", json={"name": "Synthetic scoped recovery"}))["id"]
+        if mode == "adaptive_scoped":
+            approved = approved_data(client, workspace)
+            result = completed(client, client.post(f"/api/workspaces/{workspace}/adaptive/proposals", json={
+                "planning_input_id": approved, "horizon_days": 1, "location": "north", "budget_cents": 1_000_000,
+                "coverage_policy": "allow_shortages"}))
+            expected = ["north", "south"]
+        else:
+            first = sample_demand()
+            demand = pd.concat([first, first.assign(location_id="site_b")], ignore_index=True)
+            configuration = config()
+            if mode == "basic_closed":
+                configuration["closed_dates"] = [(demand.bucket_start.max().normalize() + pd.Timedelta(days=1)).date().isoformat()]
+            uploaded = checked(client.post("/api/datasets", params={"workspace_id": workspace},
+                files={"file": ("synthetic.csv", demand.to_csv(index=False), "text/csv")}))
+            active = checked(client.post(f"/api/workspaces/{workspace}/activate", json={"dataset_id": uploaded["id"], "config": configuration}))
+            settings = {"models": ["seasonal_median"], "training_days": 14, "folds": 1,
+                        "evaluation_horizon_days": 3, "forecast_days": 1, "confidence_label": "Typical"}
+            result = planner.execute(workspace, demand, configuration, settings, dataset_id=uploaded["id"],
+                revision=active["revision"], location="site_a" if mode == "basic_scoped" else None).result()
+            expected = ["site_a", "site_b"]
+        assert result["run"]["input_locations"] == expected
+        assert not result["forecast"] if mode == "basic_closed" else len({row["location_id"] for row in result["forecast"]}) == 1
+        receipt = copy_snapshot(store.path, tmp_path / "scoped.sqlite")
+        assert receipt["verification"]["verification_bindings"]["version_3_bound_results_checked"] >= 1
+        if mode == "basic_scoped":
+            # Rebind a false declaration self-consistently in a disposable copy.
+            # The independently stored source domain must still reject it.
+            with closing(sqlite3.connect(tmp_path / "scoped.sqlite")) as db, db:
+                trigger = db.execute("SELECT sql FROM sqlite_schema WHERE name='immutable_run'").fetchone()[0]
+                db.execute("DROP TRIGGER immutable_run")
+                manifest = result["run"]
+                manifest["input_locations"] = ["site_a"]
+                forged = bind_receipt("role_capacity", result, role_context(manifest, ["site_a"]), {}, eligible=False)
+                manifest["decision_verification"] = result["decision_verification"] = forged
+                db.execute("UPDATE planning_runs SET manifest=?,result=? WHERE id=?", (json.dumps(manifest), json.dumps(result), result["run_id"]))
+                db.execute(trigger)
+            with closing(read_connection(tmp_path / "scoped.sqlite")) as db, pytest.raises(ValueError):
+                verified_result_bindings(db, validate_schema(db))
 
 
 def test_pilot_marker_survives_recovery_and_other_application_ids_are_refused(source, tmp_path):

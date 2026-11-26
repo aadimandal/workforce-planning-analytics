@@ -6,6 +6,7 @@ const labels:Record<string,string>={
   verified_feasible_with_authorized_shortages:'Modeled costs and explicitly authorized shortages independently verified. Full coverage is not achieved.',
   unverified_shortages_require_explicit_policy:'Approval blocked: review an adaptive proposal with an explicit shortage policy.',
   unverified_role_projection:'Approval blocked: this view covers only part of the approved staffing requirement.',
+  unverified_input_context:'Approval blocked: this exploratory result has no retained approved source. Review and approve canonical input before planning.',
 };
 export function VerificationStatus({value}:{value:Verification|undefined}){
   if(!value)return <p aria-live="polite" aria-label="Independent decision verification">Independent verification is unavailable. A new approval is blocked pending verification.</p>;

@@ -147,6 +147,27 @@ print(json.dumps({'non_loopback_rejected':rejected,'loopback_forms_accepted':acc
     assert receipt=={'non_loopback_rejected':4,'loopback_forms_accepted':3,'protected_state_unchanged':True}
 
 
+def test_nested_ignored_json_cannot_hide_nonfinite_exponents(tmp_path):
+    receipt=run_profile_probe(tmp_path,r'''
+with TestClient(app) as client:
+    # Even extras ignored by the endpoint must pass the central JSON boundary.
+    for token in ('1e3','0e999','-1e-999'):
+        response=client.post('/api/workspaces',content='{"name":"Synthetic finite control","ignored":{"nested":['+token+']}}',
+                             headers={'Content-Type':'application/json'})
+        assert response.status_code==200,response.status_code
+    before=protected(None)
+    count=store.one('SELECT count(*) FROM workspaces')[0]
+    for token in ('1e999','-1e999','1.0e+309','-1.0E+309'):
+        response=client.post('/api/workspaces',content='{"name":"Synthetic invalid exponent","ignored":{"nested":['+token+']}}',
+                             headers={'Content-Type':'application/json'})
+        assert response.status_code==400,response.status_code
+        assert protected(None)==before
+        assert store.one('SELECT count(*) FROM workspaces')[0]==count
+    print(json.dumps({'finite_controls':3,'overflow_rejections':4,'protected_state_unchanged':True}))
+''')
+    assert receipt=={'finite_controls':3,'overflow_rejections':4,'protected_state_unchanged':True}
+
+
 @pytest.mark.parametrize('seed',range(8))
 def test_self_consistent_repriced_role_output_still_cannot_override_approved_rates(seed):
     from backend.decision_verification import DecisionMismatch

@@ -370,6 +370,7 @@ class AdaptivePlanning:
             if guided:
                 manifest["guided_review"] = guided
             approved_locations = sorted(window["location_id"] for window in approved["observation_windows"])
+            manifest["input_locations"] = approved_locations
             decision_metrics = verify_role_plan(plan, forecast, config, scope, approved_locations,
                                                 policy=policy, parent=previous, timezone=approved["timezone"])
             tables = {name: records(plan[name]) for name in PLAN_TABLES}

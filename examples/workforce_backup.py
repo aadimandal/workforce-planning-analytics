@@ -394,10 +394,62 @@ def verified_result_bindings(connection, tables):
             connection.execute("SELECT id,workspace_id,session_id,manifest,result FROM planning_runs")}
     inputs = {row[0]: (row[1], json.loads(row[2])) for row in
               connection.execute("SELECT id,workspace_id,record FROM approved_planning_inputs")} if "approved_planning_inputs" in tables else {}
-    verified, legacy = 0, 0
+    verified, legacy, declared_exploratory, unavailable = 0, 0, 0, 0
 
     def invalid():
         raise ValueError("A saved analytical verification binding or input reference does not reconcile.")
+
+    # An unavailable exploratory input must never support an approved descendant.
+    # Follow numerical and commitment dependencies backwards from every approval/head.
+    schedules = {row[0]: json.loads(row[1]) for row in connection.execute("SELECT id,body FROM workforce_schedules")} if "workforce_schedules" in tables else {}
+    pending = []
+    if "adaptive_approvals" in tables:
+        pending.extend(("run", row[0]) for row in connection.execute("SELECT run_id FROM adaptive_approvals"))
+        for row in connection.execute("SELECT root_run_id,current_run_id FROM adaptive_heads"):
+            pending.extend(("run", identifier) for identifier in row)
+    if "workforce_approvals" in tables:
+        pending.extend(("schedule", row[0]) for row in connection.execute("SELECT schedule_id FROM workforce_approvals"))
+        for row in connection.execute("SELECT root_schedule_id,current_schedule_id FROM workforce_heads"):
+            pending.extend(("schedule", identifier) for identifier in row)
+    consequential, visited = set(), set()
+    while pending:
+        kind, identifier = pending.pop()
+        if (kind, identifier) in visited:
+            continue
+        visited.add((kind, identifier))
+        if kind == "run":
+            consequential.add(identifier)
+            if identifier not in runs:
+                invalid()
+            manifest = runs[identifier][2]
+            dependencies = (manifest.get("parent_run_id"), (manifest.get("forecasting") or {}).get("reused_from_run_id"),
+                            (manifest.get("adaptive") or {}).get("root_run_id"))
+            pending.extend(("run", parent) for parent in dependencies if parent)
+        else:
+            if identifier not in schedules:
+                invalid()
+            body = schedules[identifier]
+            pending.append(("run", body["source_run_id"]))
+            pending.extend(("schedule", body[key]) for key in ("parent_schedule_id", "root_schedule_id") if body.get(key))
+
+    source_locations = {}
+
+    def dataset_locations(workspace, identifier):
+        key = workspace, identifier
+        if key not in source_locations:
+            row = connection.execute("SELECT workspace_id,frame FROM datasets WHERE id=?", (identifier,)).fetchone()
+            if row is None or row[0] != workspace:
+                invalid()
+            payload = json.loads(row[1])
+            try:
+                index = payload["columns"].index("location_id")
+                locations = {item[index] for item in payload["rows"]}
+            except (ValueError, TypeError, KeyError, IndexError):
+                invalid()
+            if not locations or any(not isinstance(item, str) or not item for item in locations):
+                invalid()
+            source_locations[key] = sorted(locations)
+        return source_locations[key]
 
     def check_input(workspace, reference):
         if reference is None:
@@ -432,13 +484,28 @@ def verified_result_bindings(connection, tables):
             invalid()
         if approved:
             locations = {row["location_id"] for row in approved["observation_windows"]}
+        elif manifest.get("dataset_id") is not None:
+            locations = dataset_locations(workspace, manifest["dataset_id"])
         else:
-            locations = {row["location_id"] for row in result.get("forecast", [])}
+            # These old direct/session exploratory runs did not retain their input
+            # domain. A scoped/closed forecast cannot reconstruct unseen locations.
+            require_bound_receipt(receipt, "role_capacity", result)
+            if manifest.get("kind") != "basic" or receipt.get("eligible_for_approval") is not False or identifier in consequential:
+                invalid()
+            if "input_locations" not in manifest:
+                unavailable += 1
+                continue
+            locations = manifest["input_locations"]
+            if (not isinstance(locations, list) or not locations or any(not isinstance(item, str) or not item for item in locations)
+                    or locations != sorted(set(locations))):
+                invalid()
+            require_bound_receipt(receipt, "role_capacity", result, role_context(manifest, locations))
+            declared_exploratory += 1
+            continue
         if manifest.get("kind") == "adaptive":
             selected = (manifest.get("adaptive") or {}).get("locations", [])
-            if not selected or not set(selected) <= locations:
+            if not selected or not set(selected) <= set(locations):
                 invalid()
-            locations = selected
         require_bound_receipt(receipt, "role_capacity", result, role_context(manifest, locations, parent[3] if parent else None))
         verified += 1
     if "workforce_schedules" in tables:
@@ -466,7 +533,14 @@ def verified_result_bindings(connection, tables):
                                     minimum_retained_assignments=body.get("minimum_retained_assignments"))
             require_bound_receipt(receipt, "named_schedule", result, context)
             verified += 1
-    return {"version_3_bound_results_checked": verified, "legacy_unbound_results": legacy}
+    warnings = []
+    if unavailable:
+        warnings.append("Historical nonconsequential exploratory results lack a retained input domain; only self/result bindings were verified.")
+    if declared_exploratory:
+        warnings.append("Exploratory results retain a bound input-domain declaration without an authoritative source; they remain ineligible for approval.")
+    return {"version_3_bound_results_checked": verified, "legacy_unbound_results": legacy,
+            "exploratory_declared_contexts_without_source": declared_exploratory,
+            "historical_input_context_unavailable": unavailable, "warnings": warnings}
 
 
 def verified_inventory(connection):

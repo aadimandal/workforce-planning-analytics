@@ -246,6 +246,9 @@ def verify_saved_role(result, manifest, configuration, locations, *, input_refer
 
 def verify_role_source(manifest, approved):
     """Match identities and dates to authoritative input, independently of receipts."""
+    if "input_locations" in manifest:
+        require(manifest["input_locations"] == sorted(window["location_id"] for window in approved["observation_windows"]),
+                "The declared analytical input locations changed the approved observation domain.")
     require(manifest.get("planning_input") == approved_input_reference(approved)
             and manifest.get("dataset_id") == approved["dataset_id"]
             and manifest.get("dataset_revision") == approved["dataset_revision"]

@@ -424,6 +424,7 @@ class BasicPlanning:
                 raise ValueError("Approve a revised staffing ratio before calculating with it.")
         effective = change_rules(config, role, units_per_worker, role_cap)
         source_fingerprint = dataset_fingerprint or fingerprint(demand)
+        input_locations = sorted(demand.location_id.unique())
         settings.update(forecast_days=days, confidence_label=confidence)
         assumptions = dict(confidence=confidence, demand_change_pct=demand_change_pct, units_per_worker=units_per_worker,
                            role_cap=role_cap, role_scope_note=(
@@ -472,7 +473,7 @@ class BasicPlanning:
                 fixed = plan["fixed_coverage"]
                 plan["continuity_shortage"] = (int(fixed.loc[fixed.constraint_type.eq("continuity"), "shortage_headcount"].sum())
                                                 if not fixed.empty else 0)
-            decision_metrics = verify_role_plan(plan, forecast, effective, scope, sorted(demand.location_id.unique()),
+            decision_metrics = verify_role_plan(plan, forecast, effective, scope, input_locations,
                                                timezone=planning_input.get("timezone") if planning_input else None)
             full_summary = None
             if role is not None:
@@ -485,6 +486,7 @@ class BasicPlanning:
                                     {"selected_model": selection["model_name"], "settings": settings,
                                      "parameters": selection["model_parameters"]}, assumptions,
                                     dataset_id=dataset_id, revision=revision, parent=parent, warnings=warnings)
+            manifest["input_locations"] = input_locations
             if forecast_source:
                 manifest["forecasting"]["reused_from_run_id"] = forecast_source
             if planning_input:
@@ -498,15 +500,16 @@ class BasicPlanning:
                           download_url=f"/api/runs/{run_id}/workbook", **summary, **tables)
             if full_summary is not None:
                 result["whole_plan_summary"] = full_summary
-            eligible = bool(planning_input and role is None and effective == original_config
+            eligible = bool(planning_input and dataset_id is not None and role is None and effective == original_config
                             and decision_metrics["eligible_for_approval"])
             if role is not None:
                 decision_metrics = {"reason": "A role projection omits other assignments needed to recount shared coverage.",
                                     "eligible_for_approval": False}
             receipt = bind_receipt("role_capacity", result,
-                                   role_input_context(manifest, effective, sorted(demand.location_id.unique())),
+                                   role_input_context(manifest, effective, input_locations),
                                    decision_metrics, eligible=eligible,
                                    outcome=("unverified_role_projection" if role is not None else
+                                            "unverified_input_context" if dataset_id is None else
                                             "unverified_shortages_require_explicit_policy" if not decision_metrics["eligible_for_approval"]
                                             else None))
             result["decision_verification"] = manifest["decision_verification"] = receipt
