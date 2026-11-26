@@ -1,0 +1,3196 @@
+{
+  "method_path_count": 106,
+  "source": "app.openapi()",
+  "schema_hash": "81465d901c19883950fb4665a0c02153af4fc9abd174eec7fdfe2fe2aade923e",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/api/chat",
+      "operation_id": "chat_api_chat_post",
+      "summary": "Chat",
+      "tags": [
+        "chat"
+      ],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/chat",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/ChatRequest"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/chat/router.py"
+      ],
+      "source_revision_guards": "Conversation/source/workspace ownership; typed tools; pilot providers disabled server-side; no model approval authority",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/chat/conversations",
+      "operation_id": "list_conversations_api_chat_conversations_get",
+      "summary": "List Conversations",
+      "tags": [
+        "chat"
+      ],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/chat/conversations",
+      "pilot_path_permitted": true,
+      "query_parameters": [
+        "workspace_id",
+        "q",
+        "archived"
+      ],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/chat/conversations.py"
+      ],
+      "source_revision_guards": "Conversation/source/workspace ownership; typed tools; pilot providers disabled server-side; no model approval authority",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/chat/conversations/{identifier}",
+      "operation_id": "delete_conversation_api_chat_conversations__identifier__delete",
+      "summary": "Delete Conversation",
+      "tags": [
+        "chat"
+      ],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/chat/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": true,
+      "query_parameters": [
+        "workspace_id"
+      ],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/chat/conversations.py"
+      ],
+      "source_revision_guards": "Conversation/source/workspace ownership; typed tools; pilot providers disabled server-side; no model approval authority",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/chat/conversations/{identifier}",
+      "operation_id": "read_conversation_api_chat_conversations__identifier__get",
+      "summary": "Read Conversation",
+      "tags": [
+        "chat"
+      ],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/chat/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": true,
+      "query_parameters": [
+        "workspace_id"
+      ],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/chat/conversations.py"
+      ],
+      "source_revision_guards": "Conversation/source/workspace ownership; typed tools; pilot providers disabled server-side; no model approval authority",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/chat/conversations/{identifier}",
+      "operation_id": "update_conversation_api_chat_conversations__identifier__patch",
+      "summary": "Update Conversation",
+      "tags": [
+        "chat"
+      ],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/chat/conversations/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/ConversationUpdate"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/chat/conversations.py"
+      ],
+      "source_revision_guards": "Conversation/source/workspace ownership; typed tools; pilot providers disabled server-side; no model approval authority",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/chat/intro",
+      "operation_id": "get_intro_api_chat_intro_get",
+      "summary": "Get Intro",
+      "tags": [
+        "chat"
+      ],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/chat/intro",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/chat/router.py"
+      ],
+      "source_revision_guards": "Conversation/source/workspace ownership; typed tools; pilot providers disabled server-side; no model approval authority",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/chat/intro",
+      "operation_id": "post_intro_api_chat_intro_post",
+      "summary": "Post Intro",
+      "tags": [
+        "chat"
+      ],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/chat/intro",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/ChatIntro"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/chat/router.py"
+      ],
+      "source_revision_guards": "Conversation/source/workspace ownership; typed tools; pilot providers disabled server-side; no model approval authority",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/chat/providers",
+      "operation_id": "model_catalog_api_chat_providers_get",
+      "summary": "Model Catalog",
+      "tags": [
+        "chat"
+      ],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/chat/providers",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_transport_public_metadata",
+      "pilot_attestation": "not_required",
+      "base_authorization": "non-business service/configuration metadata; no protected record authority",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/chat/router.py"
+      ],
+      "source_revision_guards": "Conversation/source/workspace ownership; typed tools; pilot providers disabled server-side; no model approval authority",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/chat/workbooks/{run_id}",
+      "operation_id": "workbook_api_chat_workbooks__run_id__get",
+      "summary": "Workbook",
+      "tags": [
+        "chat"
+      ],
+      "path_parameter_fixture": {
+        "run_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/chat/workbooks/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Conversation/source/workspace ownership; typed tools; pilot providers disabled server-side; no model approval authority",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/config/default",
+      "operation_id": "default_config_api_config_default_get",
+      "summary": "Default Config",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/config/default",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_transport_public_metadata",
+      "pilot_attestation": "not_required",
+      "base_authorization": "non-business service/configuration metadata; no protected record authority",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/config/inspect",
+      "operation_id": "inspect_config_api_config_inspect_post",
+      "summary": "Inspect Config",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/config/inspect",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/ConfigImport"
+      ],
+      "pilot_authentication": "local_transport_public_metadata",
+      "pilot_attestation": "not_required",
+      "base_authorization": "non-business service/configuration metadata; no protected record authority",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/datasets",
+      "operation_id": "upload_api_datasets_post",
+      "summary": "Upload",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/datasets",
+      "pilot_path_permitted": true,
+      "query_parameters": [
+        "workspace_id",
+        "bucket_minutes",
+        "sheet"
+      ],
+      "body_media_types": [
+        "multipart/form-data"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/Body_upload_api_datasets_post"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner, typed bounded configuration or canonical import; service checks candidate/version/fingerprint before commit",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/datasets/date-preview",
+      "operation_id": "date_preview_api_datasets_date_preview_post",
+      "summary": "Date Preview",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/datasets/date-preview",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/MappingRequest"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/datasets/map",
+      "operation_id": "map_dataset_api_datasets_map_post",
+      "summary": "Map Dataset",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/datasets/map",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/MappingRequest"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/forecast/models",
+      "operation_id": "forecast_models_api_forecast_models_get",
+      "summary": "Forecast Models",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/forecast/models",
+      "pilot_path_permitted": true,
+      "query_parameters": [
+        "dataset_id"
+      ],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "catalog_or_owned_dataset",
+      "pilot_attestation": "required_when_dataset_reference_supplied",
+      "base_authorization": "public model catalog without data; dataset_id requires owned dataset",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "operation_id": "health_api_health_get",
+      "summary": "Health",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/health",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_transport_public_metadata",
+      "pilot_attestation": "not_required",
+      "base_authorization": "non-business service/configuration metadata; no protected record authority",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/jobs",
+      "operation_id": "start_job_api_jobs_post",
+      "summary": "Start Job",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/jobs",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/PlanRequest"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner; pilot jobs require approved canonical planning_input_id; saved manifests bind source/result; workbook publication is audited",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/{identifier}",
+      "operation_id": "job_status_api_jobs__identifier__get",
+      "summary": "Job Status",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/jobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner; pilot jobs require approved canonical planning_input_id; saved manifests bind source/result; workbook publication is audited",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/jobs/{identifier}/cancel",
+      "operation_id": "cancel_job_api_jobs__identifier__cancel_post",
+      "summary": "Cancel Job",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/jobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cancel",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner; pilot jobs require approved canonical planning_input_id; saved manifests bind source/result; workbook publication is audited",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/{identifier}/comparison",
+      "operation_id": "comparison_results_api_jobs__identifier__comparison_get",
+      "summary": "Comparison Results",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/jobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/comparison",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner; pilot jobs require approved canonical planning_input_id; saved manifests bind source/result; workbook publication is audited",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/jobs/{identifier}/comparison",
+      "operation_id": "start_comparison_api_jobs__identifier__comparison_post",
+      "summary": "Start Comparison",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/jobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/comparison",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner; pilot jobs require approved canonical planning_input_id; saved manifests bind source/result; workbook publication is audited",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/{identifier}/results",
+      "operation_id": "job_results_api_jobs__identifier__results_get",
+      "summary": "Job Results",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/jobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/results",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner; pilot jobs require approved canonical planning_input_id; saved manifests bind source/result; workbook publication is audited",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/{identifier}/scenarios/{label}",
+      "operation_id": "scenario_results_api_jobs__identifier__scenarios__label__get",
+      "summary": "Scenario Results",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/jobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/scenarios/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner; pilot jobs require approved canonical planning_input_id; saved manifests bind source/result; workbook publication is audited",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/{identifier}/scenarios/{label}/workbook",
+      "operation_id": "scenario_workbook_api_jobs__identifier__scenarios__label__workbook_get",
+      "summary": "Scenario Workbook",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/jobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/scenarios/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workbook",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner; pilot jobs require approved canonical planning_input_id; saved manifests bind source/result; workbook publication is audited",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/{identifier}/workbook",
+      "operation_id": "workbook_api_jobs__identifier__workbook_get",
+      "summary": "Workbook",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/jobs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workbook",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner; pilot jobs require approved canonical planning_input_id; saved manifests bind source/result; workbook publication is audited",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/mappings",
+      "operation_id": "create_mapping_api_mappings_post",
+      "summary": "Create Mapping",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/mappings",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/MappingProfile"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/mappings/{identifier}",
+      "operation_id": "get_mapping_api_mappings__identifier__get",
+      "summary": "Get Mapping",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/mappings/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "PUT",
+      "path": "/api/mappings/{identifier}",
+      "operation_id": "update_mapping_api_mappings__identifier__put",
+      "summary": "Update Mapping",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/mappings/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/MappingUpdate"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/mappings/{identifier}/check",
+      "operation_id": "check_mapping_api_mappings__identifier__check_post",
+      "summary": "Check Mapping",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/mappings/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/check",
+      "pilot_path_permitted": false,
+      "query_parameters": [
+        "raw_id",
+        "workspace_id"
+      ],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/operations/v1/capabilities",
+      "operation_id": "capabilities_api_operations_v1_capabilities_get",
+      "summary": "Capabilities",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/operations/v1/capabilities",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/operating_periods.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/operations/v1/workspaces/{wid}/activate",
+      "operation_id": "activate_api_operations_v1_workspaces__wid__activate_post",
+      "summary": "Activate",
+      "tags": [],
+      "path_parameter_fixture": {
+        "wid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/operations/v1/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/activate",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/Activation"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/operating_periods.py"
+      ],
+      "source_revision_guards": "Workspace owner, typed bounded configuration or canonical import; service checks candidate/version/fingerprint before commit",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/operations/v1/workspaces/{wid}/configuration",
+      "operation_id": "current_api_operations_v1_workspaces__wid__configuration_get",
+      "summary": "Current",
+      "tags": [],
+      "path_parameter_fixture": {
+        "wid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/operations/v1/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/configuration",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/operating_periods.py"
+      ],
+      "source_revision_guards": "Workspace owner, typed bounded configuration or canonical import; service checks candidate/version/fingerprint before commit",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/operations/v1/workspaces/{wid}/periods",
+      "operation_id": "periods_api_operations_v1_workspaces__wid__periods_get",
+      "summary": "Periods",
+      "tags": [],
+      "path_parameter_fixture": {
+        "wid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/operations/v1/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/periods",
+      "pilot_path_permitted": false,
+      "query_parameters": [
+        "revision",
+        "start",
+        "end",
+        "proposal_id"
+      ],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/operating_periods.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/operations/v1/workspaces/{wid}/prepare",
+      "operation_id": "prepare_candidate_api_operations_v1_workspaces__wid__prepare_post",
+      "summary": "Prepare Candidate",
+      "tags": [],
+      "path_parameter_fixture": {
+        "wid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/operations/v1/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/prepare",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/Preparation"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/operating_periods.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/operations/v1/workspaces/{wid}/preview",
+      "operation_id": "preview_api_operations_v1_workspaces__wid__preview_post",
+      "summary": "Preview",
+      "tags": [],
+      "path_parameter_fixture": {
+        "wid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/operations/v1/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/preview",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/Preview"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/operating_periods.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/operations/v1/workspaces/{wid}/previews",
+      "operation_id": "completed_api_operations_v1_workspaces__wid__previews_get",
+      "summary": "Completed",
+      "tags": [],
+      "path_parameter_fixture": {
+        "wid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/operations/v1/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/previews",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/operating_periods.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/operations/v1/workspaces/{wid}/previews/{identifier}",
+      "operation_id": "reopen_api_operations_v1_workspaces__wid__previews__identifier__get",
+      "summary": "Reopen",
+      "tags": [],
+      "path_parameter_fixture": {
+        "wid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/operations/v1/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/previews/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/operating_periods.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/operations/v1/workspaces/{wid}/previews/{identifier}/timing",
+      "operation_id": "saved_timing_api_operations_v1_workspaces__wid__previews__identifier__timing_get",
+      "summary": "Saved Timing",
+      "tags": [],
+      "path_parameter_fixture": {
+        "wid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/operations/v1/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/previews/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/timing",
+      "pilot_path_permitted": false,
+      "query_parameters": [
+        "station_id",
+        "start",
+        "end"
+      ],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/operating_periods.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/operations/v1/workspaces/{wid}/previews/{identifier}/workbook",
+      "operation_id": "download_api_operations_v1_workspaces__wid__previews__identifier__workbook_get",
+      "summary": "Download",
+      "tags": [],
+      "path_parameter_fixture": {
+        "wid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/operations/v1/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/previews/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workbook",
+      "pilot_path_permitted": false,
+      "query_parameters": [
+        "scenario"
+      ],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/operating_periods.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/operations/v1/workspaces/{wid}/proposals",
+      "operation_id": "propose_api_operations_v1_workspaces__wid__proposals_post",
+      "summary": "Propose",
+      "tags": [],
+      "path_parameter_fixture": {
+        "wid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/operations/v1/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/proposals",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/Proposal"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/operating_periods.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/operations/v1/workspaces/{wid}/proposals/{identifier}/apply",
+      "operation_id": "apply_api_operations_v1_workspaces__wid__proposals__identifier__apply_post",
+      "summary": "Apply",
+      "tags": [],
+      "path_parameter_fixture": {
+        "wid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/operations/v1/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/proposals/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/apply",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/Approval"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/operating_periods.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/operations/v1/workspaces/{wid}/timing",
+      "operation_id": "timing_api_operations_v1_workspaces__wid__timing_post",
+      "summary": "Timing",
+      "tags": [],
+      "path_parameter_fixture": {
+        "wid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/operations/v1/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/timing",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/TimingRequest"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/operating_periods.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/operations/v1/workspaces/{wid}/validate",
+      "operation_id": "validate_api_operations_v1_workspaces__wid__validate_post",
+      "summary": "Validate",
+      "tags": [],
+      "path_parameter_fixture": {
+        "wid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/operations/v1/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/validate",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/Proposal"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/operating_periods.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/raw-datasets",
+      "operation_id": "upload_raw_api_raw_datasets_post",
+      "summary": "Upload Raw",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/raw-datasets",
+      "pilot_path_permitted": false,
+      "query_parameters": [
+        "workspace_id",
+        "sheet"
+      ],
+      "body_media_types": [
+        "multipart/form-data"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/Body_upload_raw_api_raw_datasets_post"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/raw-datasets/{raw_id}/rejections",
+      "operation_id": "get_rejections_api_raw_datasets__raw_id__rejections_get",
+      "summary": "Get Rejections",
+      "tags": [],
+      "path_parameter_fixture": {
+        "raw_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/raw-datasets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/rejections",
+      "pilot_path_permitted": false,
+      "query_parameters": [
+        "workspace_id",
+        "candidate_revision",
+        "reason",
+        "search",
+        "page",
+        "page_size"
+      ],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/raw-datasets/{raw_id}/rejections.csv",
+      "operation_id": "download_rejections_api_raw_datasets__raw_id__rejections_csv_get",
+      "summary": "Download Rejections",
+      "tags": [],
+      "path_parameter_fixture": {
+        "raw_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/raw-datasets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/rejections.csv",
+      "pilot_path_permitted": false,
+      "query_parameters": [
+        "workspace_id",
+        "candidate_revision"
+      ],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/raw-datasets/{raw_id}/rejections.xlsx",
+      "operation_id": "download_rejections_workbook_api_raw_datasets__raw_id__rejections_xlsx_get",
+      "summary": "Download Rejections Workbook",
+      "tags": [],
+      "path_parameter_fixture": {
+        "raw_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/raw-datasets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/rejections.xlsx",
+      "pilot_path_permitted": false,
+      "query_parameters": [
+        "workspace_id",
+        "candidate_revision"
+      ],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/research/study",
+      "operation_id": "manifest_api_research_study_get",
+      "summary": "Manifest",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/research/study",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/study_mode.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/runs/{identifier}",
+      "operation_id": "canonical_result_api_runs__identifier__get",
+      "summary": "Canonical Result",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/runs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner; pilot jobs require approved canonical planning_input_id; saved manifests bind source/result; workbook publication is audited",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/runs/{identifier}/comparison",
+      "operation_id": "start_run_comparison_api_runs__identifier__comparison_post",
+      "summary": "Start Run Comparison",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/runs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/comparison",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner; pilot jobs require approved canonical planning_input_id; saved manifests bind source/result; workbook publication is audited",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/runs/{identifier}/workbook",
+      "operation_id": "canonical_workbook_api_runs__identifier__workbook_get",
+      "summary": "Canonical Workbook",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/runs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workbook",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner; pilot jobs require approved canonical planning_input_id; saved manifests bind source/result; workbook publication is audited",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/security/profile",
+      "operation_id": "profile_summary_api_security_profile_get",
+      "summary": "Profile Summary",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/security/profile",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_transport_public_metadata",
+      "pilot_attestation": "not_required",
+      "base_authorization": "non-business service/configuration metadata; no protected record authority",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspace-access/claim",
+      "operation_id": "claim_transfer_api_workspace_access_claim_post",
+      "summary": "Claim Transfer",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/workspace-access/claim",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/WorkspaceClaim"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces",
+      "operation_id": "list_workspaces_api_workspaces_get",
+      "summary": "List Workspaces",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/workspaces",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "POST creates local bearer session/workspace; GET lists bearer-owned workspaces only",
+      "pilot_attestation": "not_required_for_workspace_shell_creation_or_owned_list",
+      "base_authorization": "POST establishes a new local browser session and grant; GET lists only granted workspaces",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces",
+      "operation_id": "create_workspace_api_workspaces_post",
+      "summary": "Create Workspace",
+      "tags": [],
+      "path_parameter_fixture": {},
+      "instantiated_path": "/api/workspaces",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [],
+      "pilot_authentication": "POST creates local bearer session/workspace; GET lists bearer-owned workspaces only",
+      "pilot_attestation": "not_required_for_workspace_shell_creation_or_owned_list",
+      "base_authorization": "POST establishes a new local browser session and grant; GET lists only granted workspaces",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/workspaces/{identifier}",
+      "operation_id": "delete_workspace_api_workspaces__identifier__delete",
+      "summary": "Delete Workspace",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "shell_read_redacted_if_inactive; rename/delete remain_owner_scoped",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{identifier}",
+      "operation_id": "workspace_detail_api_workspaces__identifier__get",
+      "summary": "Workspace Detail",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "shell_read_redacted_if_inactive; rename/delete remain_owner_scoped",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/workspaces/{identifier}",
+      "operation_id": "rename_workspace_api_workspaces__identifier__patch",
+      "summary": "Rename Workspace",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/WorkspaceName"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "shell_read_redacted_if_inactive; rename/delete remain_owner_scoped",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{identifier}/access-transfer",
+      "operation_id": "create_transfer_api_workspaces__identifier__access_transfer_post",
+      "summary": "Create Transfer",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/access-transfer",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{identifier}/activate",
+      "operation_id": "activate_dataset_api_workspaces__identifier__activate_post",
+      "summary": "Activate Dataset",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/activate",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/WorkspaceAction"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner, typed bounded configuration or canonical import; service checks candidate/version/fingerprint before commit",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "PUT",
+      "path": "/api/workspaces/{identifier}/configuration",
+      "operation_id": "save_workspace_configuration_api_workspaces__identifier__configuration_put",
+      "summary": "Save Workspace Configuration",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/configuration",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/WorkspaceConfig"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner, typed bounded configuration or canonical import; service checks candidate/version/fingerprint before commit",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{identifier}/invalidate-candidate",
+      "operation_id": "invalidate_candidate_api_workspaces__identifier__invalidate_candidate_post",
+      "summary": "Invalidate Candidate",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/invalidate-candidate",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{identifier}/planning-inputs",
+      "operation_id": "approve_planning_input_api_workspaces__identifier__planning_inputs_post",
+      "summary": "Approve Planning Input",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/planning-inputs",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/PlanningInputApproval"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/canonical_inputs.py"
+      ],
+      "source_revision_guards": "Dataset workspace owner, revision/fingerprint, configuration version and reviewed observation/forecast windows",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{identifier}/planning-inputs/assess",
+      "operation_id": "assess_planning_input_api_workspaces__identifier__planning_inputs_assess_post",
+      "summary": "Assess Planning Input",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/planning-inputs/assess",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/PlanningInputRequest"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/canonical_inputs.py"
+      ],
+      "source_revision_guards": "Dataset workspace owner, revision/fingerprint, configuration version and reviewed observation/forecast windows",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{identifier}/planning-inputs/{input_id}",
+      "operation_id": "get_planning_input_api_workspaces__identifier__planning_inputs__input_id__get",
+      "summary": "Get Planning Input",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "input_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/planning-inputs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/canonical_inputs.py"
+      ],
+      "source_revision_guards": "Dataset workspace owner, revision/fingerprint, configuration version and reviewed observation/forecast windows",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{identifier}/replacement",
+      "operation_id": "begin_replacement_api_workspaces__identifier__replacement_post",
+      "summary": "Begin Replacement",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/replacement",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner, typed bounded configuration or canonical import; service checks candidate/version/fingerprint before commit",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{identifier}/runs",
+      "operation_id": "workspace_runs_api_workspaces__identifier__runs_get",
+      "summary": "Workspace Runs",
+      "tags": [],
+      "path_parameter_fixture": {
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/runs",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "Workspace owner; pilot jobs require approved canonical planning_input_id; saved manifests bind source/result; workbook publication is audited",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace_id}/business",
+      "operation_id": "get_business_api_workspaces__workspace_id__business_get",
+      "summary": "Get Business",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/business",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/business_intake.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace_id}/business/planning-config",
+      "operation_id": "preview_api_workspaces__workspace_id__business_planning_config_post",
+      "summary": "Preview",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/business/planning-config",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/ConfigPreview"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/business_intake.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace_id}/business/proposals",
+      "operation_id": "proposal_api_workspaces__workspace_id__business_proposals_post",
+      "summary": "Proposal",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/business/proposals",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/BusinessMessage"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/business_intake.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace_id}/business/proposals/{proposal_id}/confirm",
+      "operation_id": "confirm_api_workspaces__workspace_id__business_proposals__proposal_id__confirm_post",
+      "summary": "Confirm",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "proposal_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/business/proposals/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/confirm",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/business_intake.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace_id}/files",
+      "operation_id": "list_files_api_workspaces__workspace_id__files_get",
+      "summary": "List Files",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/dataset_profile.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace_id}/files",
+      "operation_id": "add_file_api_workspaces__workspace_id__files_post",
+      "summary": "Add File",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files",
+      "pilot_path_permitted": false,
+      "query_parameters": [
+        "sheet"
+      ],
+      "body_media_types": [
+        "multipart/form-data"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/Body_add_file_api_workspaces__workspace_id__files_post"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/dataset_profile.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace_id}/files/{file_id}",
+      "operation_id": "get_file_api_workspaces__workspace_id__files__file_id__get",
+      "summary": "Get File",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": false,
+      "query_parameters": [
+        "sheet"
+      ],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/dataset_profile.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace_id}/files/{file_id}/mapping",
+      "operation_id": "confirm_mapping_api_workspaces__workspace_id__files__file_id__mapping_post",
+      "summary": "Confirm Mapping",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/mapping",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/MappingMessage"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/dataset_profile.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace_id}/files/{file_id}/original",
+      "operation_id": "original_api_workspaces__workspace_id__files__file_id__original_get",
+      "summary": "Original",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "file_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/original",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/dataset_profile.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace_id}/named-schedules/preview",
+      "operation_id": "experimental_named_schedule_api_workspaces__workspace_id__named_schedules_preview_post",
+      "summary": "Experimental Named Schedule",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/named-schedules/preview",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/NamedScheduleRequest"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/named_scheduling.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/adaptive/proposals",
+      "operation_id": "propose_api_workspaces__workspace__adaptive_proposals_post",
+      "summary": "Propose",
+      "tags": [
+        "adaptive planning"
+      ],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/adaptive/proposals",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/ProposalRequest"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/adaptive_planning.py"
+      ],
+      "source_revision_guards": "Canonical approved input and dataset/configuration fingerprints; parent/current approval lineage and policy; approval independently recounts exact saved result",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace}/adaptive/runs/{run_id}/approval",
+      "operation_id": "get_approval_api_workspaces__workspace__adaptive_runs__run_id__approval_get",
+      "summary": "Get Approval",
+      "tags": [
+        "adaptive planning"
+      ],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "run_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/adaptive/runs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/approval",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/adaptive_planning.py"
+      ],
+      "source_revision_guards": "Canonical approved input and dataset/configuration fingerprints; parent/current approval lineage and policy; approval independently recounts exact saved result",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/adaptive/runs/{run_id}/approval",
+      "operation_id": "approve_run_api_workspaces__workspace__adaptive_runs__run_id__approval_post",
+      "summary": "Approve Run",
+      "tags": [
+        "adaptive planning"
+      ],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "run_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/adaptive/runs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/approval",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/backend__adaptive_planning__ApprovalRequest"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/adaptive_planning.py"
+      ],
+      "source_revision_guards": "Canonical approved input and dataset/configuration fingerprints; parent/current approval lineage and policy; approval independently recounts exact saved result",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace}/adaptive/runs/{run_id}/budget-frontier",
+      "operation_id": "budget_frontier_api_workspaces__workspace__adaptive_runs__run_id__budget_frontier_get",
+      "summary": "Budget Frontier",
+      "tags": [
+        "adaptive planning"
+      ],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "run_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/adaptive/runs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/budget-frontier",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/adaptive_planning.py"
+      ],
+      "source_revision_guards": "Canonical approved input and dataset/configuration fingerprints; parent/current approval lineage and policy; approval independently recounts exact saved result",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace}/guided-decisions",
+      "operation_id": "list_drafts_api_workspaces__workspace__guided_decisions_get",
+      "summary": "List Drafts",
+      "tags": [
+        "guided decisions"
+      ],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/guided-decisions",
+      "pilot_path_permitted": true,
+      "query_parameters": [
+        "kind",
+        "source_id"
+      ],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/guided_decisions.py"
+      ],
+      "source_revision_guards": "Workspace source kind/ID, explicit scope/review; resulting revisions use canonical role/named services",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/guided-decisions",
+      "operation_id": "start_api_workspaces__workspace__guided_decisions_post",
+      "summary": "Start",
+      "tags": [
+        "guided decisions"
+      ],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/guided-decisions",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/StartDraft"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/guided_decisions.py"
+      ],
+      "source_revision_guards": "Workspace source kind/ID, explicit scope/review; resulting revisions use canonical role/named services",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/workspaces/{workspace}/guided-decisions/{identifier}",
+      "operation_id": "edit_api_workspaces__workspace__guided_decisions__identifier__patch",
+      "summary": "Edit",
+      "tags": [
+        "guided decisions"
+      ],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/guided-decisions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/EditDraft"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/guided_decisions.py"
+      ],
+      "source_revision_guards": "Workspace source kind/ID, explicit scope/review; resulting revisions use canonical role/named services",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/guided-decisions/{identifier}/review",
+      "operation_id": "review_api_workspaces__workspace__guided_decisions__identifier__review_post",
+      "summary": "Review",
+      "tags": [
+        "guided decisions"
+      ],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/guided-decisions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/review",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/DraftRevision"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/guided_decisions.py"
+      ],
+      "source_revision_guards": "Workspace source kind/ID, explicit scope/review; resulting revisions use canonical role/named services",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/guided-decisions/{identifier}/revision",
+      "operation_id": "revise_api_workspaces__workspace__guided_decisions__identifier__revision_post",
+      "summary": "Revise",
+      "tags": [
+        "guided decisions"
+      ],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/guided-decisions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/revision",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/DraftRevision"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/guided_decisions.py"
+      ],
+      "source_revision_guards": "Workspace source kind/ID, explicit scope/review; resulting revisions use canonical role/named services",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace}/pilot-attestation",
+      "operation_id": "status_api_workspaces__workspace__pilot_attestation_get",
+      "summary": "Status",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/pilot-attestation",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "owner_may_read_or_record_conditions; not a consent/device certification",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/pilot-attestation",
+      "operation_id": "attest_api_workspaces__workspace__pilot_attestation_post",
+      "summary": "Attest",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/pilot-attestation",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/PilotAttestation"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "owner_may_read_or_record_conditions; not a consent/device certification",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/main.py"
+      ],
+      "source_revision_guards": "endpoint-specific; pilot restriction precedes service",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace}/workforce",
+      "operation_id": "status_api_workspaces__workspace__workforce_get",
+      "summary": "Status",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_management.py"
+      ],
+      "source_revision_guards": "canonical planning input/configuration; latest workforce snapshots and approved parent for consequential workforce paths",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/workforce/availability-change-batches",
+      "operation_id": "propose_change_batch_api_workspaces__workspace__workforce_availability_change_batches_post",
+      "summary": "Propose Change Batch",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/availability-change-batches",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/AvailabilityBatchRequest"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_changes.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/workforce/availability-changes",
+      "operation_id": "propose_change_api_workspaces__workspace__workforce_availability_changes_post",
+      "summary": "Propose Change",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/availability-changes",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/AvailabilityChangeRequest"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_changes.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace}/workforce/availability-changes/{identifier}",
+      "operation_id": "change_status_api_workspaces__workspace__workforce_availability_changes__identifier__get",
+      "summary": "Change Status",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/availability-changes/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_changes.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/workforce/availability-changes/{identifier}/approval",
+      "operation_id": "approve_change_api_workspaces__workspace__workforce_availability_changes__identifier__approval_post",
+      "summary": "Approve Change",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/availability-changes/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/approval",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/ConfirmReview"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_changes.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/workforce/availability/import",
+      "operation_id": "import_availability_api_workspaces__workspace__workforce_availability_import_post",
+      "summary": "Import Availability",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/availability/import",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "multipart/form-data"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/Body_import_availability_api_workspaces__workspace__workforce_availability_import_post"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_management.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/workforce/commitment-releases",
+      "operation_id": "propose_release_api_workspaces__workspace__workforce_commitment_releases_post",
+      "summary": "Propose Release",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/commitment-releases",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/CommitmentReleaseRequest"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_changes.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace}/workforce/commitment-releases/{identifier}",
+      "operation_id": "release_status_api_workspaces__workspace__workforce_commitment_releases__identifier__get",
+      "summary": "Release Status",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/commitment-releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_changes.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/workforce/commitment-releases/{identifier}/approval",
+      "operation_id": "approve_release_api_workspaces__workspace__workforce_commitment_releases__identifier__approval_post",
+      "summary": "Approve Release",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/commitment-releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/approval",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/ConfirmReview"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_changes.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/workforce/repair-frontier",
+      "operation_id": "repair_frontier_api_workspaces__workspace__workforce_repair_frontier_post",
+      "summary": "Repair Frontier",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/repair-frontier",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/RepairFrontierRequest"
+      ],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_management.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/workforce/rosters/import",
+      "operation_id": "import_roster_api_workspaces__workspace__workforce_rosters_import_post",
+      "summary": "Import Roster",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/rosters/import",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "multipart/form-data"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/Body_import_roster_api_workspaces__workspace__workforce_rosters_import_post"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_management.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/workforce/schedules",
+      "operation_id": "propose_api_workspaces__workspace__workforce_schedules_post",
+      "summary": "Propose",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/schedules",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/ScheduleRequest"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_management.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace}/workforce/schedules/{identifier}",
+      "operation_id": "detail_api_workspaces__workspace__workforce_schedules__identifier__get",
+      "summary": "Detail",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/schedules/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_management.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "POST",
+      "path": "/api/workspaces/{workspace}/workforce/schedules/{identifier}/approval",
+      "operation_id": "approve_api_workspaces__workspace__workforce_schedules__identifier__approval_post",
+      "summary": "Approve",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/schedules/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/approval",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [
+        "application/json"
+      ],
+      "request_schema_refs": [
+        "#/components/schemas/backend__workforce_management__ApprovalRequest"
+      ],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_management.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace}/workforce/schedules/{identifier}/budget-alternatives",
+      "operation_id": "budget_alternatives_api_workspaces__workspace__workforce_schedules__identifier__budget_alternatives_get",
+      "summary": "Budget Alternatives",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/schedules/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/budget-alternatives",
+      "pilot_path_permitted": false,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "unavailable_in_pilot_before_endpoint_service",
+      "pilot_attestation": "path_denied_even_with_valid_attestation",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_management.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace}/workforce/schedules/{identifier}/workbook",
+      "operation_id": "workbook_api_workspaces__workspace__workforce_schedules__identifier__workbook_get",
+      "summary": "Workbook",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/schedules/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workbook",
+      "pilot_path_permitted": true,
+      "query_parameters": [
+        "stage"
+      ],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_management.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot."
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace}/workforce/snapshots/{kind}/{identifier}",
+      "operation_id": "snapshot_api_workspaces__workspace__workforce_snapshots__kind___identifier__get",
+      "summary": "Snapshot",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "roster",
+        "identifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/snapshots/roster/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_management.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "path_parameter_variant_note": "Fixture kind=roster; exact pilot regex also permits availability and denies other kinds",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot.",
+      "observed_kind_variants": {
+        "roster": true,
+        "availability": true,
+        "invalid": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/workspaces/{workspace}/workforce/templates/{kind}",
+      "operation_id": "template_api_workspaces__workspace__workforce_templates__kind__get",
+      "summary": "Template",
+      "tags": [],
+      "path_parameter_fixture": {
+        "workspace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "roster"
+      },
+      "instantiated_path": "/api/workspaces/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/workforce/templates/roster",
+      "pilot_path_permitted": true,
+      "query_parameters": [],
+      "body_media_types": [],
+      "request_schema_refs": [],
+      "pilot_authentication": "local_bearer_session_with_workspace_grant",
+      "pilot_attestation": "required_for_data_and_analytical_operations",
+      "base_authorization": "object owner/workspace grant and endpoint source/version guards; see code refs",
+      "control_sources": [
+        "backend/local_security.py",
+        "backend/session_access.py",
+        "backend/pilot_profile.py",
+        "backend/workforce_management.py"
+      ],
+      "source_revision_guards": "Workspace-owned immutable roster/availability/source/parent/change references; service-specific current version/head/fingerprint checks; schedule approval independently recounts persisted assignments and approved release obligations",
+      "classification_basis": "live schema plus exact-method/path allowlist; permission does not assert parameters or object ownership are valid",
+      "path_parameter_variant_note": "Fixture kind=roster; exact pilot regex also permits availability and denies other kinds",
+      "known_limit": "Local bearer possession, not authenticated human identity or organizational roles. Non-pilot experimental surfaces retain separate legacy checks and are unavailable in pilot.",
+      "observed_kind_variants": {
+        "roster": true,
+        "availability": true,
+        "invalid": false
+      }
+    }
+  ],
+  "date": "2026-11-26",
+  "base_checkpoint": "0f346f194cbddd2da0fe6dbd6ef5867c29816e5c",
+  "profile_during_schema_generation": "non-pilot disposable database with both providers disabled",
+  "pilot_path_permitted_count": 60,
+  "pilot_path_denied_count": 46,
+  "limitations": [
+    "Path allowlisting is followed by reference consistency, ownership, attestation, request schema and service-specific validation.",
+    "Static HTML/assets and offline owner CLI operations are outside the OpenAPI method/path count.",
+    "No real business database or current credentials were read."
+  ],
+  "source_code_sha256": {
+    "backend/main.py": "37733bfc67b823be6c14fb35f60e07e8cde9b5f9fe346182692ef5493cc8cc65",
+    "backend/pilot_profile.py": "662df672b316d2f9b8b318084686ab324ce794762e0d6cf2a4cd8b3d8e93c8be",
+    "backend/session_access.py": "a532bfc76e7957f9dc05b4b52d1e99676e17206f11188bb15bccd5339d71d105",
+    "backend/local_security.py": "161c29307977a0b8ff6d84850bf4f9cdb571b9f89212efacef4b10828eb37801"
+  },
+  "scope_note": "Exact pilot path policy; not 106 individual HTTP integration tests or a claim of complete non-pilot hardening. Static assets/docs and offline owner tools are separate surfaces.",
+  "baseline_openapi_method_path_count": 103,
+  "baseline_count_evidence": "outputs/local-evidence/workforce-ai-zero-trust-assurance/baseline-complete-endpoints.json",
+  "new_profile_method_paths": [
+    "GET /api/security/profile",
+    "GET /api/workspaces/{workspace}/pilot-attestation",
+    "POST /api/workspaces/{workspace}/pilot-attestation"
+  ],
+  "non_openapi_surfaces": [
+    {
+      "path": "/ (static mount)",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "conditional": "Only mounted if frontend/dist/index.html exists",
+      "authority": "Public built frontend assets only; global LocalSecurity peer/Host/security headers apply; no workspace authority conferred",
+      "source": "backend/main.py"
+    },
+    {
+      "paths": [
+        "/openapi.json",
+        "/docs",
+        "/redoc"
+      ],
+      "status": "Not registered; FastAPI openapi_url/docs_url/redoc_url are None",
+      "source": "backend/main.py"
+    },
+    {
+      "surface": "Offline backup/recovery/audit/packaging/research CLI",
+      "authority": "Trusted local operator/OS-account boundary; no pilot HTTP route; separate owner checksum/schema/source validation as documented",
+      "source": "examples/workforce_backup.py"
+    }
+  ],
+  "schema_hash_serialization": "sha256 of JSON sorted keys, compact separators",
+  "reviewed_source_commit": "afe7eb75e97de399beaa0348c3a318ab8aefe5a3",
+  "rechecked_at_utc": "2026-11-26T20:52:47.912738+00:00",
+  "recheck_note": "Fresh protected competition-profile disposable subprocess; official app.openapi(); complete method/path set, schema hash and exact permitted() outcomes unchanged. Code hashes refreshed after final implementation checkpoint. No successful object-authority operation or platform acceptance inferred. Final checkpoint afe7eb75 changes only offline restoration and its tests after eb28a2c; all HTTP-control source hashes remain identical."
+}

@@ -14,6 +14,8 @@ The [autonomous operations handover](reports/autonomous-operations-assistant/REA
 
 ## Try the React and FastAPI planner locally
 
+The current [zero-trust assurance dossier](reports/workforce-ai-zero-trust-assurance/README.md) defines the restricted business shadow-pilot candidate, patched installation constraints, independent decision verification, residual risks and pending human/platform gates. Use its [acceptance and launch instructions](reports/workforce-ai-zero-trust-assurance/platform-acceptance.md) for that profile. Ordinary development examples below use synthetic data; they are not a clearance to ingest confidential records.
+
 The [release assurance dossier](reports/workforce-ai-release-assurance/README.md) covers isolated file processing, interactive cancellation, local audit receipts, backup recovery, partner data handling and the remaining release gates. Use its current scope and limitations when assessing this candidate.
 
 For the model-disabled Decision Studio candidate, use the [secure local launch](reports/workforce-ai-security-and-privacy/launch.md) and [teammate acceptance guide](reports/edelman-external-validation/teammate-acceptance.md). They include the local validation mode, synthetic training-studio workflow, exact numerical checks and Linux and Windows test instructions.

@@ -1,0 +1,89 @@
+{
+  "additional_expenditure_usd": 0,
+  "application_test_checkpoint": "afe7eb75e97de399beaa0348c3a318ab8aefe5a3",
+  "assessment_date": "2026-11-26",
+  "branch": "feat/workforce-ai-zero-trust-assurance",
+  "built_browser_prior": {
+    "passed": 3
+  },
+  "dedicated_verification_cases": 72,
+  "development_browser": {
+    "failed": 0,
+    "passed": 35,
+    "seconds_approximate": 162
+  },
+  "distribution_acceptance": "Exact final Git identity, ZIP digests, deterministic recreation, extracted test and build results are in the separately retained delivery receipt; not inferred from these source results.",
+  "environment": {
+    "combined_optional_regression_packages": 98,
+    "external_inference": "disabled",
+    "machine": "arm64",
+    "node": "24.22.3",
+    "npm": "12.2.3",
+    "pip": "26.3",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "production_packages": 65,
+    "python": "3.12.14",
+    "research_packages": 68,
+    "sqlite": "3.53.1"
+  },
+  "evidence_sha256": {
+    "browser-development-accepted.log": "82af7a675b69d6b397b4b91786b9b2f5c020dfb0416174bbe6b68f2ef53def1f",
+    "frontend-build-release.log": "a20cf7d0c96a4dcb26623f7f9b5080b935d07a3c7e18418f799c5bc1fd4af7ca",
+    "javascript-release.log": "b12d0147775073c2874a552d611828692a3fd77a0c8e60e64a8ca1ab294096e3",
+    "python-final-candidate.log": "32286b48d82ef0f56d8e316895e36bd9a70829f4ce5033d441ab272faa4d42b8",
+    "python-final-candidate.xml": "8184b0d05dbd386e70bec9e71a920704294840e31979f5ef5e37716f63cc0b8c",
+    "recovery-stage-final.log": "6f8959f78318f7611a5f2e733c998cf4533c7087f6e917cded4c3fa8f51204bc"
+  },
+  "focused_restoration": {
+    "passed": 85,
+    "recovery_cases": 59,
+    "seconds": 49.88
+  },
+  "frozen_study": {
+    "browser_cases_passed": 6,
+    "protocol_file_hashes_matched": 8
+  },
+  "frozen_study_sha": "34e154f97c093e9e3584442ad750d89c58b57f55",
+  "independent_adversarial_cases": 13,
+  "installer_residual_moderate_advisories": 2,
+  "javascript": {
+    "failed": 0,
+    "passed": 22
+  },
+  "pilot_browser_prior": {
+    "passed": 1
+  },
+  "remaining_platform_acceptance": [
+    "independent Windows",
+    "independent Linux",
+    "actual device encryption and permissions",
+    "partner and institutional authorization"
+  ],
+  "research_limit": {
+    "comparisons": 44,
+    "disagreement": 0,
+    "proven_agreement": 43,
+    "strict_all_proven_gate": "not_passed; outside protected pilot",
+    "unverified": 1
+  },
+  "whole_python": {
+    "errors": 0,
+    "failures": 0,
+    "junit_suite_attributes": [
+      {
+        "errors": "0",
+        "failures": "0",
+        "name": "pytest",
+        "skipped": "0",
+        "tests": "1364",
+        "time": "557.253",
+        "timestamp": "2026-11-26T16:07:25.933301-05:00"
+      }
+    ],
+    "passed": 1339,
+    "seconds": 557.3,
+    "skipped": 0,
+    "subtests_passed": 25,
+    "warnings": 7265
+  }
+}

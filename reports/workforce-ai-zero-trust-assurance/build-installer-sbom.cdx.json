@@ -1,0 +1,1768 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "workforce-ai-node-npm-build-toolchain",
+      "version": "2026-11-26"
+    }
+  },
+  "components": [
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/node@24.22.3",
+      "name": "node",
+      "version": "24.22.3",
+      "purl": "pkg:generic/node@24.22.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1d64136c8a43d648d1b3bad10797a4c995b1ca032d2bde8799de43b37f058fe5"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-darwin-arm64.tar.xz"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40gar/promise-retry@1.0.3",
+      "name": "@gar/promise-retry",
+      "version": "1.0.3",
+      "purl": "pkg:npm/%40gar/promise-retry@1.0.3",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40isaacs/fs-minipass@4.0.1",
+      "name": "@isaacs/fs-minipass",
+      "version": "4.0.1",
+      "purl": "pkg:npm/%40isaacs/fs-minipass@4.0.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40isaacs/string-locale-compare@1.1.0",
+      "name": "@isaacs/string-locale-compare",
+      "version": "1.1.0",
+      "purl": "pkg:npm/%40isaacs/string-locale-compare@1.1.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/agent@5.0.2",
+      "name": "@npmcli/agent",
+      "version": "5.0.2",
+      "purl": "pkg:npm/%40npmcli/agent@5.0.2",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/arborist@10.0.5",
+      "name": "@npmcli/arborist",
+      "version": "10.0.5",
+      "purl": "pkg:npm/%40npmcli/arborist@10.0.5",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/config@11.2.1",
+      "name": "@npmcli/config",
+      "version": "11.2.1",
+      "purl": "pkg:npm/%40npmcli/config@11.2.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/fs@6.0.0",
+      "name": "@npmcli/fs",
+      "version": "6.0.0",
+      "purl": "pkg:npm/%40npmcli/fs@6.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/git@8.0.0",
+      "name": "@npmcli/git",
+      "version": "8.0.0",
+      "purl": "pkg:npm/%40npmcli/git@8.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/installed-package-contents@5.0.0",
+      "name": "@npmcli/installed-package-contents",
+      "version": "5.0.0",
+      "purl": "pkg:npm/%40npmcli/installed-package-contents@5.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/map-workspaces@6.0.0",
+      "name": "@npmcli/map-workspaces",
+      "version": "6.0.0",
+      "purl": "pkg:npm/%40npmcli/map-workspaces@6.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/metavuln-calculator@10.0.0",
+      "name": "@npmcli/metavuln-calculator",
+      "version": "10.0.0",
+      "purl": "pkg:npm/%40npmcli/metavuln-calculator@10.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/name-from-folder@5.0.0",
+      "name": "@npmcli/name-from-folder",
+      "version": "5.0.0",
+      "purl": "pkg:npm/%40npmcli/name-from-folder@5.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/node-gyp@6.0.0",
+      "name": "@npmcli/node-gyp",
+      "version": "6.0.0",
+      "purl": "pkg:npm/%40npmcli/node-gyp@6.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/package-json@8.0.0",
+      "name": "@npmcli/package-json",
+      "version": "8.0.0",
+      "purl": "pkg:npm/%40npmcli/package-json@8.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/promise-spawn@10.0.1",
+      "name": "@npmcli/promise-spawn",
+      "version": "10.0.1",
+      "purl": "pkg:npm/%40npmcli/promise-spawn@10.0.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/query@5.0.0",
+      "name": "@npmcli/query",
+      "version": "5.0.0",
+      "purl": "pkg:npm/%40npmcli/query@5.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/redact@5.0.0",
+      "name": "@npmcli/redact",
+      "version": "5.0.0",
+      "purl": "pkg:npm/%40npmcli/redact@5.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40npmcli/run-script@11.0.0",
+      "name": "@npmcli/run-script",
+      "version": "11.0.0",
+      "purl": "pkg:npm/%40npmcli/run-script@11.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40sigstore/bundle@5.0.0",
+      "name": "@sigstore/bundle",
+      "version": "5.0.0",
+      "purl": "pkg:npm/%40sigstore/bundle@5.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40sigstore/core@4.0.1",
+      "name": "@sigstore/core",
+      "version": "4.0.1",
+      "purl": "pkg:npm/%40sigstore/core@4.0.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40sigstore/protobuf-specs@0.5.1",
+      "name": "@sigstore/protobuf-specs",
+      "version": "0.5.1",
+      "purl": "pkg:npm/%40sigstore/protobuf-specs@0.5.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40sigstore/sign@5.0.0",
+      "name": "@sigstore/sign",
+      "version": "5.0.0",
+      "purl": "pkg:npm/%40sigstore/sign@5.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40sigstore/tuf@5.0.0",
+      "name": "@sigstore/tuf",
+      "version": "5.0.0",
+      "purl": "pkg:npm/%40sigstore/tuf@5.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40sigstore/verify@4.1.0",
+      "name": "@sigstore/verify",
+      "version": "4.1.0",
+      "purl": "pkg:npm/%40sigstore/verify@4.1.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tufjs/canonical-json@2.0.0",
+      "name": "@tufjs/canonical-json",
+      "version": "2.0.0",
+      "purl": "pkg:npm/%40tufjs/canonical-json@2.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tufjs/models@5.0.0",
+      "name": "@tufjs/models",
+      "version": "5.0.0",
+      "purl": "pkg:npm/%40tufjs/models@5.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/abbrev@5.0.0",
+      "name": "abbrev",
+      "version": "5.0.0",
+      "purl": "pkg:npm/abbrev@5.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/aproba@2.1.0",
+      "name": "aproba",
+      "version": "2.1.0",
+      "purl": "pkg:npm/aproba@2.1.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/archy@1.0.0",
+      "name": "archy",
+      "version": "1.0.0",
+      "purl": "pkg:npm/archy@1.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/balanced-match@4.0.4",
+      "name": "balanced-match",
+      "version": "4.0.4",
+      "purl": "pkg:npm/balanced-match@4.0.4",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/bin-links@7.0.1",
+      "name": "bin-links",
+      "version": "7.0.1",
+      "purl": "pkg:npm/bin-links@7.0.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/binary-extensions@3.1.0",
+      "name": "binary-extensions",
+      "version": "3.1.0",
+      "purl": "pkg:npm/binary-extensions@3.1.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/brace-expansion@5.0.12",
+      "name": "brace-expansion",
+      "version": "5.0.12",
+      "purl": "pkg:npm/brace-expansion@5.0.12",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/cacache@21.0.1",
+      "name": "cacache",
+      "version": "21.0.1",
+      "purl": "pkg:npm/cacache@21.0.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/chalk@5.6.2",
+      "name": "chalk",
+      "version": "5.6.2",
+      "purl": "pkg:npm/chalk@5.6.2",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/chownr@3.0.0",
+      "name": "chownr",
+      "version": "3.0.0",
+      "purl": "pkg:npm/chownr@3.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ci-info@4.4.0",
+      "name": "ci-info",
+      "version": "4.4.0",
+      "purl": "pkg:npm/ci-info@4.4.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/cidr-regex@6.0.0",
+      "name": "cidr-regex",
+      "version": "6.0.0",
+      "purl": "pkg:npm/cidr-regex@6.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/common-ancestor-path@2.0.0",
+      "name": "common-ancestor-path",
+      "version": "2.0.0",
+      "purl": "pkg:npm/common-ancestor-path@2.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/cssesc@3.0.0",
+      "name": "cssesc",
+      "version": "3.0.0",
+      "purl": "pkg:npm/cssesc@3.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/debug@4.4.3",
+      "name": "debug",
+      "version": "4.4.3",
+      "purl": "pkg:npm/debug@4.4.3",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/diff@8.0.4",
+      "name": "diff",
+      "version": "8.0.4",
+      "purl": "pkg:npm/diff@8.0.4",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/env-paths@2.2.1",
+      "name": "env-paths",
+      "version": "2.2.1",
+      "purl": "pkg:npm/env-paths@2.2.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/exponential-backoff@3.1.3",
+      "name": "exponential-backoff",
+      "version": "3.1.3",
+      "purl": "pkg:npm/exponential-backoff@3.1.3",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/fastest-levenshtein@1.0.16",
+      "name": "fastest-levenshtein",
+      "version": "1.0.16",
+      "purl": "pkg:npm/fastest-levenshtein@1.0.16",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/fs-minipass@3.0.3",
+      "name": "fs-minipass",
+      "version": "3.0.3",
+      "purl": "pkg:npm/fs-minipass@3.0.3",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/glob@13.0.6",
+      "name": "glob",
+      "version": "13.0.6",
+      "purl": "pkg:npm/glob@13.0.6",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/graceful-fs@4.2.11",
+      "name": "graceful-fs",
+      "version": "4.2.11",
+      "purl": "pkg:npm/graceful-fs@4.2.11",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/hosted-git-info@10.1.1",
+      "name": "hosted-git-info",
+      "version": "10.1.1",
+      "purl": "pkg:npm/hosted-git-info@10.1.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/http-cache-semantics@4.3.0",
+      "name": "http-cache-semantics",
+      "version": "4.3.0",
+      "purl": "pkg:npm/http-cache-semantics@4.3.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/iconv-lite@0.7.3",
+      "name": "iconv-lite",
+      "version": "0.7.3",
+      "purl": "pkg:npm/iconv-lite@0.7.3",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ini@7.0.0",
+      "name": "ini",
+      "version": "7.0.0",
+      "purl": "pkg:npm/ini@7.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/init-package-json@9.0.0",
+      "name": "init-package-json",
+      "version": "9.0.0",
+      "purl": "pkg:npm/init-package-json@9.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ip-address@10.7.5",
+      "name": "ip-address",
+      "version": "10.7.5",
+      "purl": "pkg:npm/ip-address@10.7.5",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/is-cidr@7.0.0",
+      "name": "is-cidr",
+      "version": "7.0.0",
+      "purl": "pkg:npm/is-cidr@7.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/isexe@4.0.0",
+      "name": "isexe",
+      "version": "4.0.0",
+      "purl": "pkg:npm/isexe@4.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/json-parse-even-better-errors@6.0.0",
+      "name": "json-parse-even-better-errors",
+      "version": "6.0.0",
+      "purl": "pkg:npm/json-parse-even-better-errors@6.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/json-stringify-nice@1.1.4",
+      "name": "json-stringify-nice",
+      "version": "1.1.4",
+      "purl": "pkg:npm/json-stringify-nice@1.1.4",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/jsonparse@1.3.1",
+      "name": "jsonparse",
+      "version": "1.3.1",
+      "purl": "pkg:npm/jsonparse@1.3.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/just-diff@6.0.2",
+      "name": "just-diff",
+      "version": "6.0.2",
+      "purl": "pkg:npm/just-diff@6.0.2",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/just-diff-apply@5.5.0",
+      "name": "just-diff-apply",
+      "version": "5.5.0",
+      "purl": "pkg:npm/just-diff-apply@5.5.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/libnpmaccess@11.0.0",
+      "name": "libnpmaccess",
+      "version": "11.0.0",
+      "purl": "pkg:npm/libnpmaccess@11.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/libnpmdiff@9.0.5",
+      "name": "libnpmdiff",
+      "version": "9.0.5",
+      "purl": "pkg:npm/libnpmdiff@9.0.5",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/libnpmexec@11.0.6",
+      "name": "libnpmexec",
+      "version": "11.0.6",
+      "purl": "pkg:npm/libnpmexec@11.0.6",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/libnpmfund@8.0.5",
+      "name": "libnpmfund",
+      "version": "8.0.5",
+      "purl": "pkg:npm/libnpmfund@8.0.5",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/libnpmorg@9.0.0",
+      "name": "libnpmorg",
+      "version": "9.0.0",
+      "purl": "pkg:npm/libnpmorg@9.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/libnpmpack@10.0.5",
+      "name": "libnpmpack",
+      "version": "10.0.5",
+      "purl": "pkg:npm/libnpmpack@10.0.5",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/libnpmpublish@12.0.1",
+      "name": "libnpmpublish",
+      "version": "12.0.1",
+      "purl": "pkg:npm/libnpmpublish@12.0.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/libnpmsearch@10.0.0",
+      "name": "libnpmsearch",
+      "version": "10.0.0",
+      "purl": "pkg:npm/libnpmsearch@10.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/libnpmteam@9.0.0",
+      "name": "libnpmteam",
+      "version": "9.0.0",
+      "purl": "pkg:npm/libnpmteam@9.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/libnpmversion@9.0.0",
+      "name": "libnpmversion",
+      "version": "9.0.0",
+      "purl": "pkg:npm/libnpmversion@9.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lru-cache@11.5.2",
+      "name": "lru-cache",
+      "version": "11.5.2",
+      "purl": "pkg:npm/lru-cache@11.5.2",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/make-fetch-happen@16.0.1",
+      "name": "make-fetch-happen",
+      "version": "16.0.1",
+      "purl": "pkg:npm/make-fetch-happen@16.0.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/minimatch@10.2.5",
+      "name": "minimatch",
+      "version": "10.2.5",
+      "purl": "pkg:npm/minimatch@10.2.5",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/minipass@7.1.3",
+      "name": "minipass",
+      "version": "7.1.3",
+      "purl": "pkg:npm/minipass@7.1.3",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/minipass-collect@2.0.1",
+      "name": "minipass-collect",
+      "version": "2.0.1",
+      "purl": "pkg:npm/minipass-collect@2.0.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/minipass-fetch@6.0.0",
+      "name": "minipass-fetch",
+      "version": "6.0.0",
+      "purl": "pkg:npm/minipass-fetch@6.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/minipass-flush@1.0.6",
+      "name": "minipass-flush",
+      "version": "1.0.6",
+      "purl": "pkg:npm/minipass-flush@1.0.6",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/minipass-pipeline@1.2.4",
+      "name": "minipass-pipeline",
+      "version": "1.2.4",
+      "purl": "pkg:npm/minipass-pipeline@1.2.4",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/minipass-sized@2.0.0",
+      "name": "minipass-sized",
+      "version": "2.0.0",
+      "purl": "pkg:npm/minipass-sized@2.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/minizlib@3.1.0",
+      "name": "minizlib",
+      "version": "3.1.0",
+      "purl": "pkg:npm/minizlib@3.1.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ms@2.1.3",
+      "name": "ms",
+      "version": "2.1.3",
+      "purl": "pkg:npm/ms@2.1.3",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/mute-stream@4.0.0",
+      "name": "mute-stream",
+      "version": "4.0.0",
+      "purl": "pkg:npm/mute-stream@4.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/negotiator@1.0.0",
+      "name": "negotiator",
+      "version": "1.0.0",
+      "purl": "pkg:npm/negotiator@1.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/node-gyp@13.0.0",
+      "name": "node-gyp",
+      "version": "13.0.0",
+      "purl": "pkg:npm/node-gyp@13.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/nopt@10.0.1",
+      "name": "nopt",
+      "version": "10.0.1",
+      "purl": "pkg:npm/nopt@10.0.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:npm/npm@12.2.3",
+      "name": "npm",
+      "version": "12.2.3",
+      "purl": "pkg:npm/npm@12.2.3",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fa0711dd513fa1386bbad3962a292cb813461cb57dedf07d6eb7efe76dffe897"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/npm-audit-report@8.0.0",
+      "name": "npm-audit-report",
+      "version": "8.0.0",
+      "purl": "pkg:npm/npm-audit-report@8.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/npm-install-checks@9.0.0",
+      "name": "npm-install-checks",
+      "version": "9.0.0",
+      "purl": "pkg:npm/npm-install-checks@9.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/npm-package-arg@14.0.0",
+      "name": "npm-package-arg",
+      "version": "14.0.0",
+      "purl": "pkg:npm/npm-package-arg@14.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/npm-packlist@11.3.0",
+      "name": "npm-packlist",
+      "version": "11.3.0",
+      "purl": "pkg:npm/npm-packlist@11.3.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/npm-pick-manifest@12.0.0",
+      "name": "npm-pick-manifest",
+      "version": "12.0.0",
+      "purl": "pkg:npm/npm-pick-manifest@12.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/npm-profile@13.0.1",
+      "name": "npm-profile",
+      "version": "13.0.1",
+      "purl": "pkg:npm/npm-profile@13.0.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/npm-registry-fetch@20.0.1",
+      "name": "npm-registry-fetch",
+      "version": "20.0.1",
+      "purl": "pkg:npm/npm-registry-fetch@20.0.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/npm-user-validate@5.0.0",
+      "name": "npm-user-validate",
+      "version": "5.0.0",
+      "purl": "pkg:npm/npm-user-validate@5.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/p-map@7.0.5",
+      "name": "p-map",
+      "version": "7.0.5",
+      "purl": "pkg:npm/p-map@7.0.5",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/pacote@22.0.1",
+      "name": "pacote",
+      "version": "22.0.1",
+      "purl": "pkg:npm/pacote@22.0.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/parse-conflict-json@6.0.0",
+      "name": "parse-conflict-json",
+      "version": "6.0.0",
+      "purl": "pkg:npm/parse-conflict-json@6.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/path-scurry@2.0.2",
+      "name": "path-scurry",
+      "version": "2.0.2",
+      "purl": "pkg:npm/path-scurry@2.0.2",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/postcss-selector-parser@7.1.6",
+      "name": "postcss-selector-parser",
+      "version": "7.1.6",
+      "purl": "pkg:npm/postcss-selector-parser@7.1.6",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/proc-log@7.0.0",
+      "name": "proc-log",
+      "version": "7.0.0",
+      "purl": "pkg:npm/proc-log@7.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/proggy@4.0.0",
+      "name": "proggy",
+      "version": "4.0.0",
+      "purl": "pkg:npm/proggy@4.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/promise-all-reject-late@1.0.1",
+      "name": "promise-all-reject-late",
+      "version": "1.0.1",
+      "purl": "pkg:npm/promise-all-reject-late@1.0.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/promise-call-limit@3.0.2",
+      "name": "promise-call-limit",
+      "version": "3.0.2",
+      "purl": "pkg:npm/promise-call-limit@3.0.2",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/promzard@4.0.0",
+      "name": "promzard",
+      "version": "4.0.0",
+      "purl": "pkg:npm/promzard@4.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/proxy-agent-negotiate@1.1.0",
+      "name": "proxy-agent-negotiate",
+      "version": "1.1.0",
+      "purl": "pkg:npm/proxy-agent-negotiate@1.1.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/qrcode-terminal@0.12.0",
+      "name": "qrcode-terminal",
+      "version": "0.12.0",
+      "purl": "pkg:npm/qrcode-terminal@0.12.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/read@6.0.0",
+      "name": "read",
+      "version": "6.0.0",
+      "purl": "pkg:npm/read@6.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/safer-buffer@2.1.2",
+      "name": "safer-buffer",
+      "version": "2.1.2",
+      "purl": "pkg:npm/safer-buffer@2.1.2",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/semver@7.8.6",
+      "name": "semver",
+      "version": "7.8.6",
+      "purl": "pkg:npm/semver@7.8.6",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/signal-exit@4.1.0",
+      "name": "signal-exit",
+      "version": "4.1.0",
+      "purl": "pkg:npm/signal-exit@4.1.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/sigstore@5.0.0",
+      "name": "sigstore",
+      "version": "5.0.0",
+      "purl": "pkg:npm/sigstore@5.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/smart-buffer@4.2.0",
+      "name": "smart-buffer",
+      "version": "4.2.0",
+      "purl": "pkg:npm/smart-buffer@4.2.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/socks@2.8.9",
+      "name": "socks",
+      "version": "2.8.9",
+      "purl": "pkg:npm/socks@2.8.9",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/socks-proxy-agent@10.1.0",
+      "name": "socks-proxy-agent",
+      "version": "10.1.0",
+      "purl": "pkg:npm/socks-proxy-agent@10.1.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/spdx-exceptions@2.5.0",
+      "name": "spdx-exceptions",
+      "version": "2.5.0",
+      "purl": "pkg:npm/spdx-exceptions@2.5.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/spdx-expression-parse@4.0.0",
+      "name": "spdx-expression-parse",
+      "version": "4.0.0",
+      "purl": "pkg:npm/spdx-expression-parse@4.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/spdx-license-ids@3.0.23",
+      "name": "spdx-license-ids",
+      "version": "3.0.23",
+      "purl": "pkg:npm/spdx-license-ids@3.0.23",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ssri@14.0.0",
+      "name": "ssri",
+      "version": "14.0.0",
+      "purl": "pkg:npm/ssri@14.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/supports-color@10.2.2",
+      "name": "supports-color",
+      "version": "10.2.2",
+      "purl": "pkg:npm/supports-color@10.2.2",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tar@7.5.22",
+      "name": "tar",
+      "version": "7.5.22",
+      "purl": "pkg:npm/tar@7.5.22",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/text-table@0.2.0",
+      "name": "text-table",
+      "version": "0.2.0",
+      "purl": "pkg:npm/text-table@0.2.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tiny-relative-date@2.0.2",
+      "name": "tiny-relative-date",
+      "version": "2.0.2",
+      "purl": "pkg:npm/tiny-relative-date@2.0.2",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tinyglobby@0.2.17",
+      "name": "tinyglobby",
+      "version": "0.2.17",
+      "purl": "pkg:npm/tinyglobby@0.2.17",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/treeverse@3.0.0",
+      "name": "treeverse",
+      "version": "3.0.0",
+      "purl": "pkg:npm/treeverse@3.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/tuf-js@6.0.0",
+      "name": "tuf-js",
+      "version": "6.0.0",
+      "purl": "pkg:npm/tuf-js@6.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/undici@6.29.1",
+      "name": "undici",
+      "version": "6.29.1",
+      "purl": "pkg:npm/undici@6.29.1",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/util-deprecate@1.0.2",
+      "name": "util-deprecate",
+      "version": "1.0.2",
+      "purl": "pkg:npm/util-deprecate@1.0.2",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/validate-npm-package-name@8.0.0",
+      "name": "validate-npm-package-name",
+      "version": "8.0.0",
+      "purl": "pkg:npm/validate-npm-package-name@8.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/walk-up-path@4.0.0",
+      "name": "walk-up-path",
+      "version": "4.0.0",
+      "purl": "pkg:npm/walk-up-path@4.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/which@7.0.0",
+      "name": "which",
+      "version": "7.0.0",
+      "purl": "pkg:npm/which@7.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/write-file-atomic@8.0.0",
+      "name": "write-file-atomic",
+      "version": "8.0.0",
+      "purl": "pkg:npm/write-file-atomic@8.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/yallist@5.0.0",
+      "name": "yallist",
+      "version": "5.0.0",
+      "purl": "pkg:npm/yallist@5.0.0",
+      "properties": [
+        {
+          "name": "workforce-ai:distribution",
+          "value": "npm12.2.3 official tarball"
+        }
+      ]
+    }
+  ]
+}
