@@ -269,7 +269,7 @@ class AdaptivePlanning:
                 raise HTTPException(422, "The reviewed form changes a requirement from chat. Review it as a separate proposal.")
         return approved, demand, parent, origin, start, scope, policy, formulation
 
-    def execute(self, workspace, token, prepared, progress):
+    def execute(self, workspace, token, prepared, progress, *, guided=None):
         from planning_engine.rolling import compare_plans, replan
 
         approved, demand, parent, origin, start, scope, policy, formulation = prepared
@@ -281,6 +281,8 @@ class AdaptivePlanning:
                     "parent_run_id": parent_id, "runtime": runtime}
         if formulation:
             identity["formulation_id"] = formulation["id"]
+        if guided:
+            identity["guided_review"] = guided["fingerprint"]
         key = fingerprint(identity)
         solved_formulation = None
 
@@ -335,6 +337,9 @@ class AdaptivePlanning:
             if formulation:
                 solved_formulation = {**solved_budget(formulation, scope, policy, plan, summary), "result_run_id": run_id}
                 manifest["formulation"] = solved_formulation
+            if guided:
+                manifest["guided_review"] = guided
+            if formulation or guided:
                 requirements, fixed, constraints = compile_role_plan(forecast, config)
                 manifest["decision_verification"] = verify_wage_result(plan, scope, policy, requirements, fixed, constraints)
             tables = {name: records(plan[name]) for name in PLAN_TABLES}
@@ -350,6 +355,9 @@ class AdaptivePlanning:
                       "Shortages": tables["shortages"]}
             if formulation:
                 sheets["Requirement trace"] = manifest["formulation"]["requirements"]
+            if guided:
+                sheets["Guided inputs"] = [{"field": field, **row} for field, row in guided["evidence"].items()]
+            if formulation or guided:
                 check = manifest["decision_verification"]
                 sheets["Decision verification"] = [{"check": key, "value": value} for key, value in check.items()]
             if revision:

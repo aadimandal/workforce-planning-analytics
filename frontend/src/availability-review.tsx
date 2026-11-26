@@ -23,11 +23,15 @@ type Release = {id:string;status:'proposed'|'approved'|'applied'|'superseded';re
   revision?:{schedule_id:string}};
 type Repair = {schedule?:{id:string};result?:{estimated_labor_cost:number;total_modeled_wage_cost?:number;outstanding_wage_cent_minutes?:number;
   uncovered_worker_slots:number;decision_verification?:{remaining_wage_cent_minutes:number|null;verified_protected:number};
-  repair?:{preserved_assignments:number;changed_assignments:number;employees_with_assignment_changes?:number;additional_modeled_wages_cent_minutes?:number}};
+  repair?:{preserved_assignments:number;changed_assignments:number;employees_with_assignment_changes?:number;
+    changed_shift_minutes?:number;additional_modeled_wages_cent_minutes?:number}};
   reason?:string;budget?:{minimum_budget_cents?:number;additional_budget_cents?:number}};
-type FrontierPoint = {kind:'minimum_wages'|'minimum_disruption'|'wage_allowance'|'assignment_edit_limit'; solver_status:string;
+type FrontierPoint = {kind:'minimum_wages'|'minimum_disruption'|'wage_allowance'|'assignment_edit_limit'|
+  'minimum_affected_employees'|'affected_employee_limit'|'retained_assignment_minimum'; solver_status:string;
   allowance_percent:number|null; maximum_assignment_edits:number|null; wage_cap_cent_minutes:number|null; wage_cent_minutes?:number;
-  assignment_edits?:number; uncovered_worker_intervals?:number; reason?:string; minimum_wage_cent_minutes?:number};
+  maximum_affected_employees?:number;minimum_retained_assignments?:number;assignment_edits?:number;
+  affected_employees?:number;changed_shift_minutes?:number;preserved_assignments?:number;additional_wage_cent_minutes?:number|null;
+  uncovered_worker_intervals?:number; reason?:string; minimum_wage_cent_minutes?:number;minimum_wage_witness_reconciled?:boolean};
 type Frontier = {points:FrontierPoint[];hard_budget_cents:number|null;approved_parent_budget_cents:number|null;
   protected_assignments:number;outstanding_wage_cent_minutes:number};
 const when = (value:string) => value.replace('T',' ').slice(0,16);
@@ -45,6 +49,9 @@ function wages(value:string) {
 function frontierLabel(point:FrontierPoint) {
   if(point.kind==='minimum_wages') return 'Lowest wages';
   if(point.kind==='minimum_disruption') return 'Fewest changes';
+  if(point.kind==='minimum_affected_employees') return 'Fewest affected employees';
+  if(point.kind==='affected_employee_limit') return `Lowest wages affecting at most ${point.maximum_affected_employees} employees`;
+  if(point.kind==='retained_assignment_minimum') return `Lowest wages preserving at least ${point.minimum_retained_assignments} assignments`;
   if(point.kind==='wage_allowance') return `Fewest changes with up to ${point.allowance_percent}% more wages`;
   return `Lowest wages with at most ${point.maximum_assignment_edits} ${point.maximum_assignment_edits===1?'change':'changes'}`;
 }
@@ -56,21 +63,35 @@ function RepairTradeoffs({comparison}:{comparison:Frontier}) {
       <p>This comparison uses a separate wage cap of {money(comparison.hard_budget_cents/100)}.</p>}
     {comparison.outstanding_wage_cent_minutes>0&&<p>All wages include {money(comparison.outstanding_wage_cent_minutes/6000)} in confirmed cancellation pay.</p>}
     <div className="table" tabIndex={0}><table><thead><tr><th scope="col">Scenario</th><th scope="col">Wage cap</th><th scope="col">Modeled wages</th>
-      <th scope="col">Assignment changes</th><th scope="col">Coverage</th></tr></thead><tbody>
+      <th scope="col">Extra vs lowest wages</th><th scope="col">Employees affected</th><th scope="col">Assignment edits</th>
+      <th scope="col">Changed paid hours</th><th scope="col">Assignments preserved</th><th scope="col">Coverage and status</th></tr></thead><tbody>
       {comparison.points.map(point=><tr key={point.kind+String(point.allowance_percent)}><th scope="row">{frontierLabel(point)}</th>
         <td>{point.wage_cap_cent_minutes===null?'No cap':money(point.wage_cap_cent_minutes/6000)}</td>
         {point.wage_cent_minutes!==undefined?
-          <><td>{money(point.wage_cent_minutes/6000)}</td><td>{point.assignment_edits}</td>
-            <td>{point.uncovered_worker_intervals===0?'Full coverage':String(point.uncovered_worker_intervals)+' uncovered worker-intervals'}</td></>:
-          <td colSpan={3}>{point.reason??'A verified result is unavailable.'}{point.minimum_wage_cent_minutes!==undefined&&
-            <> Minimum verified wages {money(point.minimum_wage_cent_minutes/6000)}.</>}</td>}</tr>)}
+          <><td>{money(point.wage_cent_minutes/6000)}</td>
+            <td>{point.additional_wage_cent_minutes==null?'—':money(point.additional_wage_cent_minutes/6000)}</td>
+            <td>{point.affected_employees??'—'}</td><td>{point.assignment_edits}</td>
+            <td>{point.changed_shift_minutes==null?'—':(point.changed_shift_minutes/60).toLocaleString(undefined,{maximumFractionDigits:2})}</td>
+            <td>{point.preserved_assignments??'—'}</td>
+            <td>{point.uncovered_worker_intervals===0?'Full coverage':String(point.uncovered_worker_intervals)+' uncovered worker-intervals'}
+              {' · '}{point.solver_status==='optimal'?'Proved optimum':point.solver_status.replaceAll('_',' ')}</td></>:
+          <td colSpan={7}>{point.reason??'A verified result is unavailable.'}{point.minimum_wage_cent_minutes!==undefined&&
+            <> Minimum feasible wages {money(point.minimum_wage_cent_minutes/6000)}.
+              {point.minimum_wage_witness_reconciled&&' The schedule at this amount was independently reconciled.'}</>}</td>}</tr>)}
     </tbody></table></div>
-    <p>Moving one employee from an assignment to another can count as a removal and an addition. Percentage allowances use the lowest verified wages and respect the comparison cap.</p>
+    <p>Moving one employee from an assignment to another can count as a removal and an addition. Each employee is counted once in the affected total. Changed paid hours count the time each employee is paid in only one of the two schedules. Percentage allowances use the lowest verified wages and respect the comparison cap.</p>
   </section>;
 }
 
 function Windows({periods}:{periods:Period[]}) {
   return periods.length?<ul>{periods.map((item,index)=><li key={index}>{when(item.start)} to {when(item.end)}{item.location_id&&` · ${item.location_id}`}</li>)}</ul>:<p>No available hours in this period.</p>;
+}
+
+function wholeLimit(form:FormData,key:string,maximum:number,label:string){
+  const raw=String(form.get(key)??'').trim();
+  if(raw==='')return null;
+  if(!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))||Number(raw)>maximum)throw new Error(`Enter a whole number from zero to ${maximum} for ${label}.`);
+  return Number(raw);
 }
 
 function ChangeWindows({change,impact}:{change:ResolvedChange;impact:WindowsImpact}) {
@@ -138,20 +159,20 @@ export function AvailabilityReview({workspace,action,onRoster}:{workspace:string
     const form = new FormData(event.currentTarget);
     await perform(compare?'Calculating repair trade-offs':'Calculating a repair proposal',async()=>{
       const cap = String(form.get('budget')??'').trim();
+      const employees=wholeLimit(form,'employee-limit',80,'affected employees');
+      const retained=wholeLimit(form,'retained-minimum',12000,'retained assignments');
       if(compare){
         setFrontier(null);
-        const limit = String(form.get('edit-limit')??'').trim();
-        if(limit&&!/^\d+$/.test(limit)) throw new Error('Enter a whole number of assignment changes.');
-        const maximum = limit?Number(limit):null;
-        if(maximum!==null&&(!Number.isSafeInteger(maximum)||maximum>24000)) throw new Error('Enter a smaller assignment-change limit.');
         setFrontier(await api<Frontier>(base+'/repair-frontier',json({availability_change_id:review.id,release_id:release?.id??null,
-          budget_cents:cap?wages(cap):null,maximum_assignment_edits:maximum})));
+          budget_cents:cap?wages(cap):null,maximum_assignment_edits:wholeLimit(form,'edit-limit',24000,'assignment changes'),
+          include_stability:true,maximum_affected_employees:employees,minimum_retained_assignments:retained})));
         return;
       }
       const parent = await api<{schedule:{source_run_id:string;coverage_policy:string;budget_cents:number|null}}>(base+'/schedules/'+review.parent_schedule_id);
       setRepair(await api<Repair>(base+'/schedules',json({source_run_id:parent.schedule.source_run_id,parent_schedule_id:review.parent_schedule_id,
         roster_id:review.roster_id,availability_id:review.approval!.availability_id,availability_change_id:review.id,
         release_id:release?.id??null,repair_objective:form.get('objective'),coverage_policy:parent.schedule.coverage_policy,
+        maximum_affected_employees:employees,minimum_retained_assignments:retained,
         budget_cents:cap?wages(cap):parent.schedule.budget_cents})));
     });
   }
@@ -195,8 +216,10 @@ export function AvailabilityReview({workspace,action,onRoster}:{workspace:string
         {release.revision&&<button type="button" onClick={()=>onRoster(release.revision!.schedule_id)}>Open approved repair</button>}</p>}
       {review.status==='approved'&&(!review.impact.protected_commitments.length||release?.status==='approved')&&<form onSubmit={event=>void calculate(event)}>
         <fieldset disabled={!!busy}><legend>Compare repair proposals</legend><div className="fields">
-          <label>Repair objective <select name="objective"><option value="minimum_disruption">Minimize assignment changes</option><option value="lowest_cost">Minimize modeled wages</option></select></label>
+          <label>Repair objective <select name="objective"><option value="minimum_disruption">Minimize assignment changes</option><option value="lowest_cost">Minimize modeled wages</option><option value="minimum_affected_employees">Minimize affected employees</option></select></label>
           <label>Optional hard wage cap in USD <input name="budget" inputMode="decimal" placeholder="Use approved cap, if set"/></label></div>
+          <div className="fields"><label>Optional maximum affected employees <input name="employee-limit" inputMode="numeric"/></label>
+            <label>Optional minimum preserved assignments <input name="retained-minimum" inputMode="numeric"/></label></div>
           <button>Calculate repair proposal</button>
           {review.impact.parent_coverage_policy==='required'&&<details>
             <summary>Compare cost and assignment changes</summary>
@@ -213,6 +236,7 @@ export function AvailabilityReview({workspace,action,onRoster}:{workspace:string
           {repair.result.decision_verification.remaining_wage_cent_minutes!==null&&
             <> · {money(repair.result.decision_verification.remaining_wage_cent_minutes/6000)} remaining wage budget</>}.</p>}
         {repair.result.repair?.employees_with_assignment_changes!==undefined&&<p>{repair.result.repair.employees_with_assignment_changes} employees with assignment changes
+          {repair.result.repair.changed_shift_minutes!==undefined&&<> · {Number((repair.result.repair.changed_shift_minutes/60).toFixed(2))} changed paid hours</>}
           {repair.result.repair.additional_modeled_wages_cent_minutes!==undefined&&<> · {money(repair.result.repair.additional_modeled_wages_cent_minutes/6000)} wage difference from the approved roster</>}.</p>}
         <button type="button" onClick={()=>onRoster(repair.schedule!.id)}>Review saved repair</button></>}
       {repair&&!repair.schedule&&<div role="alert"><p>{repair.reason||'A verified repair could not be calculated.'}</p>

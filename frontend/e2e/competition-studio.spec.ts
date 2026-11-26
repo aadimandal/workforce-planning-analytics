@@ -22,7 +22,7 @@ function nextResult(page:Page){
   return page.waitForResponse(response=>response.ok()&&/\/api\/jobs\/[^/]+\/results$/.test(response.url()));
 }
 
-test('a blank studio workspace reaches the verified wage boundary, exact paid repair and Excel export',async({page},info)=>{
+test('a blank guided studio reaches the verified wage boundary, exact paid repair and Excel export',async({page},info)=>{
   const fixture=info.outputPath('synthetic-studio');
   execFileSync(python,['-m','examples.edelman_grand_workflow','--fixtures','--out',fixture],
     {cwd:repository,env:{...process.env,WPA_CHAT_PROVIDER:'disabled',WPA_GEMINI_ENABLED:'0'}});
@@ -57,23 +57,33 @@ test('a blank studio workspace reaches the verified wage boundary, exact paid re
     await expect(review).toContainText('Approved input v1');
   });
 
-  const rolePlan=await test.step('Review a typed chat scope and prove the full-coverage wage floor',async()=>{
+  const rolePlan=await test.step('Open a guided budget from chat and revise only the wage cap',async()=>{
     await nav(page,'Ask the planner');
-    await ask(page,'At studio, cap payroll at 314.99 USD from 2026-02-05 to 2026-02-11 and require full coverage.');
-    await page.getByRole('button',{name:'Review hard budget',exact:true}).click();
-    const budget=page.getByRole('region',{name:'Hard-budget planning'});
-    await expect(budget.getByLabel('Hard budget in USD')).toHaveValue('314.99');
-    await budget.getByRole('button',{name:'Calculate budget proposal'}).click();
+    await ask(page,'Start a guided budget review.');
+    await page.getByRole('button',{name:'Continue with guided review'}).click();
+    const budget=page.getByRole('region',{name:'Guided decision studio'});
+    await budget.getByRole('button',{name:'Start guided review'}).click();
+    await budget.getByLabel('First operating date').fill(first);
+    await budget.getByLabel('Last operating date').fill(last);
+    await budget.getByRole('combobox',{name:'Site',exact:true}).selectOption('studio');
+    await budget.getByRole('combobox',{name:'Coverage',exact:true}).selectOption('require_full_coverage');
+    await budget.getByLabel('Hard budget in USD').fill('314.99');
+    await budget.getByRole('button',{name:'Calculate guided budget'}).click();
     await expect(budget.getByRole('alert')).toContainText('Minimum feasible budget $315.00');
-    await nav(page,'Ask the planner');
-    await ask(page,'Actually make that $315.00.');
-    await page.getByRole('button',{name:'Review hard budget',exact:true}).click();
-    await expect(budget.getByLabel('Hard budget in USD')).toHaveValue('315.00');
+    await budget.getByRole('button',{name:'Revise these choices'}).click();
+    await expect(budget.getByRole('combobox',{name:'Site',exact:true})).toHaveValue('studio');
+    await expect(budget.getByLabel('First operating date')).toHaveValue(first);
+    await expect(budget.getByLabel('Hard budget in USD')).toHaveValue('314.99');
+    await budget.getByLabel('Hard budget in USD').fill('315.00');
     const result=nextResult(page);
-    await budget.getByRole('button',{name:'Calculate budget proposal'}).click();
+    await budget.getByRole('button',{name:'Calculate guided budget'}).click();
     const plan=await (await result).json();
     expect(plan.scope).toMatchObject({location:'studio',start:first,end:last});
     expect(plan.summary).toMatchObject({estimated_labor_cost:315,uncovered_worker_slots:0});
+    expect(plan.run.guided_review.canonical).toMatchObject({budget_cents:31500,coverage_policy:'require_full_coverage'});
+    expect(plan.run.guided_review.revises.revision).toBeGreaterThan(0);
+    expect(plan.run.decision_verification.remaining_wage_cent_minutes).toBe(0);
+    await budget.getByRole('button',{name:'Open budget proposal'}).click();
     return plan;
   });
 
@@ -102,7 +112,19 @@ test('a blank studio workspace reaches the verified wage boundary, exact paid re
   });
 
   await test.step('Review two absences, authorize precise pay, compare feasible repairs and download Excel',async()=>{
-    await ask(page,'Employee ID maria cannot work 2026-02-05; Employee ID jordan cannot work 2026-02-06.');
+    await ask(page,'Start a disruption review.');
+    await page.getByRole('button',{name:'Continue with guided review'}).click();
+    const guided=page.getByRole('region',{name:'Guided decision studio'});
+    await guided.getByRole('button',{name:'Start guided review'}).click();
+    for(const [index,worker,start,end] of [[1,'maria','2026-02-05','2026-02-06'],[2,'jordan','2026-02-06','2026-02-07']]){
+      await guided.getByRole('button',{name:'Add absence'}).click();
+      const row=guided.getByRole('group',{name:`Absence ${index}`});
+      await row.getByLabel('Employee').selectOption(String(worker));
+      await row.getByRole('combobox',{name:'Site',exact:true}).selectOption('studio');
+      await row.getByLabel('Unavailable from').fill(`${start}T00:00`);
+      await row.getByLabel('Available again').fill(`${end}T00:00`);
+    }
+    await guided.getByRole('button',{name:'Prepare availability review'}).click();
     const review=page.getByRole('region',{name:'Availability change review'});
     await expect(review).toContainText('2 affected assignments · 2 protected');
     await review.getByRole('button',{name:'Confirm availability change'}).click();
@@ -119,6 +141,8 @@ test('a blank studio workspace reaches the verified wage boundary, exact paid re
     await review.getByRole('button',{name:'Authorize these exact releases'}).click();
     await expect(review).toContainText('Release authorized for a repair proposal');
     const cap=review.getByLabel('Optional hard wage cap in USD');
+    await review.getByRole('button',{name:'Calculate repair proposal'}).click();
+    await expect(review.getByRole('alert')).toContainText('Minimum feasible budget $355.00');
     await cap.fill('354.99');
     await review.getByRole('button',{name:'Calculate repair proposal'}).click();
     await expect(review.getByRole('alert')).toContainText('Minimum feasible budget $355.00');
@@ -130,9 +154,13 @@ test('a blank studio workspace reaches the verified wage boundary, exact paid re
     const minimumEdits=frontier.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Fewest changes',exact:true})});
     await expect(minimumEdits).toContainText('$355.00');
     await expect(minimumEdits).toContainText('Full coverage');
+    const minimumEmployees=frontier.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Fewest affected employees',exact:true})});
+    await expect(minimumEmployees).toContainText('Proved optimum');
+    await review.getByLabel('Repair objective').selectOption('minimum_affected_employees');
     await review.getByRole('button',{name:'Calculate repair proposal'}).click();
     await expect(review).toContainText('$355.00 total modeled wages · 0 uncovered worker-intervals');
     await expect(review).toContainText('5 exact assignments preserved · 4 removals and additions');
+    await expect(review).toContainText('3 employees with assignment changes · 10 changed paid hours');
     await review.getByRole('button',{name:'Review saved repair'}).click();
     const schedule=page.getByRole('region',{name:'Employee schedule'});
     await expect(schedule.getByRole('row').filter({hasText:'2026-02-07'}).getByRole('checkbox')).toBeChecked();
@@ -152,6 +180,10 @@ test('a blank studio workspace reaches the verified wage boundary, exact paid re
       '    assert dict(book["Schedule overview"].values)["Total modeled wage cost including cancellation pay (USD)"] == 355',
       '    assert len(list(book["Released commitments"].values)) == 3',
       '    assert len(list(book["Protected commitments"].values)) == 2',
+      '    assert {row[0] for row in list(book["Guided requirements"].values)[1:]} == {"maria", "jordan"}',
+      '    repair = dict(list(book["Repair summary"].values)[1:])',
+      '    assert repair["Objective"] == "Fewest affected employees"',
+      '    assert (repair["Affected employees"], repair["Changed paid shift minutes"]) == (3, 600)',
     ].join('\n'),downloaded],{cwd:repository});
   });
 });

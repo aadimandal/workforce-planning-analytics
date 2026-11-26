@@ -134,10 +134,16 @@ def build_workforce_workbook(schedule, result, provenance, roster, approval=None
                                     ("Appended dates", comparison["appended"]))), (("Estimated wages (USD)", EXACT_WAGE_FORMAT),))
 
     if repair := result.get("repair"):
+        labels = {"minimum_disruption": "Minimum disruption", "lowest_cost": "Lowest cost",
+                  "minimum_affected_employees": "Fewest affected employees"}
         sheet("Repair summary", ("Measure", "Value"), (
-            ("Objective", "Minimum disruption" if result["repair_objective"] == "minimum_disruption" else "Lowest cost"),
+            ("Objective", labels[result["repair_objective"]]),
             ("Original assignments", repair["reference_assignments"]), ("Exact assignments preserved", repair["preserved_assignments"]),
             ("Assignment removals", repair["removed_assignments"]), ("Assignment additions", repair["added_assignments"]),
+            ("Affected employees", repair.get("affected_employees", repair.get("employees_with_assignment_changes"))),
+            ("Changed paid shift minutes", repair.get("changed_shift_minutes")),
+            ("Maximum affected employees", repair.get("maximum_affected_employees")),
+            ("Minimum retained assignments", repair.get("minimum_retained_assignments")),
             ("Uncovered worker-intervals", result["uncovered_worker_slots"]),
         ))
     if obligations := provenance.get("cancellation_obligations"):
@@ -178,6 +184,18 @@ def build_workforce_workbook(schedule, result, provenance, roster, approval=None
     if schedule.get("availability_change_id"):
         technical_evidence.extend([("Availability change review", schedule["availability_change_id"]),
                                    ("Authorized commitment release", schedule["release_id"])])
+    if guided := provenance.get("guided_review"):
+        technical_evidence.extend([
+            ("Guided review", guided["id"]), ("Guided review revision", guided["revision"]),
+            ("Guided approval source revision", guided["source_revision"]),
+            ("Guided requirements fingerprint", guided["fingerprint"]),
+            ("Original guided statement", guided["original_statement"]),
+        ])
+        sheet("Guided requirements", ("Employee ID", "Operation", "Location", "Absence start", "Absence end",
+              "Confirmed availability version"),
+              ((row["worker_id"], row["operation"], row["location_id"] or "All approved locations",
+                datetime.fromisoformat(row["start"]), datetime.fromisoformat(row["end"]), schedule["availability_id"])
+               for row in guided["canonical"]["changes"]))
     sheet("Technical evidence", ("Reference", "Value"), technical_evidence)
     if formulation := provenance.get("availability_formulation"):
         sheet("Availability requirements",

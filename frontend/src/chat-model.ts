@@ -1,6 +1,7 @@
 // Chat types and pure helpers (no React) so they can be unit tested.
 import type {AdaptiveAction} from './adaptive-panel';
 import type {AvailabilityAction} from './availability-review';
+import type {GuidedStart} from './guided-studio';
 export type BarsBlock = {type:'bars'; title:string; labels:string[]; series:{name:string; values:number[]}[]; unit?:string};
 export type TableBlock = {type:'table'; title:string; columns:string[]; rows:(string|number)[][]};
 export type TimelineBlock = {type:'timeline'; title:string; items:{label:string; start:string; end:string; group:string}[]};
@@ -14,6 +15,7 @@ export type MaterialIntegrity = {operation:string; semantic:string; ready:boolea
   requirements:{field:string;source_statement:string;source_span:[number,number];value:unknown;units:string;validation_status:string}[]};
 export type ChatReply = Provenance & {conversation_id:string; action?:ChatAction;
   material_integrity?:MaterialIntegrity;
+  guided_start?:GuidedStart;
   requirement_ledger?:{active_formulation_id:string|null};
   workflow?:{operation:string;label:string;status:'completed'|'blocked'|'failed'|'skipped';run_id?:string|null}[];
   reply:string; blocks:Block[]; suggestions:string[]; download_url:string|null; data:DataInfo; understood:string[];

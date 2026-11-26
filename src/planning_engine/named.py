@@ -527,7 +527,7 @@ def incidence(choices, req, fixed, width):
 
 def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, daily, wage_ceiling,
                      repair_reference, outstanding_wage_cent_minutes, rest_clock, *, cost_first,
-                     maximum_edits, solve_deadline):
+                     worker_first, maximum_edits, maximum_affected, minimum_retained, solve_deadline):
     shortage_authorized = roster.coverage_policy == "minimize_shortages"
     weights = exact_weights(req, fixed) if shortage_authorized else []
     floors = [int(x) for x in [*req.required_headcount, *fixed.minimum_headcount]]
@@ -537,11 +537,18 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
             return "infeasible", None, None
         if maximum_edits is not None and len(repair_reference) > maximum_edits:
             return "assignment_limit_infeasible", None, None
+        if minimum_retained or (maximum_affected is not None
+                                and len({key[0] for key in repair_reference}) > maximum_affected):
+            return "stability_limit_infeasible", None, None
         if wage_ceiling is not None and outstanding_wage_cent_minutes > wage_ceiling:
             return "budget_infeasible", None, outstanding_wage_cent_minutes
         return "optimal", [], None
     shortage_count = len(floors) if shortage_authorized else 0
     size = k + shortage_count
+    by_assignment = {assignment_identity(item): index for index, item in enumerate(choices)} if repair_reference is not None else {}
+    retained_positions = [index for key, index in by_assignment.items() if key in repair_reference]
+    if minimum_retained is not None and minimum_retained > len(retained_positions):
+        return "stability_limit_infeasible", None, None
     book = ConstraintBook()
     for i, (members, floor) in enumerate(zip(ordinary + fixed_rows, floors)):
         with_shortage = [*members, k + i] if shortage_authorized else members
@@ -570,9 +577,36 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
         indexes, minutes = zip(*entries)
         book.add(indexes, -np.inf, maximum - booked, minutes)
 
+    changed_workers = {}
+    forced_workers = set()
+    if worker_first or maximum_affected is not None:
+        additions, retentions = defaultdict(list), defaultdict(list)
+        for key, index in by_assignment.items():
+            (retentions if key in repair_reference else additions)[key[0]].append(index)
+        forced_workers = {key[0] for key in repair_reference - by_assignment.keys()}
+        worker_ids = sorted(additions.keys() | retentions.keys() | forced_workers)
+        changed_workers = {worker: size + offset for offset, worker in enumerate(worker_ids)}
+        size += len(worker_ids)
+        for worker, indicator in changed_workers.items():
+            if worker in forced_workers:
+                continue
+            removed_if_absent, added_if_selected = retentions[worker], additions[worker]
+            for index in removed_if_absent:
+                book.add([index, indicator], 1, np.inf)
+            for index in added_if_selected:
+                book.add([index, indicator], -np.inf, 0, [1, -1])
+            # The indicator is also zero when all of this employee's assignments stay intact.
+            book.add([indicator, *removed_if_absent, *added_if_selected], -np.inf, len(removed_if_absent),
+                     [1] * (1 + len(removed_if_absent)) + [-1] * len(added_if_selected))
+    if maximum_affected is not None:
+        book.add(list(changed_workers.values()), -np.inf, maximum_affected)
+    if minimum_retained is not None:
+        book.add(retained_positions, minimum_retained, np.inf)
+
     matrix = book.constraint(size)
-    bounds = Bounds([int(item.protected) for item in choices] + [0] * shortage_count,
-                    [1] * k + (floors if shortage_authorized else []))
+    bounds = Bounds([int(item.protected) for item in choices] + [0] * shortage_count
+                    + [int(worker in forced_workers) for worker in changed_workers],
+                    [1] * k + (floors if shortage_authorized else []) + [1] * len(changed_workers))
     integrality = np.ones(size, dtype=np.uint8)
     deadline = monotonic() + TIME_LIMIT_SECONDS
     if solve_deadline is not None:
@@ -589,10 +623,10 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
         return {1: "solver_limit", 2: "infeasible"}.get(result.status, "solver_error"), None
 
     wages = [item.cost_sixtieth_cents for item in choices]
-    wage_objective = wages + [0] * shortage_count
+    wage_objective = wages + [0] * (size - k)
     edit_coefficients = ([-1 if assignment_identity(item) in repair_reference else 1 for item in choices]
                          if repair_reference is not None else None)
-    edit_objective = edit_coefficients + [0] * shortage_count if edit_coefficients is not None else None
+    edit_objective = edit_coefficients + [0] * (size - k) if edit_coefficients is not None else None
     hard_constraints = [matrix]
     if maximum_edits is not None:
         hard_constraints.append(LinearConstraint(np.array([edit_objective]), -np.inf,
@@ -605,7 +639,10 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
     def failure(status):
         if status != "infeasible":
             return status, None, None
-        uncapped_failure = "assignment_limit_infeasible" if maximum_edits is not None else "infeasible"
+        uncapped_failure = (
+            "stability_limit_infeasible" if maximum_affected is not None or minimum_retained is not None
+            else "assignment_limit_infeasible" if maximum_edits is not None else "infeasible"
+        )
         if wage_ceiling is None:
             return uncapped_failure, None, None
         uncapped_status, uncapped = solve(wage_objective, hard_constraints)
@@ -619,18 +656,27 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
 
     optimum = None
     if shortage_authorized and any(weights):
-        shortage_objective = [0] * k + weights
+        shortage_objective = [0] * k + weights + [0] * len(changed_workers)
         status, first = solve(shortage_objective, constraints)
         if first is None:
             return failure(status)
         optimum = int(round(first.fun))
         constraints.append(LinearConstraint(np.array([shortage_objective]), -np.inf, optimum))
+    affected_optimum = None
+    if worker_first:
+        worker_objective = [0] * (k + shortage_count) + [1] * len(changed_workers)
+        status, proposal = solve(worker_objective, constraints)
+        if proposal is None:
+            return failure("solver_error" if optimum is not None and status == "infeasible" else status)
+        affected_optimum = int(round(proposal.fun))
+        constraints.append(LinearConstraint(np.array([worker_objective]), -np.inf, affected_optimum))
     disruption_optimum = None
     # Adding |reference| to this signed objective gives exactly the symmetric difference.
     if edit_objective is not None and not cost_first:
         status, proposal = solve(edit_objective, constraints)
         if proposal is None:
-            return failure("solver_error" if optimum is not None and status == "infeasible" else status)
+            optimized = optimum is not None or affected_optimum is not None
+            return failure("solver_error" if optimized and status == "infeasible" else status)
         disruption_optimum = int(round(proposal.fun))
         constraints.append(LinearConstraint(np.array([edit_objective]), -np.inf, disruption_optimum))
     status, final = solve(wage_objective, constraints)
@@ -657,6 +703,15 @@ def solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, 
         raise RuntimeError("The solver did not reconcile the integer schedule disruption objective.")
     if maximum_edits is not None and len(repair_reference) + sum(edit_coefficients[i] for i in selected) > maximum_edits:
         raise RuntimeError("The solver returned a schedule above its assignment-change limit.")
+    if changed_workers or minimum_retained is not None:
+        assignments = {assignment_identity(choices[i]) for i in selected}
+        actual_affected = {key[0] for key in assignments ^ repair_reference}
+        if (changed_workers and actual_affected != {worker for worker, index in changed_workers.items() if round(final.x[index])}
+                or affected_optimum is not None and len(actual_affected) != affected_optimum
+                or maximum_affected is not None and len(actual_affected) > maximum_affected):
+            raise RuntimeError("The solver did not reconcile the affected-employee objective or limit.")
+        if minimum_retained is not None and len(assignments & repair_reference) < minimum_retained:
+            raise RuntimeError("The solver returned a schedule below the required retained-assignment count.")
     chosen = set(selected)
     realized = [max(0, floor - len(chosen.intersection(members)))
                 for floor, members in zip(floors, ordinary + fixed_rows)]
@@ -710,10 +765,11 @@ def daily_paid_time(roster, choices, weekly):
 def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: ShiftConstraints,
                 fixed_coverage: pd.DataFrame | None = None, *, budget_cents: int | None = None,
                 repair_reference: tuple[ProtectedShift, ...] | None = None,
-                outstanding_wage_cent_minutes: int = 0, cost_first: bool = False,
+                outstanding_wage_cent_minutes: int = 0, cost_first: bool = False, worker_first: bool = False,
                 maximum_assignment_edits: int | None = None,
+                maximum_affected_employees: int | None = None, minimum_retained_assignments: int | None = None,
                 maximum_wage_cent_minutes: int | None = None, solve_deadline: float | None = None) -> dict:
-    """Select named assignments, optionally minimizing edits to an authorized reference."""
+    """Select named assignments and price optional stability targets against an authorized reference."""
     if budget_cents is not None:
         if (isinstance(budget_cents, (bool, np.bool_)) or not isinstance(budget_cents, Integral)
                 or not 0 <= budget_cents <= MAX_BUDGET_CENTS):
@@ -728,8 +784,20 @@ def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: Sh
         type(maximum_assignment_edits) is not int or not 0 <= maximum_assignment_edits <= 2 * MAX_CHOICES
     ):
         raise ValueError("Supply a nonnegative integer assignment-edit limit within the supported range.")
-    if repair_reference is None and (cost_first or maximum_assignment_edits is not None):
-        raise ValueError("An assignment-edit objective or limit requires an exact prior schedule.")
+    if maximum_affected_employees is not None and (
+        type(maximum_affected_employees) is not int or not 0 <= maximum_affected_employees <= 2 * MAX_CHOICES
+    ):
+        raise ValueError("Supply a nonnegative integer affected-employee limit within the supported range.")
+    if minimum_retained_assignments is not None and (
+        type(minimum_retained_assignments) is not int or not 0 <= minimum_retained_assignments <= MAX_CHOICES
+    ):
+        raise ValueError("Supply a nonnegative integer retained-assignment target within the supported range.")
+    if worker_first and cost_first:
+        raise ValueError("Choose one primary repair objective.")
+    if repair_reference is None and (cost_first or worker_first or any(value is not None for value in (
+        maximum_assignment_edits, maximum_affected_employees, minimum_retained_assignments
+    ))):
+        raise ValueError("A stability objective or limit requires an exact prior schedule.")
     if (isinstance(outstanding_wage_cent_minutes, (bool, np.bool_)) or not isinstance(outstanding_wage_cent_minutes, Integral)
             or not 0 <= outstanding_wage_cent_minutes <= 60 * MAX_BUDGET_CENTS):
         raise ValueError("Supply nonnegative confirmed outstanding wages in integer cent-minutes within the supported budget range.")
@@ -820,13 +888,17 @@ def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: Sh
     ordinary, fixed_rows = incidence(choices, req, fixed, width)
     status, selected, minimum = solve_placements(choices, req, fixed, ordinary, fixed_rows, roster, ledger, daily,
                                                 wage_ceiling, reference, outstanding_wage_cent_minutes, rest_clock,
-                                                cost_first=cost_first, maximum_edits=maximum_assignment_edits,
+                                                cost_first=cost_first, worker_first=worker_first,
+                                                maximum_edits=maximum_assignment_edits,
+                                                maximum_affected=maximum_affected_employees,
+                                                minimum_retained=minimum_retained_assignments,
                                                 solve_deadline=solve_deadline)
     if selected is None:
         reason = {
             "infeasible": "No roster meets the selected coverage policy, protected shifts and hard workforce limits.",
             "budget_infeasible": "No roster satisfies the hard paid-wage budget and coverage policy.",
             "assignment_limit_infeasible": "No roster meets the assignment-change limit under the hard workforce constraints.",
+            "stability_limit_infeasible": "No roster meets the requested stability target under the hard workforce constraints.",
             "solver_error": "The solver did not establish a valid optimum.",
             "solver_limit": "The experimental solver reached its time limit before verifying an optimum.",
         }[status]
@@ -843,7 +915,7 @@ def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: Sh
                                    code="committed_obligations_exceed_cap", **details)
         if maximum_wage_cent_minutes is not None:
             details["maximum_wage_cent_minutes"] = wage_ceiling
-        if status in {"budget_infeasible", "assignment_limit_infeasible"}:
+        if status in {"budget_infeasible", "assignment_limit_infeasible", "stability_limit_infeasible"}:
             return unavailable("infeasible", reason, code=status, **details)
         if status == "infeasible" and roster.coverage_policy == "required":
             details["capacity_evidence"] = capacity_evidence(
@@ -898,10 +970,12 @@ def solve_named(requirements: pd.DataFrame, roster: NamedRoster, constraints: Sh
                       total_modeled_wage_cost=total_cost / 6000)
     if reference is not None:
         selected_assignments = {assignment_identity(choices[i]) for i in selected}
+        changes = reference ^ selected_assignments
         result["repair"] = {"reference_assignments": len(reference), "preserved_assignments": len(reference & selected_assignments),
                             "removed_assignments": len(reference - selected_assignments),
                             "added_assignments": len(selected_assignments - reference),
-                            "changed_assignments": len(reference ^ selected_assignments)}
+                            "changed_assignments": len(changes)}
+        result["affected_employees"] = len({key[0] for key in changes})
     if daily:
         result["daily_paid_minutes"] = [
             {"worker_id": key[0], "day": key[1].isoformat(), "outside_plan": prior,

@@ -368,16 +368,18 @@ class WorkforceChanges:
     def public(review):
         return {key: value for key, value in review.items() if key != "entries"}
 
-    def propose(self, workspace, token, spec, *, source_statement=None):
+    def propose(self, workspace, token, spec, *, source_statement=None, guided_trace=None):
         spec = AvailabilityChangeRequest.model_validate(spec)
-        return self.review_changes(workspace, token, spec.parent_schedule_id, (spec,), source_statement=source_statement)
+        return self.review_changes(workspace, token, spec.parent_schedule_id, (spec,), source_statement=source_statement,
+                                   guided_trace=guided_trace)
 
-    def propose_batch(self, workspace, token, spec, *, source_statement=None, source_spans=None):
+    def propose_batch(self, workspace, token, spec, *, source_statement=None, source_spans=None, guided_trace=None):
         spec = AvailabilityBatchRequest.model_validate(spec)
         return self.review_changes(workspace, token, spec.parent_schedule_id, spec.changes,
-                                   source_statement=source_statement, source_spans=source_spans)
+                                   source_statement=source_statement, source_spans=source_spans, guided_trace=guided_trace)
 
-    def review_changes(self, workspace, token, parent_schedule_id, changes, *, source_statement, source_spans=None):
+    def review_changes(self, workspace, token, parent_schedule_id, changes, *, source_statement, source_spans=None,
+                       guided_trace=None):
         with self.db.transaction(write=False):
             parent = self.parent(workspace, token, parent_schedule_id)
             roster, availability = self.active(workspace)
@@ -408,6 +410,8 @@ class WorkforceChanges:
         body = {"parent_schedule_id": parent_schedule_id, "source_run_id": parent["schedule"]["source_run_id"],
                 "parent_approval_id": parent["schedule"]["approval"]["id"], "roster_id": roster["id"],
                 "availability_id": availability["id"], "entries": entries, "impact": impact}
+        if guided_trace:
+            body["guided_review"] = guided_trace
         if len(details) == 1:
             worker_id, change = next(iter(details.items()))
             body["change"] = change

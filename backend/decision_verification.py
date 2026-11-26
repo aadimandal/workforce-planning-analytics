@@ -245,7 +245,43 @@ def check_time_ledgers(result, ordinary, constraints, roster, day_minutes, week_
                 if minutes and worker in employees), "A selected shift is missing from the daily paid-time report.")
 
 
-def verify_named_result(result, requirements, fixed, constraints, roster, budget, obligations, *, repair_reference=None):
+def changed_shift_minutes(reference, chosen):
+    """Count each employee's paid minutes that occur in only one of the two schedules."""
+    def paid_ranges(keys):
+        groups = defaultdict(list)
+        for worker, _, _, _, _, start, end in keys:
+            groups[worker].append((start, end))
+        for worker, intervals in groups.items():
+            merged = []
+            for start, end in sorted(intervals):
+                if merged and start <= merged[-1][1]:
+                    merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+                else:
+                    merged.append((start, end))
+            groups[worker] = merged
+        return groups
+
+    old, new = paid_ranges(reference), paid_ranges(chosen)
+    total = sum(spans_minutes(start, end) for schedule in (old, new)
+                for intervals in schedule.values() for start, end in intervals)
+    common = 0
+    for worker in old.keys() & new.keys():
+        earlier, later = iter(old[worker]), iter(new[worker])
+        a, b = next(earlier, None), next(later, None)
+        while a is not None and b is not None:
+            start, end = max(a[0], b[0]), min(a[1], b[1])
+            if end > start:
+                common += spans_minutes(start, end)
+            if a[1] < b[1]:
+                a = next(earlier, None)
+            else:
+                b = next(later, None)
+    return total - 2 * common
+
+
+def verify_named_result(result, requirements, fixed, constraints, roster, budget, obligations, *, repair_reference=None,
+                        maximum_wage_cent_minutes=None, maximum_assignment_edits=None,
+                        maximum_affected_employees=None, minimum_retained_assignments=None):
     """Check named decisions against approved inputs and reconcile displayed costs and counts."""
     approved = {(*approved_key(row), row.hourly_wage_cents) for row in roster.protected_shifts}
     retained, chosen = set(), set()
@@ -333,17 +369,33 @@ def verify_named_result(result, requirements, fixed, constraints, roster, budget
                 and proof.get("outstanding_wage_cent_minutes", 0) == cancellation
                 and proof["total_wage_cent_minutes"] == amount,
                 "The hard cap, protected wages or cancellation obligations could not be reconciled.")
+    if maximum_wage_cent_minutes is not None:
+        ceiling = min(budget * 60, maximum_wage_cent_minutes) if budget is not None else maximum_wage_cent_minutes
+        require(amount <= ceiling == result.get("maximum_wage_cent_minutes"),
+                "The verified schedule exceeds or misstates its exact comparison wage ceiling.")
     if cancellation or "total_wage_cent_minutes" in result:
         require(result["outstanding_wage_cent_minutes"] == cancellation and result["total_wage_cent_minutes"] == amount
                 and isclose(result["total_modeled_wage_cost"], amount / 6000, abs_tol=1e-9),
                 "Reported named wage obligation totals differ from approved records.")
+    stability = {}
     if repair_reference is not None:
         reference = {approved_key(row) for row in repair_reference}
+        changed = reference ^ chosen
         expected = {"reference_assignments": len(reference), "preserved_assignments": len(reference & chosen),
                     "removed_assignments": len(reference - chosen), "added_assignments": len(chosen - reference),
-                    "changed_assignments": len(reference ^ chosen)}
-        require(all(result["repair"][key] == value for key, value in expected.items()),
+                    "changed_assignments": len(changed)}
+        affected_employees = len({row[0] for row in changed})
+        require(result.get("affected_employees") == affected_employees
+                and all(result.get("repair", {}).get(key) == value for key, value in expected.items()),
                 "The selected schedule does not reconcile to the reported changes from the approved roster.")
+        require(maximum_assignment_edits is None or expected["changed_assignments"] <= maximum_assignment_edits,
+                "The verified schedule exceeds its assignment-edit limit.")
+        require(maximum_affected_employees is None or affected_employees <= maximum_affected_employees,
+                "The verified schedule exceeds its affected-employee limit.")
+        require(minimum_retained_assignments is None or expected["preserved_assignments"] >= minimum_retained_assignments,
+                "The verified schedule is below its minimum retained assignments.")
+        stability = {**expected, "affected_employees": affected_employees,
+                     "changed_shift_minutes": changed_shift_minutes(reference, chosen)}
 
     return {"version": 2, "semantic": "approved structured roster, coverage and wage policy",
             "mathematical": "approved grids and roster recounted independently of the optimized placements",
@@ -352,4 +404,4 @@ def verify_named_result(result, requirements, fixed, constraints, roster, budget
             "verified_coverage_rows": len(ordinary) + len(floors), "paid_minutes": total_minutes,
             "labor_wage_cent_minutes": wages, "cancellation_wage_cent_minutes": cancellation,
             "total_wage_cent_minutes": amount, "remaining_wage_cent_minutes": budget * 60 - amount if budget is not None else None,
-            "ordinary_shortage": ordinary_missing, "fixed_shortage": fixed_missing}
+            "ordinary_shortage": ordinary_missing, "fixed_shortage": fixed_missing, **stability}

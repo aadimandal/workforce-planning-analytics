@@ -54,6 +54,11 @@ ADD_EMPLOYEE_POLICY = re.compile(
     r"(?:please\s+)?(?:(?:(?:and\s+)?also|and)\s+(?:please\s+)?"
     r"(?:require|enforce|include|add|apply|impose|ensure)|add)\b", re.I,
 )
+GUIDED_START = (
+    ("absence", re.compile(r"\s*(?:start|open|review) (?:an? |the )?(?:guided )?(?:employee absence|absence|disruption)(?: review)?[.!?]?\s*", re.I)),
+    ("wage", re.compile(r"\s*(?:check|start|open|review) (?:an? |the )?(?:guided )?(?:labor budget|wage budget|hard budget|budget)(?: review)?[.!?]?\s*", re.I)),
+    ("forecast", re.compile(r"\s*(?:check|start|open|review) (?:an? |the )?(?:guided )?forecast scope(?: review)?[.!?]?\s*", re.I)),
+)
 
 
 class ChatContext(BaseModel):
@@ -306,14 +311,25 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
             intent = None
             ledger_update = None
             integrity = None
+            guided = None
             scoped_reviews = conv.setdefault("material_reviews", {})
             try:
-                locations = planner.locations if not (saved_workforce or saved_adaptive or op) else ()
-                reviewed = (unsupported_queue(message, key, locations) or
-                            release_review(message, key, scoped_reviews.get("protected_release"), saved_workforce))
-                if not reviewed and not (saved_workforce or saved_adaptive or op):
-                    reviewed = ((budget_scope_comparison(message, planner, key) if payload.planning_input_id else None)
-                                or forecast_review(message, planner, key, scoped_reviews.get("demand_forecast")))
+                starter = next((name for name, pattern in GUIDED_START if pattern.fullmatch(message)), None)
+                if starter:
+                    source_id = payload.workforce_schedule_id if starter == "absence" else payload.planning_input_id
+                    if workspace and source_id:
+                        guided = {"kind": starter, "source_id": source_id}
+                        reviewed = Reply("Open the guided review to select the required fields from the approved source."), None
+                    else:
+                        reviewed = Reply("Select the approved roster for an absence review or approve the planning input for a budget or forecast review."), None
+                else:
+                    locations = planner.locations if not (saved_workforce or saved_adaptive or op) else ()
+                    reviewed = (unsupported_queue(message, key, locations) or
+                                release_review(message, key, scoped_reviews.get("protected_release"), saved_workforce))
+                    if not reviewed and not (saved_workforce or saved_adaptive or op):
+                        reviewed = ((budget_scope_comparison(message, planner, key) if payload.planning_input_id else None)
+                                    or forecast_review(message, planner, key, scoped_reviews.get("demand_forecast"),
+                                                       approved_source=bool(payload.planning_input_id)))
             except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
                 logger.warning("A source-bound review failed verification: %s", type(exc).__name__)
                 reviewed = Reply("The proposed decision did not reconcile to the reviewed source. No planning result was saved."), None
@@ -513,6 +529,16 @@ def build_router(dataset_lookup: Callable[[str], Any], provider_factory: Callabl
                 result["intent_validation"] = intent.as_dict()
             if integrity:
                 result["material_integrity"] = integrity
+                if payload.planning_input_id and integrity["operation"] == "demand_forecast" and not integrity["ready"]:
+                    guided = {"kind": "forecast", "source_id": payload.planning_input_id, "statement": message}
+                    if threads is not None:
+                        guided["conversation_ref"] = {"conversation_id": cid, "review_id": uuid4().hex}
+            if payload.workforce_schedule_id and not action and not integrity and availability_request(message) and not reply.run_id:
+                guided = {"kind": "absence", "source_id": payload.workforce_schedule_id, "statement": message}
+            if payload.planning_input_id and ledger_update and not action:
+                guided = {"kind": "wage", "source_id": payload.planning_input_id, "statement": message}
+            if workspace and guided:
+                result["guided_start"] = guided
             if ledger_update:
                 conv["budget_requirement_ledger"] = ledger_update
                 result["requirement_ledger"] = ledger_update

@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import type {AdaptiveAction} from './adaptive-panel';
 import type {ProviderChoice} from './assistant-model-settings';
 import {AvailabilityReview} from './availability-review';
+import {GuidedStudio,type GuidedStart} from './guided-studio';
 import {aiLabel, clockNow, emphasis, formatValue, hourLabel, modelOrigin, modelWarning, niceMax, paragraphs, timelineRange, type AiInfo,
   type BarsBlock, type Block, type ChatAction, type ChatReply, type DataInfo, type Message, type ModelStatus, type TableBlock, type TimelineBlock} from './chat-model';
 
@@ -15,7 +16,7 @@ type Props = {context:Context;selected:string|null;provider?:ProviderChoice;paus
   onAdaptiveReview:(action:AdaptiveAction)=>void;onMapFile:(file:File,sheet:string|null,columns:Columns)=>void;onBusinessSettings:()=>void;onWorkforceReview:(id?:string)=>void};
 type Retry = {requestId:string;conversationId:string|null;context:Context;text:string;provider?:ProviderChoice};
 type Entry = Message & {profile?:Profile;proposal?:Proposal;action?:ChatAction;workingSteps?:ChatReply['workflow'];
-  requirementLedger?:ChatReply['requirement_ledger'];integrity?:ChatReply['material_integrity'];retry?:Retry};
+  requirementLedger?:ChatReply['requirement_ledger'];integrity?:ChatReply['material_integrity'];guided?:GuidedStart;retry?:Retry};
 const COLORS = ['#ab5137', '#568272', '#6d7296', '#ba8e48'];
 const NEUTRAL = '#B7C1CE';
 const seriesColor = (name:string, j:number) => /average|usual|recent|last/i.test(name) ? NEUTRAL : COLORS[j % COLORS.length];
@@ -96,7 +97,7 @@ function assistant(reply:ChatReply,id:number):Entry{
   return {id,from:'planner',text:reply.reply,blocks:reply.blocks,suggestions:reply.suggestions,run_id:reply.run_id,source_evidence:reply.source_evidence,
     facts:reply.facts,scope:reply.scope,assumptions:reply.assumptions,download:reply.download_url?base+reply.download_url:null,time:'',engine:reply.engine,ai:reply.ai,
     model_status:reply.model_status,workingSteps:reply.workflow,action:reply.action,requirementLedger:reply.requirement_ledger,
-    integrity:reply.material_integrity};
+    integrity:reply.material_integrity,guided:reply.guided_start};
 }
 function RequirementReview({review}:{review:NonNullable<ChatReply['material_integrity']>}){
   function value(term:typeof review.requirements[number]){
@@ -132,6 +133,7 @@ const workflows=[
 export function ChatPanel({context,selected,provider,paused,onReply,onOpenRun,onAdaptiveReview,onMapFile,onUseOwnData,onBusinessSettings,onWorkforceReview}:Props){
   const workspace=context.workspace_id;
   const [messages,setMessages]=useState<Entry[]>([]),[input,setInput]=useState(''),[busy,setBusy]=useState('');
+  const [guided,setGuided]=useState<GuidedStart|null>(null);
   const [file,setFile]=useState<File|null>(null),[fileError,setFileError]=useState(''),[drag,setDrag]=useState(false);
   const [mode,setMode]=useState<'plan'|'setup'>('plan'),[tools,setTools]=useState(false),[copied,setCopied]=useState<number|null>(null);
   const [intro,setIntro]=useState<{data:DataInfo;ai:AiInfo;model_status?:ModelStatus}|null>(null),[sourceError,setSourceError]=useState('');
@@ -223,6 +225,8 @@ export function ChatPanel({context,selected,provider,paused,onReply,onOpenRun,on
   const blocked=((restoringSettings||paused)&&!localSource.adaptive_run_id&&!localSource.workforce_schedule_id)||stale||changed;
   const capLabel=localSource.workforce_schedule_id?'Saved employee roster':localSource.adaptive_run_id?'Saved planning proposal':localSource.operational_run_id?'Operational planning run':localSource.planning_input_id?'Approved planning input':localSource.dataset_id?'Workspace data':'Synthetic sample';
   const isSetup=mode==='setup';
+  const showGuided=guided&&((guided.kind==='absence'&&guided.source_id===localSource.workforce_schedule_id)||
+    (guided.kind!=='absence'&&guided.source_id===localSource.planning_input_id));
   return <section className={'conversation'+(started?' in-progress':'')} aria-label="Ask the planner">
     {!started&&<div className="welcome"><div className="welcome-inner">
       <div className="welcome-symbol"><Mark large/></div>
@@ -251,6 +255,7 @@ export function ChatPanel({context,selected,provider,paused,onReply,onOpenRun,on
             {!!m.facts?.length&&<Table block={{type:'table',title:'Verified plan metrics',columns:['Metric','Value','Unit','Run'],rows:m.facts.map(f=>[f.metric.replaceAll('_',' '),f.value,f.unit,f.run_id])}}/>}</details>}
           {!!m.workingSteps?.length&&<details><summary>Workflow steps</summary><ul>{m.workingSteps.map((s,i)=><li key={i}>{s.label} · {s.status}</li>)}</ul></details>}
           {m.integrity&&<RequirementReview review={m.integrity}/>}
+          {m.guided&&<button type="button" onClick={()=>setGuided(m.guided!)}>Continue with guided review</button>}
           {m.action?.mode==='availability'&&<AvailabilityReview workspace={workspace} action={m.action} onRoster={onWorkforceReview}/>}
           {m.action&&m.action.mode!=='availability'&&(supersededReview(m.action,latestLedger)?<p>Earlier wage review</p>:<button type="button" onClick={()=>{
             if(m.action?.mode==='workforce')onWorkforceReview(m.action.schedule_id);
@@ -266,6 +271,15 @@ export function ChatPanel({context,selected,provider,paused,onReply,onOpenRun,on
       {busy&&<p className="live-status" role="status"><span/>{busy}…</p>}
       {!busy&&!blocked&&!!last?.suggestions?.length&&<div className="follow-ups">{last.suggestions.slice(0,3).map(s=><button key={s} onClick={()=>void send(s)}>{s}<Icon name="arrow" size={13}/></button>)}</div>}
     </div>}
+    <aside className="guided-entry" aria-label="Guided workflows">
+      {localSource.workforce_schedule_id&&<button type="button" onClick={()=>setGuided({kind:'absence',source_id:localSource.workforce_schedule_id!})}>Open disruption studio</button>}
+      {localSource.planning_input_id&&!localSource.workforce_schedule_id&&<>
+        <button type="button" onClick={()=>setGuided({kind:'wage',source_id:localSource.planning_input_id!})}>Open guided budget</button>
+        <button type="button" onClick={()=>setGuided({kind:'forecast',source_id:localSource.planning_input_id!})}>Open guided forecast</button>
+      </>}
+      {showGuided&&guided&&<GuidedStudio key={JSON.stringify(guided)} workspace={workspace} starting={guided} onClose={()=>setGuided(null)}
+        onOpenRun={onOpenRun} onRoster={onWorkforceReview}/>}
+    </aside>
     <div className="composer-dock">
       {restoringSettings&&<p className="composer-notice" role="status">Restoring saved planning settings…</p>}
       {paused&&<p className="composer-notice">Review your data and saved settings before planning. <button className="text-btn" onClick={onUseOwnData}>Open data library</button></p>}

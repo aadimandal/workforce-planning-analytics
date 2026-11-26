@@ -42,7 +42,9 @@ class ScheduleRequest(PolicyInput):
     coverage_policy: Literal["required", "minimize_shortages"] = "required"
     availability_change_id: Identifier | None = None
     release_id: Identifier | None = None
-    repair_objective: Literal["minimum_disruption", "lowest_cost"] | None = None
+    repair_objective: Literal["minimum_disruption", "lowest_cost", "minimum_affected_employees"] | None = None
+    maximum_affected_employees: Annotated[int, Field(ge=0, le=2 * MAX_CHOICES, strict=True)] | None = None
+    minimum_retained_assignments: Annotated[int, Field(ge=0, le=MAX_CHOICES, strict=True)] | None = None
 
     @model_validator(mode="after")
     def repair_scope(self):
@@ -51,6 +53,10 @@ class ScheduleRequest(PolicyInput):
             raise ValueError("A release or explicit repair objective requires a confirmed availability change and its parent.")
         if self.availability_change_id is not None and self.parent_schedule_id is None:
             raise ValueError("Select the exact approved parent schedule for repair.")
+        if self.availability_change_id is None and (
+            self.maximum_affected_employees is not None or self.minimum_retained_assignments is not None
+        ):
+            raise ValueError("A stability target requires a confirmed availability change and its approved parent.")
         return self
 
 
@@ -63,6 +69,9 @@ class RepairFrontierRequest(PolicyInput):
     release_id: Identifier | None = None
     budget_cents: Annotated[int, Field(ge=0, le=MAX_BUDGET_CENTS, strict=True)] | None = None
     maximum_assignment_edits: Annotated[int, Field(ge=0, le=2 * MAX_CHOICES, strict=True)] | None = None
+    include_stability: bool = False
+    maximum_affected_employees: Annotated[int, Field(ge=0, le=2 * MAX_CHOICES, strict=True)] | None = None
+    minimum_retained_assignments: Annotated[int, Field(ge=0, le=MAX_CHOICES, strict=True)] | None = None
 
 
 @dataclass(frozen=True)
@@ -134,6 +143,26 @@ def named_diagnosis(failure):
         else:
             diagnosis["proof"] = "The joint model is infeasible. Individual interval bounds did not isolate the conflict."
     return diagnosis
+
+
+def verified_guided_review(change):
+    if not change or not (trace := change.get("guided_review")):
+        return None
+
+    def absence_key(row):
+        return (row["worker_id"], row["operation"], row["location_id"],
+                datetime.fromisoformat(row["start"]), datetime.fromisoformat(row["end"]))
+
+    canonical = trace["canonical"]
+    confirmed = change.get("changes") or [change["change"]]
+    source_revision = fingerprint([change["parent_approval_id"], change["roster_id"], change["availability_id"]])
+    if (trace["fingerprint"] != fingerprint({key: value for key, value in trace.items() if key != "fingerprint"})
+            or trace["source_id"] != change["parent_schedule_id"]
+            or trace["source_revision"] != source_revision
+            or canonical["parent_schedule_id"] != change["parent_schedule_id"]
+            or {absence_key(row) for row in canonical["changes"]} != {absence_key(row) for row in confirmed}):
+        raise HTTPException(409, "The guided requirements do not reconcile to the confirmed availability change.")
+    return trace
 
 
 def now():
@@ -423,11 +452,21 @@ class Workforce:
             context = self.prepare_schedule(workspace, token, spec)
         with self.solver_slot():
             _, requirements, fixed, constraints, workforce, _ = self.prepare_model(context, spec.coverage_policy)
-            comparison = calculate_repair_frontier(
-                requirements, workforce, constraints, fixed, prior=self.repair_reference(context.previous),
-                budget_cents=context.budget, outstanding_wage_cent_minutes=context.outstanding,
-                maximum_assignment_edits=request.maximum_assignment_edits,
-            )
+            prior = self.repair_reference(context.previous)
+
+            def verify_result(result, *, verification_budget_cents=context.budget, **limits):
+                return verify_named_result(result, requirements, fixed, constraints, workforce, verification_budget_cents,
+                                           context.obligations, repair_reference=prior, **limits)
+
+            try:
+                comparison = calculate_repair_frontier(
+                    requirements, workforce, constraints, fixed, prior=prior, budget_cents=context.budget,
+                    outstanding_wage_cent_minutes=context.outstanding, maximum_assignment_edits=request.maximum_assignment_edits,
+                    include_stability=request.include_stability, maximum_affected_employees=request.maximum_affected_employees,
+                    minimum_retained_assignments=request.minimum_retained_assignments, verify=verify_result,
+                )
+            except DecisionMismatch as error:
+                raise HTTPException(409, f"Named decision verification failed during comparison. {error}") from error
         with self.db.transaction(write=False):
             self.fresh(workspace, token, spec, context.evidence["id"], parent)
             self.changes.repair_context(workspace, spec, context.previous)
@@ -442,8 +481,14 @@ class Workforce:
         roster, availability, previous = context.roster, context.availability, context.previous
         basis, cutoff, change = context.basis, context.cutoff, context.change
         pending, budget, obligations, outstanding = context.pending, context.budget, context.obligations, context.outstanding
+        guided_review = verified_guided_review(change)
         request = spec.model_dump(mode="json", exclude={"budget_cents"})
-        for key in ("availability_change_id", "release_id", "repair_objective"):
+        stability_limits = {
+            key: getattr(spec, key) for key in ("maximum_affected_employees", "minimum_retained_assignments")
+            if getattr(spec, key) is not None
+        }
+        for key in ("availability_change_id", "release_id", "repair_objective",
+                    "maximum_affected_employees", "minimum_retained_assignments"):
             if request[key] is None:
                 del request[key]
         identity = fingerprint([request, budget])
@@ -455,9 +500,10 @@ class Workforce:
             options = {"budget_cents": budget}
             if outstanding:
                 options["outstanding_wage_cent_minutes"] = outstanding
-            repair_reference = self.repair_reference(previous) if spec.repair_objective == "minimum_disruption" else None
-            if repair_reference is not None:
-                options["repair_reference"] = repair_reference
+            repair_reference = self.repair_reference(previous) if spec.repair_objective else None
+            if spec.repair_objective:
+                options.update(repair_reference=repair_reference, cost_first=spec.repair_objective == "lowest_cost",
+                               worker_first=spec.repair_objective == "minimum_affected_employees", **stability_limits)
             solved = solve_named(requirements, workforce, constraints, fixed, **options)
         with self.db.transaction(write=False):
             self.fresh(workspace, token, spec, evidence["id"], previous["schedule"] if previous else None)
@@ -467,7 +513,7 @@ class Workforce:
             return failure
         try:
             decision_check = verify_named_result(solved, requirements, fixed, constraints, workforce, budget, obligations,
-                                                 repair_reference=repair_reference)
+                                                 repair_reference=repair_reference, **stability_limits)
         except DecisionMismatch as error:
             raise HTTPException(409, f"Named decision verification failed before saving the proposal. {error}") from error
 
@@ -485,17 +531,8 @@ class Workforce:
             result["comparison"] = add_reconciliation(previous["result"], result, previous["schedule"]["scope"], scope)
         if change:
             result["repair_objective"] = spec.repair_objective
-            if "repair" not in result:
-                old, new = ({tuple(row[key] for key in ("worker_id", "location_id", "role_id", "coverage_start", "coverage_end",
-                             "shift_start", "shift_end")) for row in plan["assignments"]} for plan in (previous["result"], result))
-                result["repair"] = {"reference_assignments": len(old), "preserved_assignments": len(old & new),
-                                    "removed_assignments": len(old - new), "added_assignments": len(new - old),
-                                    "changed_assignments": len(old ^ new)}
-            prior_workers = {row["id"]: row["worker_id"] for row in previous["result"]["assignments"]}
-            current_workers = {row["id"]: row["worker_id"] for row in result["assignments"]}
-            affected = {prior_workers[key] for key in prior_workers.keys() - current_workers.keys()} | {
-                current_workers[key] for key in current_workers.keys() - prior_workers.keys()}
-            result["repair"].update(employees_with_assignment_changes=len(affected),
+            result["repair"].update(**stability_limits, employees_with_assignment_changes=decision_check["affected_employees"],
+                                    changed_shift_minutes=decision_check["changed_shift_minutes"],
                                     affected_employee_ids=sorted({row["worker_id"] for row in change["impact"]["affected_assignments"]}),
                                     additional_modeled_wages_cent_minutes=result["labor_cost_sixtieth_cents"] + outstanding
                                     - previous["result"].get("total_wage_cent_minutes", previous["result"]["labor_cost_sixtieth_cents"]))
@@ -507,7 +544,8 @@ class Workforce:
                     "coverage_policy": spec.coverage_policy, "created_at": now(), "download_url": public_url(workspace, identifier),
                     "inherited_assignment_ids": [row["id"] for row in pending], "parent_approval_id": previous["schedule"]["approval"]["id"] if previous else None}
         if change:
-            schedule.update(availability_change_id=change["id"], release_id=spec.release_id, repair_objective=spec.repair_objective)
+            schedule.update(availability_change_id=change["id"], release_id=spec.release_id,
+                            repair_objective=spec.repair_objective, **stability_limits)
         if set(schedule["inherited_assignment_ids"]) != {row["id"] for row in result["assignments"] if row["protected"]}:
             raise RuntimeError("A named proposal could not reconcile exact prior commitments.")
         provenance = {"planning_input": evidence, "scope_basis": basis, "observation_cutoff": cutoff,
@@ -520,6 +558,8 @@ class Workforce:
             provenance["cancellation_obligations"] = obligations
         if change and change.get("formulation"):
             provenance["availability_formulation"] = change["formulation"]
+        if guided_review:
+            provenance["guided_review"] = guided_review
         workbook = build_workforce_workbook(schedule, result, provenance, roster)
         with self.db.transaction() as conn:
             self.fresh(workspace, token, spec, evidence["id"], previous["schedule"] if previous else None)

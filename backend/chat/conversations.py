@@ -133,6 +133,27 @@ class ConversationHistory:
         trace = ledger["trace"] if ledger else json.loads(row["formulation"])
         return {**trace, "conversation_id": reference.conversation_id}
 
+    def guided_forecast_review(self, token, workspace, source_id, reference):
+        with self.database.transaction(write=False) as conn:
+            conversation = self.owned(conn, token, workspace, reference.conversation_id)
+            if conversation["archived"]:
+                raise HTTPException(409, "Restore this conversation before continuing its forecast review.")
+            if json.loads(conversation["context_json"]).get("planning_input_id") != source_id:
+                raise HTTPException(409, "The forecast review refers to a different approved input.")
+            turn = conn.execute(
+                """SELECT message, reply_json FROM chat_turns WHERE conversation_id=?
+                   AND json_extract(reply_json, '$.guided_start.conversation_ref.review_id')=?""",
+                (reference.conversation_id, reference.review_id),
+            ).fetchone()
+            if turn is None:
+                raise HTTPException(404, "Guided forecast review unavailable.")
+            reply = json.loads(turn["reply_json"])
+            current = json.loads(conversation["state_json"]).get("material_reviews", {}).get("demand_forecast")
+            review = reply["material_integrity"]
+            if review != current:
+                raise HTTPException(409, "The forecast scope changed. Open the latest guided review.")
+        return turn["message"], review["requirements"]
+
     def require_current_budget(self, token, workspace, trace):
         with self.database.transaction(write=False) as conn:
             conversation = self.owned(conn, token, workspace, trace["conversation_id"])

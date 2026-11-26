@@ -13,13 +13,14 @@ from forecast_candidates import build_future_calendar
 from planning_engine.workflow import make_plan
 from staffing_optimizer import StaffingInfeasible
 from .answers import Reply, forecast_reply, table
-from .parser import Query
+from .parser import Query, parse
 
 
 ISO = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
-FORECAST = re.compile(r"\b(?:forecast(?:ing)?|predict(?:ion)?|project(?:ion)?|anticipate|outlook)\b", re.I)
+FORECAST = re.compile(r"\b(?:forecast(?:ed|ing)?|predict(?:ed|ing|ion)?|project(?:ed|ing|ion)?|"
+                      r"estimat(?:e|ed|es|ing|ion)|anticipate|outlook)\b", re.I)
 NEGATED_FORECAST = re.compile(r"\b(?:don't|do not|never|no need to|please avoid|skip)\s+(?:the\s+)?"
-                              r"(?:forecast|predict|project)\b|\b(?:need|want) no (?:\w+ ){0,2}forecast\b", re.I)
+                              r"(?:forecast|predict|project|estimate)\b|\b(?:need|want) no (?:\w+ ){0,2}forecast\b", re.I)
 DEMAND = re.compile(r"\b(?:demand|bookings?|volume|arrivals?|orders?|visitors?)\b", re.I)
 OTHER_OPERATION = re.compile(r"\b(?:wages?|payroll|paid hours|staffing (?:plan|levels?)|headcount|coverage gaps|"
                              r"what if|accuracy|how accurate|protection levels?|older|history|last (?:week|month))\b|%", re.I)
@@ -263,8 +264,9 @@ def release_review(text, revision, prior, selected=None):
     return Reply(message), review.receipt()
 
 
-def forecast_review(text, planner, revision, prior):
-    if negated := NEGATED_FORECAST.search(text):
+def forecast_review(text, planner, revision, prior, *, approved_source=False):
+    operation_text = EXCLUDED_OUTPUT.sub(lambda match: " "*(match.end()-match.start()), text)
+    if negated := NEGATED_FORECAST.search(operation_text):
         review = Assessment("demand_forecast", revision)
         review.add("operation", text, negated, value="demand_forecast", negated=True, status="unsupported")
         return Reply("I kept the request to omit the forecast. Choose a new operation to continue."), review.receipt()
@@ -274,14 +276,21 @@ def forecast_review(text, planner, revision, prior):
     ref = REFERENCE.search(text)
     all_sites = ALL_SITES.search(text)
     output_limit = EXCLUDED_OUTPUT.search(text)
-    operation_text = EXCLUDED_OUTPUT.sub(lambda match: " "*(match.end()-match.start()), text)
-    if FORECAST.search(text) and DEMAND.search(text) and dates and (extra_op := OTHER_OPERATION.search(operation_text)):
+    operation = FORECAST.search(operation_text)
+    demand = DEMAND.search(text)
+    extra_op = OTHER_OPERATION.search(operation_text)
+    if operation and demand and dates and extra_op:
         review = Assessment("demand_forecast", revision)
-        review.add("operation", text, FORECAST.search(text), value="demand_forecast", reference="forecast-only pathway")
+        review.add("operation", text, operation, value="demand_forecast", reference="forecast-only pathway")
         review.add("second_operation", text, extra_op, value=extra_op.group(), status="awaiting_confirmation")
         return Reply("I found a forecast and a second planning question. Ask for the dated demand forecast first, then review staffing or wages separately."), review.receipt()
     dated_or_targeted = bool(dates or ref or all_sites or re.search(r"\bdemand outlook\b", text, re.I))
-    initial = bool(FORECAST.search(text) and DEMAND.search(text) and dated_or_targeted and not OTHER_OPERATION.search(operation_text))
+    explicit = bool(operation and demand and dated_or_targeted)
+    # An unconfirmed demand read on approved data can open scope review. It cannot fall
+    # through to a legacy forecast or coverage answer that creates staffing runs.
+    implicit = bool(approved_source and not explicit and dates and demand and not extra_op
+                    and parse(operation_text, planner.locations, planner.roles).intent in ("forecast", "peak", "gaps"))
+    initial = (explicit or implicit) and not extra_op
     named = PENDING_ANSWER.fullmatch(text) if prior else None
     correction = bool(prior and (prior["semantic"] == "unresolved" or
                                  re.search(r"\b(?:same|meant|correct|actually)\b|^\s*no,", text, re.I)))
@@ -289,14 +298,15 @@ def forecast_review(text, planner, revision, prior):
                                  for row in prior["requirements"])
     date_answer = pending_date and dates and re.fullmatch(
         r"\s*(?:(?:use|for|on) )?\d{4}-\d{2}-\d{2}(?:\s+(?:to|through|until)\s+\d{4}-\d{2}-\d{2})?[.!?]?\s*", text, re.I)
-    if not initial and not (correction and ((named and len(locations) == 1) or FORECAST.search(text) or date_answer)
-                           and not OTHER_OPERATION.search(text)):
+    if not initial and not (correction and ((named and len(locations) == 1) or operation or date_answer)
+                           and not extra_op):
         return None
     review = Assessment("demand_forecast", revision)
     if correction:
         review.restore(prior)
 
     spans = [match.span() for _, match in (*locations, *roles)]
+    spans.extend(match.span() for match in FORECAST.finditer(operation_text))
     if output_limit:
         spans.append(output_limit.span())
         review.add("excluded_operation", text, output_limit, value=output_limit.group(), negated=True,
@@ -359,8 +369,8 @@ def forecast_review(text, planner, revision, prior):
         review.add("role", text, match, value=role, subject=role, negated=bool(negative),
                    reference=None if negative else "configured staffing lens over site demand",
                    status="unsupported" if negative else "supported")
-    review.add("operation", text, FORECAST.search(text), value="demand_forecast",
-               reference="forecast-only pathway")
+    review.add("operation", text, operation, value="demand_forecast",
+               reference="forecast-only pathway", status="awaiting_confirmation" if implicit else "supported")
     remainder = list(text)
     for start, end in spans:
         remainder[start:end] = " " * (end-start)
@@ -375,6 +385,8 @@ def forecast_review(text, planner, revision, prior):
                           suggestions=list(planner.locations)[:3])
         elif unresolved == ["dates"]:
             reply = Reply("Which date or date range should I forecast? Use YYYY-MM-DD for the requested dates.")
+        elif implicit:
+            reply = Reply("Open the guided forecast to review the requested date, role and site before calculating.")
         else:
             reply = Reply("I kept the requirements below. Resolve " + ", ".join(item.replace("_", " ") for item in unresolved)
                           + " before I calculate the forecast.")
