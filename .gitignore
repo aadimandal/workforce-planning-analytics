@@ -3,6 +3,7 @@ data/*
 !data/.gitkeep
 outputs/
 *.csv
+!reports/workforce-ai-zero-trust-assurance/threat-control-test-matrix.csv
 *.xlsx
 *.xls
 *.parquet
