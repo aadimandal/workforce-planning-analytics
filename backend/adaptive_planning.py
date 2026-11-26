@@ -15,7 +15,9 @@ from backend.planning_runs import (
     PLAN_TABLES, PlanningRun, dumps, fingerprint, forecast_scope, planning_scope, records, run_manifest, summarize,
 )
 from backend.session_access import actor
-from backend.decision_verification import verify_wage_result
+from backend.decision_verification import (
+    DecisionMismatch, verify_completed_role_status, verify_saved_wage_result, verify_wage_result,
+)
 from backend.chat.budget_formulation import confirm_budget, solved_budget
 from backend.chat.conversations import ConversationHistory
 from planning_engine.run_export import with_run_metadata
@@ -160,7 +162,13 @@ class AdaptivePlanning:
                 raise HTTPException(409, "This plan's approval is immutable. Review a new proposal to change commitments.")
             if (formulation := manifest.get("formulation")) and formulation.get("conversation_id"):
                 self.conversations.require_current_budget(token, workspace, formulation)
-            self.inputs.require_current(workspace, evidence["id"])
+            approved = self.inputs.require_current(workspace, evidence["id"])
+            try:
+                verify_completed_role_status(run.result())
+                if not manifest.get("parent_run_id") and (manifest.get("adaptive") or {}).get("budget_cents") is not None:
+                    verify_saved_wage_result(run.result(), manifest, approved["config"])
+            except (DecisionMismatch, KeyError, TypeError, ValueError, AttributeError) as error:
+                raise HTTPException(409, "The saved role decision failed independent approval verification.") from error
             scope = manifest["scope"]
             if locked and not scope["start"] <= locked <= scope["end"]:
                 raise HTTPException(422, "The last protected date must lie inside the approved plan.")
@@ -339,7 +347,8 @@ class AdaptivePlanning:
                 manifest["formulation"] = solved_formulation
             if guided:
                 manifest["guided_review"] = guided
-            if formulation or guided:
+            verify_decision = bool(formulation or guided or (not parent and policy["budget_cents"] is not None))
+            if verify_decision:
                 requirements, fixed, constraints = compile_role_plan(forecast, config)
                 manifest["decision_verification"] = verify_wage_result(plan, scope, policy, requirements, fixed, constraints)
             tables = {name: records(plan[name]) for name in PLAN_TABLES}
@@ -357,7 +366,7 @@ class AdaptivePlanning:
                 sheets["Requirement trace"] = manifest["formulation"]["requirements"]
             if guided:
                 sheets["Guided inputs"] = [{"field": field, **row} for field, row in guided["evidence"].items()]
-            if formulation or guided:
+            if verify_decision:
                 check = manifest["decision_verification"]
                 sheets["Decision verification"] = [{"check": key, "value": value} for key, value in check.items()]
             if revision:

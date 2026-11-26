@@ -34,8 +34,6 @@ class LocalSecurity:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        headers = {key.decode("latin1").lower(): value.decode("latin1") for key, value in scope["headers"]}
-
         async def protected_send(message):
             if message["type"] == "http.response.start":
                 message["headers"] = [*message["headers"], *[(key.encode(), value.encode()) for key, value in SECURITY_HEADERS.items()]]
@@ -43,6 +41,16 @@ class LocalSecurity:
 
         async def reject(status, message):
             await JSONResponse({"detail": message}, status_code=status)(scope, receive, protected_send)
+
+        headers = {}
+        single = {"host", "origin", "content-length", "content-type", "sec-fetch-site", "transfer-encoding"}
+        for key, value in scope["headers"]:
+            name = key.decode("latin1").lower()
+            if name in single and name in headers:
+                return await reject(400, "Ambiguous request headers are not supported.")
+            headers[name] = value.decode("latin1")
+        if "transfer-encoding" in headers and "content-length" in headers:
+            return await reject(400, "Conflicting request framing is not supported.")
 
         try:
             authority = urlsplit("http://" + headers.get("host", ""))

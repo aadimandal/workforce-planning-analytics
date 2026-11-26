@@ -6,6 +6,8 @@ from decimal import Decimal
 from math import isclose
 from zoneinfo import ZoneInfo
 
+import pandas as pd
+
 from staffing_optimizer import shortage_ledger, validate_fixed_coverage, validate_requirements
 
 
@@ -163,6 +165,63 @@ def verify_wage_result(plan, scope, policy, requirements, fixed, constraints):
             "total_wage_cent_minutes": wages, "hard_budget_cents": budget,
             "remaining_wage_cent_minutes": budget * 60 - wages, "ordinary_shortage": ordinary_missing,
             "fixed_shortage": fixed_missing}
+
+
+def verify_completed_role_status(result):
+    """Only completed solver outcomes or explicit no-calculation plans may be approved."""
+    status = result.get("status")
+    solver = result.get("summary", {}).get("solver_status")
+    optimal = {"OPTIMAL_ROLE_LEVEL_CAPACITY_PLAN", "OPTIMAL_ROLLING_ROLE_LEVEL_CAPACITY_PLAN"}
+    require((solver == "optimal" and status in optimal)
+            or (solver == "not_required" and status in {"CLOSED_SCOPE", "FIXED_COMMITMENT_PLAN"}),
+            "The saved role plan has no completed, approvable solver outcome.")
+
+
+def verify_saved_wage_result(result, manifest, configuration):
+    """Recount an immutable, unparented hard-cap role artifact at approval time.
+
+    Parented revisions have historical protected rates and distinct accounting;
+    callers must not apply this unparented verifier to them.
+    """
+    from planning_engine.workflow import compile_role_plan, solver_config
+
+    require(not manifest.get("parent_run_id"), "Use a parent-aware verifier for a role revision.")
+    policy = manifest.get("adaptive") or {}
+    budget = policy.get("budget_cents")
+    require(type(budget) is int and budget >= 0, "The reviewed role wage cap is missing.")
+    require(manifest.get("configuration") == solver_config(configuration),
+            "The saved role configuration differs from the reviewed planning input.")
+    require(result.get("run") == manifest and result.get("scope") == manifest["scope"],
+            "The saved result and manifest do not have the same scope and evidence.")
+    for key, value in result["summary"].items():
+        require(result.get(key) == value, "The saved role summary and displayed values disagree.")
+    require(result.get("budget") == manifest.get("budget"), "The saved role wage proofs disagree.")
+
+    def table(rows, columns):
+        frame = pd.DataFrame(rows) if rows else pd.DataFrame(columns=columns)
+        for column in ("bucket_start", "coverage_start", "coverage_end", "coverage_until", "shift_start", "shift_end"):
+            if column in frame:
+                frame[column] = pd.to_datetime(frame[column], format="ISO8601")
+        if "eligible_roles" in frame:
+            frame["eligible_roles"] = frame["eligible_roles"].map(tuple)
+        return frame
+
+    forecast = table(result["forecast"], ())
+    requirements, fixed, constraints = compile_role_plan(forecast, configuration)
+    reported = {**result["summary"], "budget": result["budget"]}
+    for key, expected in (("coverage", validate_requirements(requirements, constraints)),
+                          ("fixed_coverage", validate_fixed_coverage(fixed, constraints))):
+        reported[key] = table(result[key], [*expected.columns, "scheduled_headcount", "shortage_headcount"])
+    reported["shifts"] = table(result["shifts"], ())
+    shortage = shortage_ledger(reported["coverage"], reported["fixed_coverage"])
+    saved_shortages = table(result["shortages"], shortage.columns)
+    require(set(saved_shortages.columns) == set(shortage.columns), "The saved shortage table has a different schema.")
+    # Canonical JSON sorts object keys. DataFrame.equals also compares column
+    # order, which is a transport detail rather than a numerical discrepancy.
+    reported["shortages"] = saved_shortages.reindex(columns=shortage.columns)
+    reported["continuity_shortage"] = int(reported["fixed_coverage"].loc[
+        reported["fixed_coverage"].constraint_type.eq("continuity"), "shortage_headcount"].sum())
+    return verify_wage_result(reported, manifest["scope"], policy, requirements, fixed, constraints)
 
 
 def calendar_days(start, end):

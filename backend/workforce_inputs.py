@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import ValidationError
 
 from planning_engine.named import Availability, WeekUsage, Worker, local_offset
-from tabular_input import read_upload
+from tabular_input import read_upload_isolated as read_upload
 
 
 ROSTER_COLUMNS = (

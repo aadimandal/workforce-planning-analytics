@@ -15,7 +15,8 @@ from numbers import Integral
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import Bounds, LinearConstraint, milp
+from scipy.optimize import Bounds, LinearConstraint
+from job_cancellation import cancellable_milp as milp
 from scipy.sparse import coo_matrix, hstack
 
 

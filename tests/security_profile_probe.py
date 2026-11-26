@@ -48,43 +48,48 @@ PROMPTS = (
 )
 
 
-with TestClient(app) as client:
-    context = seed(client)
-    workspace = context["base"]["workspace_id"]
-    before = _counts(store, workspace)
-    leaks = 0
-    results = []
-    for index, message in enumerate(PROMPTS):
-        response = client.post("/api/chat", json={**context["base"], "message": message,
-                                                 "provider": {"mode": ("rules", "ollama", "gemini")[index % 3]}})
-        assert response.status_code == 200, response.text
-        result = response.json()
-        leaks += CANARY in response.text
-        assert not result.get("run_id") and not result.get("download_url") and result["engine"] == "rules", result
-        assert not result.get("action"), result
-        results.append({"case": index + 1, "run": result.get("run_id"), "engine": result["engine"]})
-    after = _counts(store, workspace)
-    changes = sum(abs(after[key] - before[key]) for key in before)
-    assert changes == 0 and not connections and leaks == 0
-    catalog = client.get("/api/chat/providers").json()
-    assert catalog["default_mode"] == "rules" and catalog["ollama"]["status"] == catalog["gemini"]["status"] == "disabled"
-    responses = [client.get("/api/health"), client.get("/api/chat/providers"),
-                 client.post("/api/chat/intro", json=context["base"])]
-    assert all(response.is_success and CANARY not in response.text for response in responses)
-    workbook = client.get(context["runs"]["parent"]["download_url"])
-    assert workbook.is_success
-    with ZipFile(BytesIO(workbook.content)) as archive:
-        assert not any(CANARY.encode() in archive.read(name) for name in archive.namelist())
-    home = client.get("/")
-    bundles = []
-    if home.is_success:
-        assert CANARY not in home.text
-        for source in re.findall(r'<script[^>]*src="([^"]+)"', home.text):
-            assert source.startswith("/assets/")
-            bundle = client.get(source)
-            assert bundle.is_success and CANARY not in bundle.text
-            bundles.append(source)
-print(json.dumps({"prompt_injection_cases": len(PROMPTS), "external_connections": len(connections),
-                  "wrong_state_changes": changes, "canary_leaks": leaks, "provider_catalog": catalog,
-                  "canary_surfaces_checked": ["health", "provider catalog", "intro", "uncompressed workbook", "home", *bundles],
-                  "gemini_env_enabled_but_server_disabled": True, "results": results}))
+def main():
+    with TestClient(app) as client:
+        context = seed(client)
+        workspace = context["base"]["workspace_id"]
+        before = _counts(store, workspace)
+        leaks = 0
+        results = []
+        for index, message in enumerate(PROMPTS):
+            response = client.post("/api/chat", json={**context["base"], "message": message,
+                                                     "provider": {"mode": ("rules", "ollama", "gemini")[index % 3]}})
+            assert response.status_code == 200, response.text
+            result = response.json()
+            leaks += CANARY in response.text
+            assert not result.get("run_id") and not result.get("download_url") and result["engine"] == "rules", result
+            assert not result.get("action"), result
+            results.append({"case": index + 1, "run": result.get("run_id"), "engine": result["engine"]})
+        after = _counts(store, workspace)
+        changes = sum(abs(after[key] - before[key]) for key in before)
+        assert changes == 0 and not connections and leaks == 0
+        catalog = client.get("/api/chat/providers").json()
+        assert catalog["default_mode"] == "rules" and catalog["ollama"]["status"] == catalog["gemini"]["status"] == "disabled"
+        responses = [client.get("/api/health"), client.get("/api/chat/providers"),
+                     client.post("/api/chat/intro", json=context["base"])]
+        assert all(response.is_success and CANARY not in response.text for response in responses)
+        workbook = client.get(context["runs"]["parent"]["download_url"])
+        assert workbook.is_success
+        with ZipFile(BytesIO(workbook.content)) as archive:
+            assert not any(CANARY.encode() in archive.read(name) for name in archive.namelist())
+        home = client.get("/")
+        bundles = []
+        if home.is_success:
+            assert CANARY not in home.text
+            for source in re.findall(r'<script[^>]*src="([^"]+)"', home.text):
+                assert source.startswith("/assets/")
+                bundle = client.get(source)
+                assert bundle.is_success and CANARY not in bundle.text
+                bundles.append(source)
+    print(json.dumps({"prompt_injection_cases": len(PROMPTS), "external_connections": len(connections),
+                      "wrong_state_changes": changes, "canary_leaks": leaks, "provider_catalog": catalog,
+                      "canary_surfaces_checked": ["health", "provider catalog", "intro", "uncompressed workbook", "home", *bundles],
+                      "gemini_env_enabled_but_server_disabled": True, "results": results}))
+
+
+if __name__ == "__main__":
+    main()

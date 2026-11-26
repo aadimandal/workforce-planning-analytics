@@ -4,6 +4,7 @@ import '@fontsource-variable/archivo/wdth.css';
 import './style.css';
 import './studio.css';
 import {api,base,json,ApiError,type Workspace} from './studio-api';
+import {JobCancellation,type CancellableJob} from './job-cancellation';
 import {StudioShell} from './studio-shell';
 import {AssistantModelSettings, saveLocalChoice, storedLocalChoice, type LocalChoice, type ProviderChoice} from './assistant-model-settings';
 import {Icon} from './studio-icons';
@@ -266,8 +267,9 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
    event.currentTarget.value='';
    if(file)void upload(file,mode);
  }
- async function wait(id:string){for(;;){const j=await api<{status:string;stage:string;error:string|null}>('/api/jobs/'+id);setStatus(j.stage);if(j.status==='failed')throw new Error(j.error??'Calculation failed');if(j.status==='completed')return;await new Promise(r=>setTimeout(r,700))}}
+ async function wait(id:string){for(;;){const j=await api<CancellableJob&{error:string|null}>('/api/jobs/'+id);setActiveJob(j);setStatus(j.stage);if(['failed','cancelled','timed_out','infeasible'].includes(j.status))throw new Error(j.error??j.stage);if(j.status==='completed')return;await new Promise(r=>setTimeout(r,700))}}
  const [busy,setBusy]=useState(false);
+ const [activeJob,setActiveJob]=useState<CancellableJob|null>(null);
  const needsSavedSettings=!configVersion||!cfg||JSON.stringify(cfg)!==savedConfig;
  const canonicalPending=!!approvedInput&&(needsSavedSettings||approvedInput.dataset_id!==dataset?.id
    ||approvedInput.dataset_revision!==revision||approvedInput.configuration_version!==configVersion);
@@ -455,6 +457,7 @@ function App({detail,workspaces,onSelect,onWorkspaceAction,startupError}:AppProp
   <Sheet title="Forecasting methods" help="Every selected method is tested on the same past weeks, and the one with the lowest error is used."><details><summary>Advanced forecasting settings</summary><ForecastOptions catalog={catalog} settings={cfg.backtest_settings} onChange={settings=>setCfg({...cfg,backtest_settings:settings})}/><div className="fields"><label>Evaluation metric <select value={cfg.backtest_settings.metric} onChange={e=>setCfg({...cfg,backtest_settings:{...cfg.backtest_settings,metric:e.target.value}})}><option value="wape">WAPE</option><option value="mae">MAE</option></select></label>{(['folds','training_days','evaluation_horizon_days'] as const).map(key=><label key={key}>{key.replaceAll('_',' ')} <input type="number" min="1" step="1" value={cfg.backtest_settings[key]} onChange={e=>setCfg({...cfg,backtest_settings:{...cfg.backtest_settings,[key]:Number(e.target.value)}})}/></label>)}</div></details></Sheet></>}
  {(page==='Business configuration'||page==='Demand & risk')&&cfg&&<div className="save-settings"><button className="primary" disabled={savingConfig} onClick={saveConfig}>Save workspace settings</button>{configNotice&&<span role="status">{configNotice}</span>}</div>}
  {page==='Generate plan'&&<section className="run"><div className="run-copy"><p className="run-state">{pending?'A replacement dataset is waiting for review. Confirm it on the Data page before planning.':canonicalPending?'Review and approve a new planning input for these settings.':dataset?`${activeName}: ${dataset.rows.toLocaleString()} intervals available.`:'Import booking data first.'}</p>{cfg&&<p className="hint">Plans {cfg.backtest_settings.forecast_days} days ahead for {cfg.backtest_settings.confidence_label.toLowerCase()} demand, with {cfg.roles.length} {cfg.roles.length===1?'role':'roles'}.</p>}</div><button className="primary big" disabled={!dataset||busy||pending||canonicalPending} onClick={run}>Generate plan</button><p role="status" className="run-status">{status}</p></section>}
+ {page==='Generate plan'&&activeJob&&<JobCancellation job={activeJob} onChange={setActiveJob}/>}
  {page==='Generate plan'&&approvedInput&&!canonicalPending&&!pending&&<AdaptivePanel
    key={'budget:'+String(adaptiveAction?.budget_cents??'')} workspace={workspace} inputId={approvedInput.id}
    locations={dataset?.locations} action={adaptiveAction?.mode==='budget'?adaptiveAction:null} onRun={id=>void openRun(id)}/>}

@@ -12,6 +12,8 @@ from threading import local
 
 import pandas as pd
 
+from backend.audit_trail import SCHEMA as AUDIT_SCHEMA, bind_functions, install_transaction_triggers
+
 
 def _encode(value):
     if isinstance(value, (datetime, date)):
@@ -101,7 +103,7 @@ class LocalStore:
             if version not in (0, 1):
                 raise RuntimeError(f"Unsupported Workforce AI database version {version}.")
             db.execute("PRAGMA journal_mode=WAL")
-            db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + "\nPRAGMA user_version=1; COMMIT;")
+            db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + AUDIT_SCHEMA + "\nPRAGMA user_version=1; COMMIT;")
         finally:
             db.close()
 
@@ -122,6 +124,7 @@ class LocalStore:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA secure_delete=ON")
+        bind_functions(db)
         return db
 
     @contextmanager
@@ -134,6 +137,8 @@ class LocalStore:
         self._local.db = db
         try:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            if write:
+                install_transaction_triggers(db)
             yield db
             db.commit()
         except BaseException:
@@ -221,9 +226,13 @@ class LocalStore:
         # resume its worker thread, so expose a retryable terminal state.
         with self.transaction() as db:
             for row in db.execute("SELECT id FROM workspace_items WHERE kind='job' "
-                                  "AND json_extract(content,'$.status') IN ('queued','running')").fetchall():
-                self.update_job(row["id"], status="failed", stage="Interrupted",
-                                error="The server stopped before this job finished. Submit the plan again.")
+                                  "AND json_extract(content,'$.status') IN ('queued','running','cancel_requested')").fetchall():
+                job = self.job(row["id"])
+                if job["status"] == "cancel_requested":
+                    self.update_job(row["id"], status="cancelled", stage="Cancellation confirmed after restart", error=None)
+                else:
+                    self.update_job(row["id"], status="failed", stage="Interrupted",
+                                    error="The server stopped before this job finished. Submit the plan again.")
 
 
 default_path = Path(__file__).resolve().parents[1] / "outputs" / "local" / "workforce.sqlite"

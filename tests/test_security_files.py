@@ -147,7 +147,7 @@ def database_digest():
     with store.transaction(write=False) as conn:
         tables = [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
         rows = [(table, tuple(tuple(row) for row in conn.execute('SELECT * FROM "' + table + '" ORDER BY rowid')))
-                for table in tables if not table.startswith("sqlite_")]
+                for table in tables if not table.startswith("sqlite_") and table not in {"audit_events", "audit_state"}]
     return sha256(repr(rows).encode()).hexdigest()
 
 

@@ -10,7 +10,6 @@ import tempfile
 import math
 from datetime import date
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
 from zipfile import BadZipFile
@@ -32,7 +31,7 @@ from planning_scenarios import scenario_summary
 from planning_calendar import outside_operating_hours
 from coverage_rules import load_role_config, compile_requirements, compile_fixed_coverage
 from staffing_optimizer import ShiftConstraints, StaffingInfeasible
-from tabular_input import read_upload
+from tabular_input import read_upload_isolated as read_upload
 from workbook_text import append_values
 from backend.canonical_inputs import PlanningInputs, PlanningInputRequest
 from backend.operating_periods import install as install_operating_periods
@@ -40,16 +39,22 @@ from backend.planning_runs import BasicPlanning, DurableRunStore, effective_sett
 from backend.session_access import SessionAccess, actor
 from backend.persistence import store, encode
 from backend.local_security import LocalSecurity
+from backend.job_control import JobControls
+from backend.job_executor import BoundedExecutor
+from backend.audit_trail import install_audit
+from job_cancellation import JobCancelled, JobTimedOut, check_cancelled, job_scope
 
 app = FastAPI(title="Workforce Planning API", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
 access = SessionAccess(store)
 app.middleware("http")(access.middleware)
 app.add_middleware(LocalSecurity, database_path=store.path)
+install_audit(app, store)
 runs = DurableRunStore(store)
 planner = BasicPlanning(runs)
 planning_inputs = PlanningInputs(store, lambda config, source: preparation_fingerprint(config, source))
-executor = ThreadPoolExecutor(max_workers=1)
+executor = BoundedExecutor(max_workers=1, capacity=4)
+job_controls = JobControls(store)
 store.interrupt_jobs()
 logger = logging.getLogger(__name__)
 
@@ -73,6 +78,7 @@ class JobStatus(BaseModel):
     stage: str
     error: str | None = None
     infeasibility: dict | None = None
+    cancellation_supported: bool = True
 
 
 class MappingRequest(BaseModel):
@@ -287,6 +293,7 @@ def rename_workspace(identifier: str, payload: WorkspaceName, http: Request):
 def delete_workspace(identifier: str, http: Request):
     with store.transaction() as db:
         access.require(actor(http), identifier)
+        job_controls.cancel_workspace(identifier)
         db.execute("DELETE FROM workspaces WHERE id=?", (identifier,))
     return Response(status_code=204)
 
@@ -841,43 +848,81 @@ def queued_job(workspace_id, **details):
     with store.transaction() as connection:
         workspace_state(workspace_id)
         pending = connection.execute("SELECT count(*) FROM workspace_items WHERE kind='job' "
-                                     "AND json_extract(content,'$.status') IN ('queued','running')").fetchone()[0]
+                                     "AND json_extract(content,'$.status') IN ('queued','running','cancel_requested')").fetchone()[0]
         if pending >= 4:
             raise HTTPException(429, "Four calculations are already pending. Wait for a result before submitting another.")
         store.put_item(workspace_id, "job", identifier, dict(id=identifier, workspace_id=workspace_id, status="queued",
-                                                            stage="Queued", error=None, **details))
+                                                            stage="Queued", error=None, cancellation_supported=True, **details))
     return identifier
 
 
 def job_progress(identifier):
     def update(_percent, label):
-        store.update_job(identifier, status="running", stage=label)
+        with store.transaction():
+            check_cancelled()
+            store.update_job(identifier, status="running", stage=label)
     return update
 
 
 def complete_job(identifier, compute):
+    control = job_controls.create(identifier)
+    if control is None:
+        return
     try:
-        result = compute(job_progress(identifier))
-        store.update_job(identifier, status="completed", stage="Complete", **result)
+        with job_scope(control):
+            control.check()
+            result = compute(job_progress(identifier))
+            with store.transaction():
+                current = store.job(identifier)
+                if not current or current["status"] == "cancel_requested":
+                    raise JobCancelled("Cancellation confirmed.")
+                if current["status"] != "completed":
+                    control.check()
+                store.update_job(identifier, status="completed", stage="Complete", **result)
+    except JobCancelled:
+        job_controls.forget(identifier)
+        finish_job_error(identifier, status="cancelled", stage="Cancellation confirmed", error=None)
+    except JobTimedOut:
+        job_controls.forget(identifier)
+        finish_job_error(identifier, status="timed_out", stage="Timed out", error="The calculation exceeded the local time limit.")
+    except Exception as error:
+        fail_job(identifier, error)
+    finally:
+        job_controls.forget(identifier)
+
+
+def finish_job_error(identifier, **details):
+    with store.transaction():
+        current = store.job(identifier)
+        # The immutable analytical run and completed job commit together. A
+        # later input change or exception cannot revoke that historical receipt.
+        if current and current["status"] != "completed":
+            store.update_job(identifier, **details)
+
+
+def fail_job(identifier, error):
+    try:
+        raise error
     except StaffingInfeasible as error:
-        store.update_job(identifier, status="infeasible", stage="No feasible plan",
+        finish_job_error(identifier, status="infeasible", stage="No feasible plan",
                          error=str(error), infeasibility=error.details)
     except HTTPException as error:
-        store.update_job(identifier, status="failed", stage="Inputs changed",
+        finish_job_error(identifier, status="failed", stage="Inputs changed",
                          error=error.detail if isinstance(error.detail, str) else "Review the current planning input.")
     except (ValueError, ImportError) as error:
         logger.info("Planning job validation failed: %s", error)
-        store.update_job(identifier, status="failed", stage="Failed", error=str(error))
+        finish_job_error(identifier, status="failed", stage="Failed", error=str(error))
     except Exception:
         logger.exception("Planning job failed")
-        store.update_job(identifier, status="failed", stage="Failed",
+        finish_job_error(identifier, status="failed", stage="Failed",
                          error="Planning failed. Check the input and configuration; see server logs for details.")
 
 
 def submit_job(workspace_id, token, compute):
-    identifier = queued_job(workspace_id)
-    executor.submit(complete_job, identifier, compute)
-    return read_job(identifier, token)
+    with store.transaction():
+        identifier = queued_job(workspace_id)
+        executor.submit(complete_job, identifier, compute)
+        return read_job(identifier, token)
 
 
 @app.post("/api/jobs", response_model=JobStatus, status_code=202)
@@ -904,8 +949,6 @@ def start_job(request: PlanRequest, http: Request):
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
     validate_inputs(demand, config, settings)
-    identifier = queued_job(request.workspace_id)
-
     def calculate(progress):
         run = planner.execute(request.workspace_id, demand, config, settings, dataset_id=dataset_id,
                               revision=revision, dataset_fingerprint=data_hash, progress=progress,
@@ -913,8 +956,10 @@ def start_job(request: PlanRequest, http: Request):
                               base_workflow=run_planning_workflow)
         return {"run_id": run.id}
 
-    executor.submit(complete_job, identifier, calculate)
-    return read_job(identifier, actor(http))
+    with store.transaction():
+        identifier = queued_job(request.workspace_id)
+        executor.submit(complete_job, identifier, calculate)
+        return read_job(identifier, actor(http))
 
 
 def read_job(identifier, token):
@@ -923,6 +968,11 @@ def read_job(identifier, token):
         if job is None or not access.allows(token, job["workspace_id"]):
             raise HTTPException(404, "Job not found.")
         return dict(job)
+
+
+@app.post("/api/jobs/{identifier}/cancel", response_model=JobStatus)
+def cancel_job(identifier: str, http: Request):
+    return job_controls.request(identifier, lambda: read_job(identifier, actor(http)))
 
 
 def job_run(identifier, token):
@@ -991,8 +1041,6 @@ def compare_run(original, token, job_id=None):
         guard = lambda: guard_input(original.owner, approved["id"], token)
     else:
         demand = store.dataset(manifest["dataset_id"])
-    comparison_id = queued_job(original.owner, parent_job_id=job_id)
-
     def calculate(progress):
         scenarios, summary = {}, []
         for label in ("Typical", "Cautious", "Conservative"):
@@ -1008,8 +1056,11 @@ def compare_run(original, token, job_id=None):
             scenarios[label] = run.id
         return {"summary": summary, "scenarios": scenarios}
 
-    executor.submit(complete_job, comparison_id, calculate)
-    return read_job(comparison_id, token)
+    with store.transaction():
+        comparison_id = queued_job(original.owner, parent_job_id=job_id)
+        store.update_job(comparison_id, cancellation_supported=False)
+        executor.submit(complete_job, comparison_id, calculate)
+        return read_job(comparison_id, token)
 
 
 @app.get("/api/jobs/{identifier}/comparison")

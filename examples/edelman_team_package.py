@@ -23,6 +23,7 @@ FIXTURES = ("configuration.json", "studio.csv", "studio-roster.csv", "studio-ava
 SOURCE = (".env.example", ".gitignore", "README.md", "requirements.txt", "start.ps1", "Start Planner.bat", "backend", "frontend", "src", "tests",
           "examples", "configs", "data", "docs", "reports/edelman-external-validation",
           "reports/workforce-ai-security-and-privacy",
+          "reports/workforce-ai-release-assurance",
           "reports/edelman-evidence-first-decision-studio", "reports/edelman-breakthrough",
           "reports/edelman-competition-validation")
 UNSHIPPED = {"node_modules", "dist", ".git", ".github", ".env", "outputs", "__pycache__", ".venv"}

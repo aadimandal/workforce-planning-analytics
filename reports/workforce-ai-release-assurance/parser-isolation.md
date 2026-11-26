@@ -1,0 +1,40 @@
+# Isolated CSV and XLSX processing
+
+Every FastAPI raw-demand, canonical-demand, file-inspection, employee-roster and availability import now parses in a short-lived Python process. The application retains the existing CSV/XLSX allowlists, archive and XML preflight, formulas and external-relationship rejection, type checks and table limits. The original direct reader remains available to the existing local CLI and Streamlit surfaces. Those surfaces do not acquire the FastAPI process boundary.
+
+The parent validates filename, MIME type and upload byte size before starting the child. It writes the original bytes and a small request description into a private temporary directory. The child reads and normalizes that source without any database handle or inherited API credentials. Only bounded JSON containing column names, primitive cells, explicit date/time tags and worksheet identities returns to the parent. The parent independently rechecks shape, field types and typed date values before rebuilding the table with the existing dtype behavior. No pickle, expression evaluation or uploaded instruction is executed. Business schema and revision checks still occur in the existing authoritative import transaction.
+
+| Control | Implemented behavior |
+| --- | --- |
+| Admission | At most two parser child processes are admitted in each backend process. A third request receives a retryable validation refusal before spawning or modifying business state. |
+| Wall time and recovery | The parent waits at most 20 seconds. On timeout it kills the actual child and waits for process exit before removing the private directory and releasing admission. Nonzero exit, absent output and malformed protocol data fail closed. |
+| Input and output | The existing file maximum is 25 MiB, or 2 MiB for workforce uploads. Normalized JSON is limited to 64 MiB. The parent rejects oversized, nonregular or invalid output before interpreting it, uses no-follow file opening where supported and reads at most the bound plus one byte. |
+| Temporary data | Random private directory, mode 0700 on POSIX. Parent input files use 0600. The child uses a private umask and writes only inside that directory. Context cleanup runs on success, validation failure, crash and timeout. |
+| Environment | The child receives a small explicit environment for local temporary paths, UTF-8 and one-thread numerical-library startup. API credentials, application database paths, cloud settings and external tracing variables are absent. `-I -B` disables inherited Python path customization and bytecode writes. |
+| Python file boundary | The audit hook allows reads from the controlled temporary directory, trusted installed Python/dependency locations, this source directory and defined system MIME/timezone metadata. Other Python-level reads and writes outside the temporary directory are denied. It is not an OS filesystem jail. |
+| Python network and process boundary | Python audit events deny socket creation, connection and lookup, subprocess creation and shell/exec operations. Socket helpers are also replaced with refusal functions. No network service is needed for file decoding. |
+| POSIX process limits | CPU time is limited to 12 seconds and regular-file output to 64 MiB. Linux additionally sets a 1.5 GiB virtual-address-space limit. The parent wall deadline remains authoritative if a process fails to return. |
+
+All previous format limits continue to apply before library table construction, including 64 MiB total expanded XLSX parts, 512 members, 24 sheets, one million cells, 100,000 data records and 256 columns. The child cannot turn a formula, macro, executable part, SQL script or external relationship into a supported table merely by being isolated. Valid original files can still be retained in the private database for source inspection after validation, consistent with the existing data lifecycle.
+
+## Observed verification
+
+The dedicated regression executes real child processes. It compares direct and isolated CSV/XLSX tables including leading-zero identifiers, accented and apostrophe-containing names, literal formula-like text, booleans, numeric values, missing datetimes, time and duration cells, and supported dtype mappings. The separate process receives no environment canary. Actual Python attempts to read a synthetic business file outside its boundary, connect to loopback, resolve an external hostname and start another process are denied. A permitted temporary file has mode 0600 on POSIX.
+
+A deliberately sleeping child is killed after the shortened test deadline, its temporary directory is gone and the next valid parse succeeds. Nonzero exit, oversized output, invalid JSON, an output symlink and unknown or nonfinite cell representations are refused. The API timeout test retains the exact business-table snapshot and appends exactly one minimized rejection audit record with status 422. Audit recording supplies security evidence without making an invalid import an authoritative source.
+
+The combined isolated-parser, direct-reader, dataset-profile and prior file-security suites passed **84 tests in 33.29 seconds**. The latest dedicated isolated-parser receipt is `parser-isolation-final.log`. During early integration, a temporary job-helper NameError outside the parser caused seed-fixture errors. That intermediate receipt remains alongside the later passing run.
+
+Measured startup-inclusive parsing on the local arm64 macOS machine took **0.5671 seconds** for a 28-byte one-row CSV and **0.5686 seconds** for a 4,863-byte one-row XLSX. These are single engineering measurements and include fresh interpreter and dependency startup. They establish neither operational-scale latency nor a universal memory bound. `parser-isolation-receipt.json` records the input sizes, decoded synthetic values and configured bounds. [Isolation tests](../../tests/test_release_parser_isolation.py) · [Parent supervision](../../src/isolated_tabular.py) · [Worker restrictions](../../src/tabular_worker.py)
+
+## Platform and threat limits
+
+Process separation reduces the consequences of a parser crash and permits actual termination. It provides no complete operating-system security sandbox. A native library exploit can bypass Python audit hooks and inherits the operating-system account's privileges. Python site setup and the trusted installed interpreter and dependencies also remain part of the trusted computing base. The worker can read the explicitly allowed dependency and system metadata. It has no reason to access an external provider or the application database.
+
+On **Linux**, the implementation uses POSIX CPU/file-size limits and `RLIMIT_AS`. The 1.5 GiB value is an address-space cap, not a measured resident-memory guarantee. This implementation still needs independent Linux execution with the actual distribution and numerical wheels.
+
+On **macOS**, CPU and file-size limits were exercised. An address-space cap is deliberately absent because shared-cache mappings make it unsuitable as a reliable resident-memory control. Schema, input/output limits, parser admission and the parent deadline still apply. Peak resident memory on the largest allowed file remains unmeasured.
+
+On **Windows**, the parent process, wall-time termination, bounded output and JSON/schema checks apply. Python's POSIX resource limits are unavailable. A mature Job Object or other OS containment mechanism and independent Windows execution are still needed for stronger memory/CPU/filesystem guarantees. Temporary-file privacy relies on the operator's Windows account and inherited directory ACLs. No Windows passing result is claimed.
+
+An OS crash, forced termination of the primary backend or filesystem cleanup failure can leave a parser temporary directory. Its private permissions reduce access by other accounts, and an operator should inspect such leftovers under the documented retention process. Parsed source content, exports and backups remain sensitive according to the partner policy. Additional expenditure was **$0**. All verification used synthetic input and disposable state.

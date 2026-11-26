@@ -1,6 +1,7 @@
 import React, {useEffect,useState} from 'react';
 import {AvailabilityReview} from './availability-review';
 import {api,json} from './studio-api';
+import {JobCancellation} from './job-cancellation';
 
 export type GuidedKind = 'wage'|'absence'|'forecast';
 export type GuidedStart = {kind:GuidedKind;source_id:string;statement?:string;
@@ -41,7 +42,7 @@ function WageResult({jobId,onOpenRun}:{jobId:string;onOpenRun:(id:string)=>void}
         if(result.status==='completed'){
           const saved=await api<{run_id:string}>('/api/jobs/'+jobId+'/results',{signal:abort.signal});
           if(!abort.signal.aborted)setRun(saved.run_id);
-        }else if(result.status==='queued'||result.status==='running')timer=setTimeout(()=>void check(),500);
+        }else if(['queued','running','cancel_requested'].includes(result.status))timer=setTimeout(()=>void check(),500);
       }catch(reason){if(!abort.signal.aborted)setError(reason instanceof Error?reason.message:'Cannot reopen the budget calculation.')}
     }
     void check();
@@ -53,7 +54,8 @@ function WageResult({jobId,onOpenRun}:{jobId:string;onOpenRun:(id:string)=>void}
     ?`Minimum feasible budget ${dollars(job.infeasibility.minimum_budget_cents)}.`
     :job.error??'No feasible proposal under these requirements.'}</p>;
   if(job?.status==='failed'||job?.status==='interrupted')return <p role="alert">{job.error??'The calculation did not finish. Start another review to retry.'}</p>;
-  return <p role="status">{job?.stage??'Opening budget calculation'}…</p>;
+  if(job?.status==='cancelled'||job?.status==='timed_out')return <p role="status">{job.stage}. Revise these choices to calculate again.</p>;
+  return <><p role="status">{job?.stage??'Opening budget calculation'}…</p>{job&&<JobCancellation job={job} onChange={setJob}/>}</>;
 }
 
 export function GuidedStudio({workspace,starting,onClose,onOpenRun,onRoster}:{workspace:string;starting:GuidedStart;

@@ -587,6 +587,8 @@ class Workforce:
                 if selected == set(previous["protected_assignment_ids"]):
                     return found
                 raise HTTPException(409, "The existing approval is immutable. Propose a new schedule to add commitments.")
+            if result.get("solver_status") != "optimal" or result.get("status") != "OPTIMAL_NAMED_SCHEDULE":
+                raise HTTPException(409, "The saved named proposal has no completed, approvable solver outcome.")
             roster, _ = self.active_inputs(workspace, schedule["roster_id"], schedule["availability_id"])
             self.inputs.require_current(workspace, provenance["planning_input"]["id"])
             if schedule["parent_schedule_id"] and schedule["current_schedule_id"] != schedule["parent_schedule_id"]:

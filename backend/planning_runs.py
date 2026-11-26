@@ -19,6 +19,7 @@ from forecast_confidence import CONFIDENCE_LEVELS, apply_confidence
 from planning_engine.run_export import with_run_metadata
 from planning_engine.workflow import make_plan, run_planning_workflow, solver_config, write_plan_workbook
 from staffing_optimizer import shortage_ledger
+from job_cancellation import ACTIVE_JOB, check_cancelled
 
 
 APP_VERSION = "1.0.0"
@@ -141,6 +142,13 @@ class _RunExecution:
             if first:
                 pending = self.requests[(owner, key)] = Future()
         if not first:
+            while not pending.done():
+                check_cancelled()
+                from concurrent.futures import TimeoutError
+                try:
+                    return pending.result(timeout=.1)
+                except TimeoutError:
+                    continue
             return pending.result()
         try:
             run = self.publish(compute(), key, commit_guard=commit_guard)
@@ -215,6 +223,9 @@ class DurableRunStore(_RunExecution):
             db.execute("INSERT INTO planning_runs VALUES(?,?,?,?,?,?,?,?)",
                        (run.id, run.owner if workspace else None, None if workspace else run.owner, request_key,
                         run.manifest_json, run.result_json, run.workbook, run.selection_json))
+            control = ACTIVE_JOB.get()
+            if control:
+                control.publish(run.id)
         return run
 
 def run_manifest(run_id, kind, dataset_fingerprint, configuration, scope, forecast, assumptions,

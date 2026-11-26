@@ -15,7 +15,7 @@ from starlette.formparsers import MultiPartException
 from pydantic import BaseModel, Field
 
 from backend.session_access import actor
-from tabular_input import MAX_BYTES, read_upload, validate_content_type
+from tabular_input import MAX_BYTES, read_upload_isolated as read_upload, validate_content_type
 
 
 KINDS = {

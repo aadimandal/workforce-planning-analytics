@@ -6,6 +6,8 @@ from time import time
 from fastapi import HTTPException, Request
 from starlette.responses import JSONResponse
 
+from backend.audit_trail import local_actor
+
 COOKIE = "wpa_session"
 SESSION_SECONDS = 180 * 86400
 
@@ -38,7 +40,8 @@ class SessionAccess:
         if parts[:4] == ["api", "operations", "v1", "workspaces"] and len(parts) > 4:
             if not self.allows(session_id, parts[4]):
                 return JSONResponse(status_code=404, content={"detail": "Unknown workspace."}, headers={"Cache-Control": "no-store"})
-        response = await call_next(request)
+        with local_actor(session_id):
+            response = await call_next(request)
         if not known and starts_session:
             response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, httponly=True, samesite="lax",
                                 secure=request.url.scheme == "https")

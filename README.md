@@ -14,6 +14,8 @@ The [autonomous operations handover](reports/autonomous-operations-assistant/REA
 
 ## Try the React and FastAPI planner locally
 
+The [release assurance dossier](reports/workforce-ai-release-assurance/README.md) covers isolated file processing, interactive cancellation, local audit receipts, backup recovery, partner data handling and the remaining release gates. Use its current scope and limitations when assessing this candidate.
+
 For the model-disabled Decision Studio candidate, use the [secure local launch](reports/workforce-ai-security-and-privacy/launch.md) and [teammate acceptance guide](reports/edelman-external-validation/teammate-acceptance.md). They include the local validation mode, synthetic training-studio workflow, exact numerical checks and Linux and Windows test instructions.
 
 Use Python 3.12 and Node.js 24 to match CI. From the repository root, run `python -m venv .venv`. Activate it with `.\.venv\Scripts\Activate.ps1` (PowerShell) or `source .venv/bin/activate` (macOS/Linux). Then install the analytical and API packages and start the server.

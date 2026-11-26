@@ -297,6 +297,20 @@ MODELS = {
 }
 
 
+PROCESS_MODELS = frozenset(MODELS)
+
+
+def _candidate_forecast(name, demand, calendar, options):
+    from job_cancellation import check_cancelled, numerical_call
+    check_cancelled()
+    if name not in PROCESS_MODELS:
+        result = MODELS[name].forecast(demand, calendar, options)
+        check_cancelled()
+        return result
+    return numerical_call("forecast_candidate", (name, demand, calendar, options), {},
+                          lambda key, history, future, parameters: MODELS[key].forecast(history, future, parameters))
+
+
 def default_models():
     return [key for key, candidate in MODELS.items() if candidate.default_enabled]
 
@@ -343,7 +357,7 @@ def score_forecast(demand: pd.DataFrame, config: dict, model_name: str,
         return calendar.assign(prediction=pd.Series(dtype=float), model_name=pd.Series(dtype=str))
     parameters = config.get("backtest_settings", {}).get("model_parameters", {}) if model_parameters is None else model_parameters
     validate_parameters(parameters)
-    forecast = MODELS[model_name].forecast(demand, calendar, parameters.get(model_name, {}))
+    forecast = _candidate_forecast(model_name, demand, calendar, parameters.get(model_name, {}))
     forecast["model_name"] = model_name
     columns = ["location_id", "bucket_start", "prediction"]
     columns.extend(quantile_column(quantile) for quantile in QUANTILES if quantile_column(quantile) != "prediction" and quantile_column(quantile) in forecast)
@@ -382,7 +396,7 @@ def rolling_backtest_models(demand: pd.DataFrame, model_names: list[str], horizo
         training = dated[dated["date"] < test_dates[0]].drop(columns="date")
         actual = dated[dated["date"].isin(test_dates)].drop(columns="date")
         for name in model_names:
-            predicted = MODELS[name].forecast(training, _future_calendar(actual), parameters.get(name, {}))
+            predicted = _candidate_forecast(name, training, _future_calendar(actual), parameters.get(name, {}))
             diagnostics.append({"model": name, "fold": fold, **predicted.attrs.get("diagnostics", {})})
             combined = actual.merge(predicted, on=["location_id", "bucket_start"], validate="one_to_one")
             combined = combined.rename(columns={"demand_units": "actual"})

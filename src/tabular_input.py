@@ -5,7 +5,7 @@ import csv
 import posixpath
 import re
 from io import BytesIO, StringIO
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 from xml.parsers import expat
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
@@ -270,3 +270,15 @@ def read_upload(name: str, content: bytes, dtype: object | None = None, sheet: s
 
 def read_uploaded_table(name: str, content: bytes, dtype: object | None = None, *, sheet: str | None = None) -> pd.DataFrame:
     return read_upload(name, content, dtype, sheet)[0]
+
+
+def read_upload_isolated(name: str, content: bytes, dtype: object | None = None, sheet: str | None = None,
+                         *, content_type: str | None = None):
+    """Parse in a short-lived process, returning only bounded normalized scalar data."""
+    from isolated_tabular import parse_isolated
+
+    validate_content_type(name, content_type)
+    if len(content) > MAX_BYTES:
+        raise ValueError("File exceeds the 25 MB limit.")
+    headers, rows, sheets, selected = parse_isolated(name, content, sheet=sheet, content_type=content_type)
+    return _frame(headers, rows, dtype), sheets, selected

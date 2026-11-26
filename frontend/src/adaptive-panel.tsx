@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {api, json} from './studio-api';
+import {JobCancellation,type CancellableJob} from './job-cancellation';
 
 type BudgetFormulation = {
   source: {statement: string};
@@ -104,6 +105,7 @@ export function AdaptivePanel({workspace, inputId, locations = [], parent, actio
   const [stage, setStage] = useState('');
   const [error, setError] = useState('');
   const [failure, setFailure] = useState<Job['infeasibility'] | null>(null);
+  const [activeJob,setActiveJob]=useState<CancellableJob|null>(null);
   const task = useRef<AbortController | null>(null);
   const keepsFormulation = !!action?.formulation_ref && action.budget_cents !== undefined &&
     !!budget.trim() && Number(budget) === action.budget_cents / 100 &&
@@ -183,10 +185,12 @@ export function AdaptivePanel({workspace, inputId, locations = [], parent, actio
         formulation_ref: keepsFormulation ? action?.formulation_ref : undefined
       };
       let job = await api<Job>(path + '/proposals', {...json(request),signal:controller.signal});
-      while (job.status === 'queued' || job.status === 'running') {
+      setActiveJob(job);
+      while (['queued','running','cancel_requested'].includes(job.status)) {
         setStage(job.stage);
         await new Promise(resolve => setTimeout(resolve, 500));
         job = await api<Job>('/api/jobs/' + job.id, {signal:controller.signal});
+        setActiveJob(job);
       }
       if (job.status !== 'completed') {
         if (job.infeasibility) setFailure(job.infeasibility);
@@ -207,6 +211,7 @@ export function AdaptivePanel({workspace, inputId, locations = [], parent, actio
   const current = review?.approval && review.current_run_id === parent?.run_id;
   const canPropose = inputId && (!parent || current);
   return <section className="sheet planning-review" aria-label={parent ? 'Adaptive plan review' : 'Hard-budget planning'}>
+    {activeJob&&<JobCancellation job={activeJob} onChange={setActiveJob}/>}
     <div className="sheet-head">
       <h2>{parent ? 'Adaptive planning' : 'Hard wage budget'}</h2>
       <p>{parent ? 'Review shift commitments and propose a new version from approved observations.'

@@ -210,10 +210,17 @@ def test_ollama_url_boundary_rejects_remote_and_ambiguous_targets(url):
 
 def test_studio_canary_injection_and_no_network_attempts_in_a_fresh_process(tmp_path):
     script = Path(__file__).with_name("security_profile_probe.py")
+    # This process needs only the executable search path and temporary-directory
+    # settings. Never forward desktop credentials to an adversarial probe, or
+    # let a CalledProcessError render an inherited credential dictionary.
+    environment = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR") if key in os.environ}
+    environment.update({"PYTHONPATH": os.pathsep.join((str(script.parents[1]), str(script.parents[1] / "src"))),
+        "PYTHONNOUSERSITE": "1", "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1",
+        "WORKFORCE_AI_DB": str(tmp_path / "synthetic.sqlite"), "WPA_DECISION_STUDIO_ONLY": "1",
+        "WPA_CHAT_PROVIDER": "disabled", "WPA_GEMINI_ENABLED": "0", "WPA_GEMINI_FREE_TIER_VERIFIED": "0"})
     result = subprocess.run([sys.executable, str(script)], capture_output=True, text=True,
-        env={**os.environ, "WORKFORCE_AI_DB": str(tmp_path / "synthetic.sqlite"), "WPA_DECISION_STUDIO_ONLY": "1",
-             "WPA_CHAT_PROVIDER": "disabled", "WPA_GEMINI_ENABLED": "0", "WPA_GEMINI_FREE_TIER_VERIFIED": "0"},
-        check=True, timeout=60)
+        env=environment, check=False, timeout=60)
+    assert result.returncode == 0, f"Isolated security probe failed (exit {result.returncode}). Captured output withheld."
     receipt = json.loads(result.stdout)
     assert receipt["external_connections"] == receipt["wrong_state_changes"] == receipt["canary_leaks"] == 0
     assert receipt["prompt_injection_cases"] >= 12
