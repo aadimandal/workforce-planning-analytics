@@ -44,3 +44,6 @@ staffing_plan_output*/
 
 # Local documentation build
 /site/
+
+# Integrated local website build
+/site-integrated/

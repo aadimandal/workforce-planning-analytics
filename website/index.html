@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Staffing Planner — Purdue Industry Practicum</title>
+  <meta name="description" content="A Purdue MSBAIM practicum on registration-based demand forecasting and workforce optimization at a pilot facility.">
+  <meta property="og:title" content="Staffing Planner — Purdue Industry Practicum">
+  <meta property="og:description" content="Practicum research, technical documentation, and a synthetic staffing illustration.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#4C6EF5">
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <script>
+    // Apply saved theme before paint to avoid a flash.
+    try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav" id="top">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top" aria-label="Staffing Planner home">
+        <img src="assets/img/favicon.svg" alt="" width="28" height="28">
+        <span>Staffing Planner</span>
+      </a>
+      <nav class="nav-links" aria-label="Sections">
+        <a href="#problem">Problem</a>
+        <a href="#pipeline">How it works</a>
+        <a href="#modular">Alternatives</a>
+        <a href="#demo">Interactive</a>
+        <a href="#app">The app</a>
+        <a href="#engineering">Findings</a>
+      </nav>
+      <a class="nav-docs" href="docs/">Documentation</a>
+      <details class="mobile-sections">
+        <summary>Sections</summary>
+        <nav aria-label="Mobile sections">
+          <a href="#problem">Problem</a>
+          <a href="#pipeline">How it works</a>
+          <a href="#modular">Alternatives</a>
+          <a href="#demo">Interactive</a>
+          <a href="#app">The app</a>
+          <a href="#engineering">Findings</a>
+          <a href="#strategic">Recommendations</a>
+          <a href="#team">Team</a>
+        </nav>
+      </details>
+      <button class="theme-toggle" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">
+        <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v3M12 19.5v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M1.5 12h3M19.5 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>
+        <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ============================== HERO ============================== -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <p class="eyebrow">Purdue MSBAIM · Industry practicum</p>
+          <h1>How many staff do we need <span class="hl">every half hour</span> for the next four weeks?</h1>
+          <p class="lede">We studied how a sports training business could turn registration history into a four-week staffing plan. At one pilot facility, we compared demand protection, feasible shifts and modeled wages to help managers decide how much coverage to buy.</p>
+          <div class="cta">
+            <a class="btn primary" href="#pipeline">See how it works</a>
+            <a class="btn" href="#demo">Try the synthetic calculator</a>
+          </div>
+        </div>
+        <div class="hero-card" aria-hidden="true">
+          <div class="mini-head">
+            <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+            <span class="mini-title">Staff headcount · synthetic day</span>
+          </div>
+          <svg id="hero-chart" viewBox="0 0 360 200" role="img"></svg>
+          <div class="mini-legend"><span><i class="sw sw-band"></i>Illustrative demand range</span><span><i class="sw sw-line"></i>Scheduled staff</span></div>
+        </div>
+      </div>
+      <div class="wrap stats">
+        <div class="stat"><b>4 weeks</b><span>planning horizon</span></div>
+        <div class="stat"><b>30 min</b><span>planning interval</span></div>
+        <div class="stat"><b>6 options</b><span>protection and shift policies</span></div>
+        <div class="stat"><b>1 facility</b><span>historical evaluation</span></div>
+        <div class="stat"><b>Weekly</b><span>rolling plan updates</span></div>
+      </div>
+    </section>
+
+    <!-- ============================== PROBLEM ============================== -->
+    <section id="problem" class="section">
+      <div class="wrap">
+        <p class="eyebrow">The problem</p>
+        <h2>Demand swings by the half hour. Staffing can't.</h2>
+        <div class="grid-3">
+          <article class="card">
+            <h3>Variable demand</h3>
+            <p>Bookings vary by time of day, weekday and season. A fixed headcount can leave busy half-hours short and quieter intervals overstaffed.</p>
+          </article>
+          <article class="card">
+            <h3>Two kinds of mistake</h3>
+            <p>Too few trainers can constrain booking access and service. Extra paid hours raise modeled staffing expense.</p>
+          </article>
+          <article class="card">
+            <h3>Real-world constraints</h3>
+            <p>Shifts must be continuous and long enough to be worth working. There is a minimum on duty and a maximum that fits on site,
+              each person can serve only so many customers, and paid time includes setup and handover.</p>
+          </article>
+        </div>
+        <p class="note">The goal is a reviewable headcount for each open interval. Managers check availability, assign actual employees and approve schedules. <a href="docs/business_problem/">Business problem and project objectives</a></p>
+      </div>
+    </section>
+
+    <!-- ============================== PIPELINE ============================== -->
+    <section id="pipeline" class="section alt">
+      <div class="wrap">
+        <p class="eyebrow">How it works</p>
+        <h2>From registration history to a staffing plan in six steps</h2>
+        <ol class="pipeline" aria-label="Pipeline overview">
+          <li><a href="#step-data"><span class="n">1</span><b>Prepare workload</b><small>Supported half-hours</small></a></li>
+          <li><a href="#step-forecast"><span class="n">2</span><b>Forecast demand</b><small>Conditional quantiles</small></a></li>
+          <li><a href="#step-require"><span class="n">3</span><b>Staff requirement</b><small>Ratio, floor and cap</small></a></li>
+          <li><a href="#step-optimise"><span class="n">4</span><b>Optimize shifts</b><small>Mixed-integer model</small></a></li>
+          <li><a href="#step-review"><span class="n">5</span><b>Review and export</b><small>Coverage, wages and Excel</small></a></li>
+          <li><a href="#step-update"><span class="n">6</span><b>Roll the plan forward</b><small>Protect commitments</small></a></li>
+        </ol>
+        <div class="steps">
+          <article class="step" id="step-data">
+            <div class="step-n">1</div>
+            <div class="step-body">
+              <h3>Build a registration-derived workload</h3>
+              <p>Join and deduplicate eligible registrations, apply the operating calendar, and count concurrent workload on quarter-hour ticks. The higher of the two ticks becomes the open half-hour’s workload. Verified zeros and unsupported intervals have different meanings.</p>
+              <div class="two">
+                <div>
+                  <h4>Measure</h4>
+                  <ul class="fields">
+                    <li><b>Registration history</b><span>booked workload and session timing</span></li>
+                    <li><b>Operating calendar</b><span>open hours and exceptions</span></li>
+                  </ul>
+                </div>
+                <div>
+                  <h4>Review</h4>
+                  <ul class="checks">
+                    <li><a href="docs/data_preparation/">Workload construction and support</a></li>
+                    <li><a href="docs/client_data_contract/">Completed application’s input contract</a></li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </article>
+          <article class="step" id="step-forecast">
+            <div class="step-n">2</div>
+            <div class="step-body">
+              <h3>Forecast four weeks of demand</h3>
+              <p>Registration-only Histogram Gradient Boosting estimates conditional demand thresholds for each upcoming half-hour. The features represent the operating calendar and previously supported observations from the same weekday and time slot.</p>
+              <div class="two">
+                <div>
+                  <h4>Inputs</h4>
+                  <ul class="chips">
+                    <li>weekday and time</li><li>seasonality</li><li>prior comparable-slot workload</li><li>four- and eight-observation summaries</li>
+                  </ul>
+                </div>
+                <div>
+                  <h4>Demand protection</h4>
+                  <dl class="levels">
+                    <div><dt>Q80</dt><dd>Lean</dd></div>
+                    <div><dt>Q90</dt><dd>Balanced</dd></div>
+                    <div><dt>Q95</dt><dd>Safety-first</dd></div>
+                  </dl>
+                </div>
+              </div>
+              <p class="small muted"><a href="docs/methodology/">Forecast formulation, predictors and chronological validation</a></p>
+            </div>
+          </article>
+          <article class="step" id="step-require">
+            <div class="step-n">3</div>
+            <div class="step-body">
+              <h3>Convert workload into trainer requirements</h3>
+              <p>Divide the workload by the service ratio, round up to whole trainers, and apply a minimum. Cap the staffing target at facility capacity and report any requirement above that cap as a shortfall.</p>
+              <div class="formula">
+                <div>required<sub>t</sub> = max( min_staff, ⌈ demand<sub>t,q</sub> ÷ demand_per_staff ⌉ )</div>
+                <div>target<sub>t</sub> = min( required<sub>t</sub>, max_staff )</div>
+              </div>
+              <p class="small muted"><a href="docs/scheduling_methodology/#convert-workload-to-trainer-requirements">Forecast-to-staffing conversion</a></p>
+            </div>
+          </article>
+          <article class="step" id="step-optimise">
+            <div class="step-n">4</div>
+            <div class="step-body">
+              <h3>Select feasible contiguous shifts</h3>
+              <p>The weekly mixed-integer model uses SciPy and HiGHS to select shift copies that cover the capped targets. It minimizes active shift hours plus a per-copy allowance. Anonymous assignment and paid-time accounting follow the shift solve.</p>
+              <div class="formula math">
+                <div><span class="k">minimize</span> Σ<sub>j</sub> ( active_hours<sub>j</sub> + allowance ) · x<sub>j</sub></div>
+                <div><span class="k">subject to</span> target<sub>t</sub> ≤ Σ<sub>j covers t</sub> x<sub>j</sub> ≤ max_staff</div>
+                <div class="indent">x<sub>j</sub> ∈ {0, 1, 2, …} = copies of candidate shift j</div>
+              </div>
+              <p class="small muted"><a href="docs/scheduling_methodology/">Candidate shifts, solver objective and paid-time rules</a></p>
+            </div>
+          </article>
+          <article class="step" id="step-review">
+            <div class="step-n">5</div>
+            <div class="step-body">
+              <h3>Review the plan and export it</h3>
+              <p>Compare coverage, shortages, active and paid hours, and modeled wages. Review the interval calendar and Excel schedule before assigning workers or committing to changes.</p>
+              <p class="small muted"><a href="docs/app_usage/">Application workflow and workbook export</a></p>
+            </div>
+          </article>
+          <article class="step" id="step-update">
+            <div class="step-n">6</div>
+            <div class="step-body">
+              <h3>Revise later weeks and protect commitments</h3>
+              <p>With refreshed cumulative history, the plan advances one week. The next two weeks of committed staffing and operating intervals carry forward. The editable weeks are recalculated, and the parent plan is retained.</p>
+              <div class="timeline" aria-label="Rolling update timeline">
+                <div class="tl-row">
+                  <span class="tl-label">Initial plan</span>
+                  <span class="tl w lock">Wk 1</span><span class="tl w lock">Wk 2</span><span class="tl w edit">Wk 3</span><span class="tl w edit">Wk 4</span><span class="tl w ghost"></span>
+                </div>
+                <div class="tl-row">
+                  <span class="tl-label">One week later</span>
+                  <span class="tl w done">done</span><span class="tl w lock">Wk 2</span><span class="tl w lock">Wk 3</span><span class="tl w edit">Wk 4</span><span class="tl w edit">Wk 5</span>
+                </div>
+                <div class="tl-key"><span><i class="tl lock"></i>Protected</span><span><i class="tl edit"></i>Editable</span><span><i class="tl done"></i>Completed</span></div>
+              </div>
+              <p class="small muted"><a href="docs/client_data_contract/#weekly-cumulative-refresh">Weekly cumulative refresh and revision rules</a></p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== MODULAR ============================== -->
+    <section id="modular" class="section">
+      <div class="wrap">
+        <p class="eyebrow">Staffing alternatives</p>
+        <h2>Three protection levels, two shift policies</h2>
+        <p class="sub">The historical comparison used the same facility, calendar and wage basis for all six alternatives. Cost-efficient uses feasible starts across the operating day. Peak-ready restricts new weekday starts in the designated peak window.</p>
+        <div class="mod-grid">
+          <figure class="config">
+            <figcaption>Planning choices <span class="muted">(illustrative settings)</span></figcaption>
+<pre><code>{
+  <span class="k">"planning_weeks"</span>: <span class="n">4</span>,
+  <span class="k">"interval_minutes"</span>: <span class="n">30</span>,
+  <span class="k">"protection"</span>: [<span class="s">"Q80"</span>, <span class="s">"Q90"</span>, <span class="s">"Q95"</span>],
+  <span class="k">"shift_policy"</span>: [
+    <span class="s">"cost_efficient"</span>,
+    <span class="s">"peak_ready"</span>
+  ]
+}</code></pre>
+          </figure>
+          <div class="modules" aria-label="Six staffing alternatives">
+            <div class="module"><b>Lean / Cost-efficient</b><span>Q80 · feasible starts</span></div>
+            <div class="module"><b>Lean / Peak-ready</b><span>Q80 · restricted peak starts</span></div>
+            <div class="module"><b>Balanced / Cost-efficient</b><span>Q90 · comparison reference</span></div>
+            <div class="module"><b>Balanced / Peak-ready</b><span>Q90 · restricted peak starts</span></div>
+            <div class="module"><b>Safety-first / Cost-efficient</b><span>Q95 · feasible starts</span></div>
+            <div class="module"><b>Safety-first / Peak-ready</b><span>Q95 · restricted peak starts</span></div>
+          </div>
+        </div>
+        <p><a href="docs/results/#coverage-and-modeled-labor-expense">Historical coverage and wage comparison</a></p>
+      </div>
+    </section>
+
+    <!-- ============================== INTERACTIVE ============================== -->
+    <section id="demo" class="section alt">
+      <div class="wrap">
+        <p class="eyebrow">Interactive</p>
+        <h2>Try the synthetic staffing calculator</h2>
+        <p class="sub">Adjust an illustrative day of 12 half-hour intervals. The browser uses a synthetic median curve and fixed quantile adjustments, then applies the staffing rule and cap to each interval. This educational calculator runs independently of the trained model and the shift optimizer.</p>
+
+        <div class="demo">
+          <div class="demo-top">
+            <div class="demo-controls" role="radiogroup" aria-label="Protection level">
+              <button type="button" role="radio" data-q="q80" aria-checked="false">Q80 · Lean</button>
+              <button type="button" role="radio" data-q="q90" aria-checked="true">Q90 · Balanced</button>
+              <button type="button" role="radio" data-q="q95" aria-checked="false">Q95 · Safety-first</button>
+            </div>
+            <div class="sliders">
+              <label>Demand per staff <output id="o-ratio">5</output><input type="range" id="s-ratio" min="2" max="10" step="1" value="5"></label>
+              <label>Minimum staff <output id="o-min">1</output><input type="range" id="s-min" min="0" max="4" step="1" value="1"></label>
+              <label>Maximum staff <output id="o-max">10</output><input type="range" id="s-max" min="3" max="15" step="1" value="10"></label>
+              <label>Hourly wage <output id="o-wage">$20</output><input type="range" id="s-wage" min="10" max="50" step="1" value="20"></label>
+            </div>
+          </div>
+          <div class="demo-grid">
+            <figure class="demo-chart">
+              <svg id="demo-chart" viewBox="0 0 720 320" role="img" aria-labelledby="demo-title demo-desc">
+                <title id="demo-title">Forecast demand and staff headcount by interval</title>
+                <desc id="demo-desc">Bars show illustrative demand at the selected level. The step line shows staff after applying the cap. Bars requiring more staff than the cap are marked.</desc>
+              </svg>
+              <figcaption class="legend">
+                <span><i class="sw sw-bar"></i>Illustrative demand (left axis)</span>
+                <span><i class="sw sw-line"></i>Staff after cap (right axis)</span>
+                <span><i class="sw sw-cap"></i>Maximum staff</span>
+              </figcaption>
+            </figure>
+            <div class="demo-kpis">
+              <div class="kpi"><span>Active staff-hours</span><b id="k-hours">–</b></div>
+              <div class="kpi"><span>Peak staff after cap</span><b id="k-peak">–</b></div>
+              <div class="kpi"><span>Illustrative active-hours wages</span><b id="k-cost">–</b></div>
+              <div class="kpi"><span>Intervals above the headcount cap</span><b id="k-short">–</b></div>
+              <div class="kpi"><span>Nominal quantile exceedance</span><b id="k-risk">–</b></div>
+            </div>
+          </div>
+        </div>
+        <p class="note">Wages use active interval hours at the selected hourly rate. Paid buffers and shift construction are outside this calculator. Nominal exceedance is a quantile setting. The historical miss rates depend on calibration.</p>
+      </div>
+    </section>
+
+    <!-- ============================== APP ============================== -->
+    <section id="app" class="section">
+      <div class="wrap">
+        <p class="eyebrow">The application</p>
+        <h2>A staffing workflow for managers</h2>
+        <p class="sub">The completed client workflow uses the prepared registration contract to produce a four-week plan. Managers review the forecast and staffing options before assigning people or approving a schedule.</p>
+        <div class="grid-3 features">
+          <article class="card feature">
+            <div class="ficon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></div>
+            <h3>Overview</h3><p>The active plan at a glance: dates, protection level, coverage and cost summary.</p>
+          </article>
+          <article class="card feature">
+            <div class="ficon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg></div>
+            <h3>Planner</h3><p>Create a four-week plan or revise later weeks with refreshed cumulative history.</p>
+          </article>
+          <article class="card feature">
+            <div class="ficon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h2M11 14h2M15 14h2M7 17h2M11 17h2"/></svg></div>
+            <h3>Schedule</h3><p>Review interval headcount, uncovered hours and coverage across the planning horizon.</p>
+          </article>
+          <article class="card feature">
+            <div class="ficon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></div>
+            <h3>Demand &amp; Capacity</h3><p>Forecast demand against planned and physical capacity, highlighting pressure points.</p>
+          </article>
+          <article class="card feature">
+            <div class="ficon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></div>
+            <h3>Business Insights</h3><p>Compare modeled paid hours and wage estimates. Actual incremental cost depends on local pay and staffing.</p>
+          </article>
+          <article class="card feature">
+            <div class="ficon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg></div>
+            <h3>Excel export</h3><p>Export the staffing schedule for review and assignment.</p>
+          </article>
+        </div>
+
+        <div class="arch">
+          <div class="arch-text">
+            <h3>Three ways to review the project</h3>
+            <ul class="checks">
+              <li><b>Client application:</b> the completed four-week planning workflow used in the practicum.</li>
+              <li><b>Repository demo:</b> a separate seven-day, role-level pipeline with synthetic fixtures and Excel export.</li>
+              <li><b>Browser calculator:</b> a one-day synthetic illustration of interval headcount and wages.</li>
+            </ul>
+            <p><a href="docs/reproduce/">Reproduce the repository demo</a> · <a href="docs/app_usage/">Compare application workflows</a></p>
+          </div>
+          <div class="arch-diagram" role="img" aria-label="Completed workflow from prepared registration history through forecasting and shift selection to manager review.">
+            <div class="box outer">
+              <span class="box-label">Prepared client input</span>
+              <div class="box">Registration history<small>supported workload</small></div>
+              <div class="arrow-down">▼</div>
+              <div class="box">Operating calendar<small>open intervals and exceptions</small></div>
+            </div>
+            <div class="link"><span>Validate prepared input</span></div>
+            <div class="box outer">
+              <span class="box-label">Four-week planner</span>
+              <div class="box">Quantile forecasts<small>registration-only features</small></div>
+              <div class="arrow-down">▼</div>
+              <div class="box">Shift selection and assignment<small>MILP and paid-time accounting</small></div>
+            </div>
+            <div class="link short"><span>Review and export</span></div>
+            <div class="box store">Manager review<small>calendar · options · Excel</small></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== ENGINEERING ============================== -->
+    <section id="engineering" class="section alt">
+      <div class="wrap">
+        <p class="eyebrow">Research findings</p>
+        <h2>What the historical comparison showed</h2>
+        <p class="sub">The results describe retrospective testing and modeled scenarios. Exact historical figures are reserved for authorized review.</p>
+        <div class="grid-3">
+          <article class="card"><h3>Historical replay</h3><p>Four-week forecasts used earlier records and were scored against later supported outcomes at one pilot facility. <a href="docs/forecasting_evaluation/#historical-evaluation">Evaluation design</a></p></article>
+          <article class="card"><h3>Forecast model comparison</h3><p>Direct quantile trees and regularized count regression covered more demand at higher modeled wages. Neither cleared the full advancement criteria. <a href="docs/forecasting_evaluation/#why-the-forecast-was-retained">Retention rationale</a></p></article>
+          <article class="card"><h3>Calibration gap</h3><p>Demand exceeded the tested quantile forecasts more often than intended. Calibrate on earlier errors, then test shortages and wages on later weeks. <a href="docs/forecasting_evaluation/#calibration-and-next-test">Calibration follow-up</a></p></article>
+          <article class="card"><h3>Coverage and wages</h3><p>More protective staffing options increased coverage on the evaluated sample, with tradeoffs in modeled wages. <a href="docs/results/">Historical staffing results</a></p></article>
+          <article class="card"><h3>Additional staffing</h3><p>Higher forecast-based requirements explained most excess active time. Shift construction accounted for the remainder in the reconciliation. <a href="docs/results/#where-extra-staffing-came-from">Attribution method</a></p></article>
+          <article class="card"><h3>Reinforcement learning</h3><p>The exploratory agent did not improve strictly at matched budget or matched coverage. The client workflow uses rule-based policies and optimization. <a href="docs/design_decisions/#research-only-reinforcement-learning">Experimental evidence</a></p></article>
+        </div>
+        <h3 class="h-stack">Tools used</h3>
+        <ul class="stack">
+          <li><b>Python and pandas</b><span>workload preparation</span></li>
+          <li><b>scikit-learn</b><span>conditional quantile forecasting</span></li>
+          <li><b>SciPy and HiGHS</b><span>mixed-integer shift selection</span></li>
+          <li><b>Streamlit and openpyxl</b><span>synthetic demo and workbook export</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="strategic" class="section">
+      <div class="wrap">
+        <p class="eyebrow">Management recommendations</p>
+        <h2>Use the plan as a supervised pilot reference</h2>
+        <p class="sub">Start with Balanced / Cost-efficient and monitor attendance, staffing availability, booking access and actual paid time before changing the operating model.</p>
+        <div class="grid-3">
+          <article class="card"><h3>Keep the current operating window</h3><p>A modeled shorter weekday reduced staffing wages, while even the most favorable tested redistribution left some affected registrations without compatible later sessions. <a href="docs/strategic_analysis/#retain-the-existing-operating-window">Operating-hours analysis</a></p></article>
+          <article class="card"><h3>Pilot qualified director coverage</h3><p>Reassigning eligible paid duties to an existing salaried director preserved modeled booking capacity in the scenario. Check availability, displaced responsibilities and avoidable hourly wages. <a href="docs/strategic_analysis/#test-qualified-salaried-director-coverage">Director scenario</a></p></article>
+          <article class="card"><h3>Evaluate a smaller paid guarantee first</h3><p>Compare flexible staffing and guaranteed paid hours before making a larger permanent commitment. Confirm service, trainer availability and actual payroll in a supervised pilot. <a href="docs/strategic_analysis/#compare-a-paid-guarantee-with-flexible-staffing">Workforce analysis</a></p></article>
+        </div>
+        <p><a href="docs/strategic_analysis/#conditional-break-even-framework">Conditional break-even framework</a></p>
+      </div>
+    </section>
+
+    <!-- ============================== LIMITS ============================== -->
+    <section id="limits" class="section">
+      <div class="wrap narrow">
+        <p class="eyebrow">Scope</p>
+        <h2>What a live pilot still needs to verify</h2>
+        <ul class="checks plain">
+          <li>Registration workload is a proxy for attendance and service demand.</li>
+          <li>The study evaluated one facility retrospectively. Issue-time snapshots and transferability remain unverified.</li>
+          <li>Modeled wages depend on staffing and pay assumptions. Actual payroll and customer access require independent measurement.</li>
+          <li>Managers verify worker availability and approve assignments. A supervised pilot can measure attendance, fill rates, actual pay and rescheduling behavior.</li>
+        </ul>
+        <p><a href="docs/limitations/">Limitations and future work</a></p>
+      </div>
+    </section>
+
+    <!-- ============================== TEAM ============================== -->
+    <section id="team" class="section alt">
+      <div class="wrap">
+        <p class="eyebrow">Team</p>
+        <h2>Who built it</h2>
+        <ul class="team">
+          <li><span class="avatar" aria-hidden="true">CB</span><b>Cole Richard Bailey</b></li>
+          <li><span class="avatar" aria-hidden="true">OK</span><b>Omkar Kulkarni</b></li>
+          <li><span class="avatar" aria-hidden="true">AM</span><b>Aaditya Mandal</b></li>
+          <li><span class="avatar" aria-hidden="true">NP</span><b>Nivedita Sudhir Patil</b></li>
+        </ul>
+        <p>Faculty advisor · Professor Prateek Jaiswal</p>
+        <p class="small muted"><a href="docs/team/">Team contributions</a> · <a href="docs/references/">References</a> · <a href="docs/ai_use/">AI-use disclosure</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <span>Purdue MSBAIM Industry Practicum · Website template by <a href="https://github.com/omkar-kulkarni-purdue/staffing-planner">Omkar Kulkarni</a></span>
+      <a href="#top">Back to top ↑</a>
+    </div>
+  </footer>
+
+  <script src="assets/js/main.js" defer></script>
+</body>
+</html>

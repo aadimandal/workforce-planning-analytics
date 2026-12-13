@@ -1,26 +1,95 @@
-:root {
-  --study-gold: #b69c62;
-  --study-brown: #654917;
-  --study-ink: #231f19;
-  --study-paper: #fcfaf5;
-  --study-rule: #d9cfb8;
+@font-face {
+  font-family: Inter;
+  src: url("../fonts/inter.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
 }
 
-[data-md-color-scheme="default"] {
-  --md-default-bg-color: var(--study-paper);
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/jetbrains-mono.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+/* Match the landing typography at Material's active scheme level. */
+body[data-md-color-scheme] {
+  --md-text-font: "Inter";
+  --md-code-font: "JetBrains Mono";
+  --md-text-font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --md-code-font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--md-text-font-family);
+}
+
+[data-md-color-scheme] {
+  --study-brand: #4c6ef5;
+  --study-brand-ink: #3451d1;
+  --study-brand-soft: #edf1ff;
+  --study-on-brand: #fff;
+  --study-bg: #fff;
+  --study-bg-alt: #f6f7fb;
+  --study-surface: #fff;
+  --study-ink: #12142a;
+  --study-ink-soft: #3d4256;
+  --study-muted: #6b7086;
+  --study-line: #e3e5ee;
+
+  --md-default-bg-color: var(--study-bg);
+  --md-default-bg-color--light: var(--study-surface);
   --md-default-fg-color: var(--study-ink);
+  --md-default-fg-color--light: var(--study-muted);
+  --md-default-fg-color--lightest: var(--study-line);
+  --md-primary-fg-color: var(--study-bg);
+  --md-primary-bg-color: var(--study-ink);
+  --md-primary-bg-color--light: var(--study-muted);
+  --md-accent-fg-color: var(--study-brand-ink);
+  --md-accent-fg-color--transparent: var(--study-brand-soft);
+  --md-accent-bg-color: var(--study-on-brand);
   --md-typeset-color: var(--study-ink);
-  --md-typeset-a-color: var(--study-brown);
-  --md-accent-fg-color: #614100;
-  --md-code-bg-color: #f1ede2;
+  --md-typeset-a-color: var(--study-brand-ink);
+  --md-typeset-table-color: var(--study-line);
+  --md-typeset-table-color--light: var(--study-bg-alt);
+  --md-code-bg-color: var(--study-bg-alt);
+  --md-code-fg-color: var(--study-ink);
+  --md-footer-bg-color: var(--study-bg-alt);
+  --md-footer-bg-color--dark: var(--study-bg-alt);
+  --md-footer-fg-color: var(--study-ink);
+  --md-footer-fg-color--light: var(--study-ink-soft);
+  --md-footer-fg-color--lighter: var(--study-muted);
+  color-scheme: light;
 }
 
-body {
-  font-family: system-ui, -apple-system, sans-serif;
+[data-md-color-scheme="slate"] {
+  --study-brand: #6f8bff;
+  --study-brand-ink: #9db0ff;
+  --study-brand-soft: #1b2244;
+  --study-on-brand: #0b0e1f;
+  --study-bg: #0b0d17;
+  --study-bg-alt: #10131f;
+  --study-surface: #151927;
+  --study-ink: #eef0f8;
+  --study-ink-soft: #c3c7d8;
+  --study-muted: #8d92a8;
+  --study-line: #262b3d;
+  color-scheme: dark;
+}
+
+.md-header,
+[dir] .md-nav--primary > .md-nav__title {
+  background: var(--study-bg);
+  color: var(--study-ink);
 }
 
 .md-header {
-  border-bottom: 2px solid var(--study-gold);
+  border-bottom: 1px solid var(--study-line);
+}
+
+.md-search__form,
+.md-search__form:hover {
+  background-color: var(--study-bg-alt);
+  border-radius: .45rem;
 }
 
 .md-typeset {
@@ -31,20 +100,21 @@ body {
 .md-typeset h1,
 .md-typeset h2 {
   color: var(--study-ink);
-  font-family: Georgia, "Times New Roman", serif;
   letter-spacing: -.022em;
-  line-height: 1.17;
+  line-height: 1.2;
   text-wrap: balance;
 }
 
 .md-typeset h1 {
-  border-bottom: 1px solid var(--study-rule);
-  font-size: clamp(2rem, 5vw, 3.2rem);
+  border-bottom: 1px solid var(--study-line);
+  font-size: clamp(2rem, 4.6vw, 3.35rem);
+  font-weight: 800;
   margin-bottom: .6em;
   padding-bottom: .34em;
 }
 
 .md-typeset h2 {
+  font-weight: 750;
   margin-top: 1.8em;
 }
 
@@ -54,17 +124,19 @@ body {
 }
 
 .md-typeset a:not(.md-button) {
-  text-underline-offset: .2em;
+  text-underline-offset: 3px;
 }
 
+.md-header a:focus-visible,
+.md-header label:focus-visible,
 .md-typeset a:focus-visible,
 .md-nav__link:focus-visible {
-  outline: 2px solid var(--study-brown);
+  outline: 2px solid var(--study-brand);
   outline-offset: .2em;
 }
 
 .study-subtitle {
-  color: var(--study-brown);
+  color: var(--study-brand-ink);
   display: block;
   font-size: clamp(1.08rem, 2.2vw, 1.38rem);
   font-weight: 650;
@@ -72,44 +144,60 @@ body {
 }
 
 .md-typeset .md-button {
-  border-color: var(--study-brown);
-  border-radius: 0;
+  background: var(--study-surface);
+  border: 1px solid var(--study-line);
+  border-radius: 10px;
+  color: var(--study-ink);
   margin: .2rem .35rem .2rem 0;
 }
 
-.md-typeset .md-button--primary,
-.md-typeset .md-button--primary:focus,
-.md-typeset .md-button--primary:hover {
+.md-typeset .md-button:hover,
+.md-typeset .md-button:focus {
+  background: var(--study-brand-soft);
+  border-color: var(--study-brand);
+  color: var(--study-brand-ink);
+}
+
+.md-typeset .md-button--primary {
   background: var(--study-ink);
-  color: var(--study-paper);
+  border-color: var(--study-ink);
+  color: var(--study-bg);
+}
+
+.md-typeset .md-button--primary:hover,
+.md-typeset .md-button--primary:focus {
+  background: var(--study-brand-ink);
+  border-color: var(--study-brand-ink);
+  color: var(--study-on-brand);
 }
 
 .md-typeset figure.study-figure {
-  background: #fff;
-  border: 1px solid var(--study-rule);
+  background: var(--study-surface);
+  border: 1px solid var(--study-line);
+  border-radius: 14px;
   margin: 1.7rem 0 0;
   max-width: 100%;
   padding: clamp(.6rem, 2vw, 1.25rem);
 }
 
 .md-typeset .study-figure img {
+  background: #fff;
   display: block;
   margin-inline: auto;
   width: 100%;
 }
 
 .md-typeset figcaption {
-  color: #55482f;
+  color: var(--study-muted);
   font-style: normal;
   text-align: left;
 }
 
 .md-typeset table:not([class]) th {
-  background: #eee4cc;
+  background: var(--study-brand-soft);
   color: var(--study-ink);
 }
 
 .md-typeset table:not([class]) {
-  border-color: var(--study-rule);
   font-variant-numeric: tabular-nums;
 }
