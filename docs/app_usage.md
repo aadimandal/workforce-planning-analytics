@@ -1,21 +1,16 @@
-# Local app
+# Application workflow
 
-The first app release accepts a validated, canonical demand CSV. It does not
-execute uploaded scripts or perform vendor-specific cleaning.
+## Generic synthetic demo
 
-Required demand columns:
+Open the local Streamlit interface from the [reproduction guide](reproduce.md). The demo accepts a prepared demand CSV or a mapped joined session extract. Its canonical demand columns are `location_id`, `bucket_start` and `demand_units`.
 
-```text
-location_id,bucket_start,demand_units
-```
+1. On **Home**, select the input mode and use the included synthetic sample or supply a compatible dataset.
+2. Review the operating calendar, role requirements and shift constraints. Start with the included planning configuration.
+3. Select **Evaluate and select model**, then **Create forecast and staffing plan**.
+4. Review role coverage and recommended shifts on **Staffing plan**. Download the Excel staffing schedule for human review.
 
-Run locally:
+[Demo data preparation](demo/data_prep_workflow.md) · [Demo forecasting](demo/forecasting_evaluation.md) · [Demo scheduling](demo/scheduling_methodology.md)
 
-```bash
-python -m pip install -r requirements.txt
-streamlit run app.py
-```
+## Completed client workflow
 
-Use the sample demand file at `data/sample/synthetic_demand_16_weeks.csv` and
-the included planning configuration, or upload a compatible JSON configuration
-with operating hours, roles, coverage rules, and shift constraints.
+The original desktop application takes an independently prepared registration history and runs a four-week quantile forecast. It displays alternative trainer plans and supports manager-reviewed weekly revisions. The original application and its records remain separate from this repository demonstration. [Research input contract](client_data_contract.md) · [Research optimization](scheduling_methodology.md)

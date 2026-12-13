@@ -1,0 +1,115 @@
+:root {
+  --study-gold: #b69c62;
+  --study-brown: #654917;
+  --study-ink: #231f19;
+  --study-paper: #fcfaf5;
+  --study-rule: #d9cfb8;
+}
+
+[data-md-color-scheme="default"] {
+  --md-default-bg-color: var(--study-paper);
+  --md-default-fg-color: var(--study-ink);
+  --md-typeset-color: var(--study-ink);
+  --md-typeset-a-color: var(--study-brown);
+  --md-accent-fg-color: #614100;
+  --md-code-bg-color: #f1ede2;
+}
+
+body {
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.md-header {
+  border-bottom: 2px solid var(--study-gold);
+}
+
+.md-typeset {
+  font-size: .86rem;
+  line-height: 1.65;
+}
+
+.md-typeset h1,
+.md-typeset h2 {
+  color: var(--study-ink);
+  font-family: Georgia, "Times New Roman", serif;
+  letter-spacing: -.022em;
+  line-height: 1.17;
+  text-wrap: balance;
+}
+
+.md-typeset h1 {
+  border-bottom: 1px solid var(--study-rule);
+  font-size: clamp(2rem, 5vw, 3.2rem);
+  margin-bottom: .6em;
+  padding-bottom: .34em;
+}
+
+.md-typeset h2 {
+  margin-top: 1.8em;
+}
+
+.md-typeset p,
+.md-typeset li {
+  max-width: 74ch;
+}
+
+.md-typeset a:not(.md-button) {
+  text-underline-offset: .2em;
+}
+
+.md-typeset a:focus-visible,
+.md-nav__link:focus-visible {
+  outline: 2px solid var(--study-brown);
+  outline-offset: .2em;
+}
+
+.study-subtitle {
+  color: var(--study-brown);
+  display: block;
+  font-size: clamp(1.08rem, 2.2vw, 1.38rem);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.md-typeset .md-button {
+  border-color: var(--study-brown);
+  border-radius: 0;
+  margin: .2rem .35rem .2rem 0;
+}
+
+.md-typeset .md-button--primary,
+.md-typeset .md-button--primary:focus,
+.md-typeset .md-button--primary:hover {
+  background: var(--study-ink);
+  color: var(--study-paper);
+}
+
+.md-typeset figure.study-figure {
+  background: #fff;
+  border: 1px solid var(--study-rule);
+  margin: 1.7rem 0 0;
+  max-width: 100%;
+  padding: clamp(.6rem, 2vw, 1.25rem);
+}
+
+.md-typeset .study-figure img {
+  display: block;
+  margin-inline: auto;
+  width: 100%;
+}
+
+.md-typeset figcaption {
+  color: #55482f;
+  font-style: normal;
+  text-align: left;
+}
+
+.md-typeset table:not([class]) th {
+  background: #eee4cc;
+  color: var(--study-ink);
+}
+
+.md-typeset table:not([class]) {
+  border-color: var(--study-rule);
+  font-variant-numeric: tabular-nums;
+}

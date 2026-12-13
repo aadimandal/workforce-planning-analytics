@@ -41,3 +41,6 @@ forecast_output*/
 staffing_plan_output*/
 *_output*/
 .pytest_cache/
+
+# Local documentation build
+/site/

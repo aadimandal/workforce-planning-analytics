@@ -1,83 +1,92 @@
-# Planning Methodology
+# Registration-only demand forecasting
 
-This document is the technical reference for the manager-facing **Methodology** page in the app. It describes the behavior currently implemented in the project.
+The completed client model forecasts the peak buffered registration workload for each open half-hour over the next four weeks. The forecast uses the [prepared workload](data_preparation.md), recurring booking patterns, and calendar information available at the forecast origin.
 
-## Purpose and scope
+## Conditional quantiles
 
-The workflow converts historical demand in local business time into a role-level capacity plan:
+The planner fits four separate scikit-learn `HistGradientBoostingRegressor` estimators with quantile loss. Q50 is the point estimate. The three upper quantiles are the demand settings used for staffing.
 
-1. Standardize historical sales or booking records into equal demand buckets during operating hours.
-2. Backtest several forecast candidates on the same held-out periods.
-3. Select a model using the requested metric and create a future demand forecast.
-4. Translate forecast demand into role requirements.
-5. Optimize a set of role-level shifts for shortage and labor cost.
+| Setting | Conditional quantile | Intended exceedances per 100 comparable intervals |
+| --- | ---: | ---: |
+| Lean | Q80 | 20 |
+| Balanced | Q90 | 10 |
+| Safety-first | Q95 | 5 |
 
-It is not an employee-assignment system. A manager must still check employee availability, qualifications, labor laws, breaks, and operational exceptions before publishing a roster.
+If a conditional quantile is calibrated, the corresponding share of comparable outcomes lies at or below the forecast, with ties counted as covered. Discrete workload can produce ties at a forecast threshold. These settings express intended demand protection. Forecast errors and staffing shortfalls have separate definitions.
 
-## Demand preparation
-
-All source timestamps must already be recorded in the business's local time. The app does not convert time zones. It supports either a ready demand file (`location_id`, `bucket_start`, `demand_units`) or a raw sales/booking export whose date/time, location, and demand-measure columns are mapped by the user.
-
-Demand is aggregated into the configured bucket size during open hours. The dense open calendar intentionally includes zero-demand buckets so a forecast does not confuse "no record" with "business was closed." Configurations may store the reusable input mapping, but never an uploaded data file or its contents.
-
-## Forecast candidates and evaluation
-
-Each candidate is evaluated through a rolling-origin backtest: train only on the history before a holdout period, predict that unseen period, repeat for each configured fold, and score all models on identical periods. This prevents a model from being judged using future data it had already seen.
-
-| Candidate | Plain-language description | Implemented behavior |
-| --- | --- | --- |
-| Seasonal median | The usual demand for this weekday and time. | Median historical demand by location, weekday, and clock time. It is the required benchmark. |
-| Seasonal EWMA | The usual pattern, with more attention to recent weeks. | Exponentially weighted observations within the same recurring weekday/time slot. |
-| Holt-Winters | A repeating pattern that can also account for a changing level or trend. | Weekly seasonal exponential smoothing by location and clock-time series; falls back to the benchmark for sparse series. |
-| Histogram gradient boosting | Many small decision trees learn patterns a simple average may miss. | Poisson histogram-gradient-boosting with calendar and 1/7/14-day lag features. Future lags are produced recursively, never taken from the test period. |
-
-Further reading: [exponential smoothing / Holt-Winters](https://en.wikipedia.org/wiki/Exponential_smoothing), [gradient boosting](https://en.wikipedia.org/wiki/Gradient_boosting), and [scikit-learn's HistGradientBoostingRegressor](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.HistGradientBoostingRegressor.html).
-
-### Metrics
-
-- **MAE** (mean absolute error) is the average absolute difference between demand and prediction in each bucket. It answers, "on average, how many demand units did we miss by?"
-- **WAPE** (weighted absolute percentage error) is total absolute error divided by total observed demand. It answers, "how large was our total miss relative to the business volume?" It is usually the better default when comparing overall demand volume.
-
-Use the manager-selected metric consistently across all candidates and folds. Keep the complete scorecard; do not select a model based on one convenient period. References: [MAE](https://en.wikipedia.org/wiki/Mean_absolute_error) and [WAPE / weighted MAPE](https://en.wikipedia.org/wiki/Mean_absolute_percentage_error).
-
-### Planning confidence
-
-The selected model first creates a central forecast. **Typical**, **Cautious**, and **Conservative** apply increasingly protective backtest-residual quantiles before staffing rules are applied. They are risk preferences for staffing, not guarantees of a particular service level.
-
-## Demand-to-role requirements
-
-The app creates a required headcount for every role, location, and demand bucket. Supported rule types are:
-
-- **Static:** a minimum headcount while open, such as one manager.
-- **Ratio:** `ceil(demand_units / units_per_worker)`, such as one trainer per four units.
-- **Threshold:** a specified minimum once demand reaches a set level, such as two cashiers at 30 units.
-
-When multiple rules apply to the same role and bucket, the highest requirement applies. Maximum headcount, eligible roles for fixed coverage, location overrides, operating hours, closures, and special hours further constrain the planning problem.
-
-## Staffing MILP
-
-The optimizer chooses integer counts of candidate contiguous shifts. Let:
-
-- `x[r, s]` be the nonnegative integer number of shifts for role `r` that start at candidate start `s`;
-- `q[r, t]` be required headcount for role `r` at time bucket `t`;
-- `a[t, s]` be 1 when a shift started at `s` covers bucket `t`, otherwise 0; and
-- `u[r, t]` be nonnegative uncovered required headcount.
-
-The coverage constraint is:
+For observation `y`, estimated conditional quantile `qτ(x)`, and signed residual `u = y − qτ(x)`, the training loss is the pinball loss.
 
 ```text
-sum(s) a[t, s] * x[r, s] + u[r, t] >= q[r, t]
+ρτ(u) = u × (τ − 1{u < 0})
+      = τ(y − qτ)         if y ≥ qτ
+      = (1 − τ)(qτ − y)   if y < qτ
 ```
 
-Candidate shifts must respect operating hours, allowed coverage-start increments, minimum/maximum paid shift length, role headcount caps, and any configured fixed coverage requirements.
+For fixed predictors, the population optimum satisfies `F(qτ⁻ | x) ≤ τ ≤ F(qτ | x)`. The estimator uses boosted histogram-based regression trees to estimate that relationship across predictor values.
 
-The solution uses two stages:
+| Explicit estimator parameter | Value |
+| --- | --- |
+| `loss` | `quantile` |
+| `quantile` | `0.50`, `0.80`, `0.90`, or `0.95` in separate fits |
+| `learning_rate` | `0.05` |
+| `max_iter` | `250` |
+| `max_leaf_nodes` | `15` |
+| `min_samples_leaf` | `30` |
+| `l2_regularization` | `1.0` |
+| `random_state` | `42` |
 
-1. **Solvability:** minimize weighted shortage, `sum(r,t) weight[r] * u[r,t]`.
-2. **Cost:** preserve the best shortage from stage 1, then minimize `sum(r,s) paid_cost[r,s] * x[r,s]`.
+The estimator supplies defaults for other arguments. The forecast clips each estimate at zero, then sorts the three upper estimates within each interval so that Q80 ≤ Q90 ≤ Q95. Q50 stays separate. This rules out upper-quantile crossings in the issued forecast. Calibration still depends on later outcomes.
 
-`paid_cost` includes each role's hourly cost and paid pre-/post-shift time. These buffers never satisfy demand coverage; they increase paid hours and can make fewer, longer shifts more attractive when that reflects the operation. Because shift counts are integers while cost and shortage are linear, this is a mixed-integer linear program (MILP). See [integer programming](https://en.wikipedia.org/wiki/Integer_programming) for general background.
+## Exact predictor inventory
 
-## Interpreting the result
+Let `d` be the local weekday index with Monday equal to zero, `s` the half-hour index from local midnight, and `m` the calendar month number from one through twelve. A **recurring slot** is the same weekday and local half-hour across successive observed weeks.
 
-The staffing workbook reports role-level shifts, scheduled headcount, required headcount, shortage, and forecast demand by time bucket. It should be treated as a capacity recommendation. A plan with shortage means the stated rules cannot all be met under the available shift and headcount constraints; adjust rules, hours, maximum headcount, or demand assumptions before treating it as a final schedule.
+| Predictor | Business meaning | Calculation | Information cutoff | Limitation |
+| --- | --- | --- | --- | --- |
+| `weekday_num` | Day-of-week pattern | `d`, 0–6 | Calendar known at issue | Shares weekday information with the cyclic encodings. |
+| `slot_index` | Position on the daily clock | `2 × hour + minute / 30`, 0–47 | Calendar known at issue | Local clock time is distinct from time since opening. |
+| `weekday_sin` | Cyclic weekday pattern | `sin(2πd/7)` | Calendar known at issue | Interpreted jointly with weekday cosine. |
+| `weekday_cos` | Cyclic weekday pattern | `cos(2πd/7)` | Calendar known at issue | Interpreted jointly with weekday sine. |
+| `slot_sin` | Cyclic time-of-day pattern | `sin(2πs/48)` | Calendar known at issue | Interpreted jointly with slot cosine. |
+| `slot_cos` | Cyclic time-of-day pattern | `cos(2πs/48)` | Calendar known at issue | Interpreted jointly with slot sine. |
+| `month_sin` | Annual seasonality | `sin(2πm/12)` | Calendar known at issue | Represents month-level patterns. |
+| `month_cos` | Annual seasonality | `cos(2πm/12)` | Calendar known at issue | Interpreted jointly with month sine. |
+| `trend_days` | Elapsed time across the training and forecast series | Whole elapsed days since the earliest training timestamp | Fixed pre-origin anchor and known future timestamps | A tree trend is not a linear extrapolation. |
+| `is_weekend` | Weekday versus weekend | `1` when `d ≥ 5`, otherwise `0` | Calendar known at issue | Closures and altered hours are handled by the grid. |
+| `slot_mean_prior` | Typical comparable-slot workload over history | Expanding mean of prior observations for that recurring slot, at least one | Before the row in training, before the forecast origin at issue | Sensitive to changes in long-run level. |
+| `slot_mean_4_prior` | Short-run comparable-slot workload | Mean of up to four prior recurring-slot observations, at least two | Before the row in training, before the forecast origin at issue | Counts observed slots. Gaps can lengthen the calendar span. |
+| `slot_mean_8_prior` | Medium-run comparable-slot workload | Mean of up to eight prior recurring-slot observations, at least three | Before the row in training, before the forecast origin at issue | Counts observed slots. Gaps can lengthen the calendar span. |
+| `slot_std_8_prior` | Recent recurring-slot variability | Sample standard deviation of up to eight prior recurring-slot observations, at least three | Before the row in training, before the forecast origin at issue | Describes earlier variability, without giving a forecast confidence interval. |
+
+For fitting, the four workload summaries shift one observation within each recurring slot before aggregation. For prediction, the latest eligible history for each recurring slot determines its summary for the entire 28-day horizon. Actual observations within that horizon cannot feed its predictors. The forecast requires at least 1,000 unique preceding local observations with nonnegative workload. The last observed day can be at most 14 calendar days before the planning origin. The four week operating grid applies known calendar rules and exceptions. Membership, payment, attendance, and employee data are outside the fitted design.
+
+## Model selection
+
+The registration-only research compared the fixed histogram gradient boosting reference with two challengers. The direct tree challenger used shallower gradient-boosted trees with separate quantile-loss fits. The count challenger fitted log-link Poisson regression with L2 regularization, with a gated negative-binomial dispersion variant, and derived quantiles from the resulting distribution.
+
+Both challengers selected settings using an earlier 28-day inner fold when there was enough pre-origin support. They refit on all eligible pre-origin rows before issuing each four-week evaluation forecast. The outer comparison held the workload definition, operating grid, outcome support, staffing conversion, Cost-efficient shift policy, and wage assumptions constant.
+
+The advancement criteria evaluated proper quantile loss, coverage and interval width alongside shortage hours, cost limits, and downside by period and at closing. Higher empirical coverage could require higher staffing expense. Neither challenger met the combined advancement criteria, so the frozen registration-only model remained the reference. A legacy model with membership features served as a separate reference for a historical wage ceiling. That wage comparator was distinct from the three registration-only forecasting arms. Historical values and comparison dates are withheld pending disclosure approval.
+
+## Chronological validation and metrics
+
+Each nonoverlapping evaluation window was scored from a four-week forecast issued using only admissible earlier observations. The lengths of the actual fit histories varied by origin. Several fits used supported earlier rows from gappy reconstructions. The evaluation weeks describe when predictions were scored and give no fixed training duration.
+
+The outcomes came from a reconstructed archive. The same support mask was applied across forecast options. Unknown outcomes were excluded from demand scoring. Supported observations whose uncapped observed trainer requirement exceeded the modeled capacity were excluded from within-capacity staffing coverage and accounted for separately in shortfall reporting. The project previously examined these retrospective periods. Contemporaneous snapshots and untouched prospective test performance remain unverified. Historical dates, counts, and results are withheld pending disclosure approval.
+
+Let `S` be supported outcome half-hours and `F` the subset with an uncapped observed trainer requirement at or below capacity. Let `nₜ` be scheduled active trainers and `rₜ(obs)` be the uncapped need from the recorded workload using the [staffing conversion](scheduling_methodology.md).
+
+| Metric | Definition |
+| --- | --- |
+| Forecast coverage | Number of intervals in `S` with `yₜ ≤ qτ,ₜ`, divided by the number in `S`. |
+| Forecast exceedance | Number in `S` with `yₜ > qτ,ₜ`, divided by the number in `S`. |
+| Mean quantile loss | Average pinball loss across `S` for the forecast quantile under review. |
+| Staffing coverage | Number in `F` with `nₜ ≥ rₜ(obs)`, divided by the number in `F`. |
+| Uncovered trainer-hours | Sum of `0.5 × max(rₜ(obs) − nₜ, 0)` over `S`, including the contribution from above-capacity need. |
+| Excess active trainer-hours | Sum of `0.5 × max(nₜ − rₜ(obs), 0)` over `S`. Avoidable labor requires a feasible comparison under the same constraints and paid-time rules. |
+| Paid trainer-hours | Sum of active shift durations, paid preparation and cleanup, and eligible gap time across modeled workers. |
+| Estimated wages | Assigned paid trainer-hours multiplied by the modeled hourly wage. |
+
+## Calibration follow-up
+
+Compare each observed exceedance rate with its nominal `1 − τ` and examine high-load and closing intervals separately. Frequent exceedance can raise shortage risk, while rounding and shift coverage can absorb some forecast misses. A follow-up could estimate a correction using earlier forecast errors, test it on a later chronological period, and score coverage, pinball loss, paid time, and staffing shortages under the same rules. This is a proposed evaluation. The completed model uses the fitted quantiles and upper-quantile sorting described above.

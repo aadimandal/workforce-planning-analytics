@@ -1,10 +1,6 @@
 # Data
 
-Real partner data is **never** committed to this repository.
-
-`sample/` holds a small synthetic dataset, generated with a fixed random seed.
-It uses generic column names and contains no real records. It exists so a
-visitor can run the pipeline end to end:
+`sample/` contains fixtures for the synthetic demonstration. The longer demand fixture is reproducible from a fixed-seed generator. The other fixtures are retained as synthetic examples from the earlier demo commits. Use them to run the pipeline end to end:
 
 ```bash
 python src/baseline_pipeline.py --data-dir data/sample --location-name "Site A" \
@@ -19,8 +15,7 @@ python src/baseline_pipeline.py --data-dir data/sample --location-name "Site A" 
 | `revenue_sample.csv` | one row per transaction | `date`, `amount` (negative = refund), `product_type` |
 | `attendance_sample.csv` | one row per registration | `session_date`, `attendance_status`, `athlete_id`, `staff_id` |
 
-Numbers produced from this sample are meaningless. They demonstrate that the
-pipeline runs and that its QA checks fire, nothing more.
+Numbers produced from these fixtures demonstrate the pipeline and its quality checks. Use them to verify reproduction.
 
 ## Canonical planning-data example
 

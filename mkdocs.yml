@@ -1,0 +1,56 @@
+site_name: Workforce Planning Analytics
+site_description: Purdue MSBAIM Industry Practicum research and synthetic workforce-planning reproduction
+theme:
+  name: material
+  font: false
+  palette:
+    primary: black
+    accent: amber
+  icon:
+    logo: material/chart-timeline-variant
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+plugins:
+  - search
+markdown_extensions:
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+extra_css:
+  - assets/styles/study.css
+nav:
+  - Overview: index.md
+  - Business problem: business_problem.md
+  - Research methods:
+      - Data preparation: data_preparation.md
+      - Client data contract: client_data_contract.md
+      - Demand forecasting: methodology.md
+      - Staffing optimization: scheduling_methodology.md
+  - Evidence and decisions:
+      - Forecast evaluation: forecasting_evaluation.md
+      - Historical results: results.md
+      - Strategic recommendations: strategic_analysis.md
+      - Design decisions: design_decisions.md
+  - Reproduce:
+      - Run the synthetic demo: reproduce.md
+      - Application workflow: app_usage.md
+      - Demo methodology: demo/methodology.md
+      - Demo data preparation: demo/data_prep_workflow.md
+      - Demo data contract: demo/data_contract.md
+      - Demo forecasting: demo/forecasting_evaluation.md
+      - Demo scheduling: demo/scheduling_methodology.md
+  - Limitations: limitations.md
+  - References: references.md
+  - Team and AI use:
+      - Team: team.md
+      - AI use: ai_use.md
+validation:
+  links:
+    absolute_links: warn
+    anchors: warn
+    unrecognized_links: warn
