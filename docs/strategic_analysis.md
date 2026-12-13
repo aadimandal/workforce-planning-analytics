@@ -10,7 +10,7 @@ The shorter schedule reduced modeled wages, but some affected bookings could not
 
 ## Test qualified salaried director coverage
 
-A separate scenario held the calendar and coverage schedule fixed and assigned eligible work blocks to an existing salaried director subject to an active training allowance. The director was assumed qualified and available around the necessary blocks. The selected blocks contained active training plus associated setup and cleanup. Those blocks displaced flexible paid hours while preserving modeled booking capacity. In the tested allocation, preparation and cleanup explain the observed difference between active and paid-duty time. The recorded allocation contained no qualifying paid gaps.
+A separate scenario held the calendar and coverage schedule fixed and assigned eligible work blocks to an existing salaried director subject to an active training allowance. The director was assumed qualified and available around the necessary blocks. The selected blocks contained active training plus associated setup and cleanup. Those blocks displaced flexible paid hours while preserving modeled booking capacity. In the tested allocation, preparation and cleanup explain the observed difference between active and paid-duty time. Paid continuity remains a separate accounting item when it applies.
 
 A pilot can record duties displaced, actual availability, time spent and changes in incremental hourly staffing. Salary remains an existing expense. Net value depends on other responsibilities, availability and the feasible flexible hours that can actually be avoided.
 
