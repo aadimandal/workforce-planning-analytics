@@ -42,6 +42,12 @@ python -m mkdocs serve
 
 ### Project record
 
-[Project website source](docs/index.md) · [Data preparation](docs/data_preparation.md) · [Shift optimization](docs/scheduling_methodology.md) · [Limitations](docs/limitations.md) · [References](docs/references.md) · [AI-use disclosure](docs/ai_use.md)
+[Project website source](docs/index.md) · [Data preparation](docs/data_preparation.md) · [Shift optimization](docs/scheduling_methodology.md) · [Limitations](docs/limitations.md) · [References](docs/references.md) · [AI-use disclosure](#ai-use-disclosure)
 
 **Team** · Cole Richard Bailey, Omkar Kulkarni, Aaditya Mandal, Nivedita Sudhir Patil. **Faculty advisor** · Professor Prateek Jaiswal. [Contributions](docs/team.md)
+
+### AI-use disclosure
+
+OpenAI Codex supported repository preparation, technical writing, verification of calculations, and editing of figures and presentation materials. Earlier project documentation also records AI assistance with drafting README text and figure scripts.
+
+The practicum team is responsible for the code, verification and interpretation. The synthetic reproduction and the underlying research evidence provide the basis for the reported results.

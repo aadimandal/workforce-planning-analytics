@@ -64,9 +64,7 @@ nav:
       - Demo scheduling: demo/scheduling_methodology.md
   - Limitations: limitations.md
   - References: references.md
-  - Team and AI use:
-      - Team: team.md
-      - AI use: ai_use.md
+  - Team: team.md
 validation:
   links:
     absolute_links: warn

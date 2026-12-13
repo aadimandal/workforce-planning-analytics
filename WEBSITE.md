@@ -10,7 +10,7 @@ python scripts/build_website.py
 python -m http.server 8766 --bind 127.0.0.1 --directory site-integrated
 ```
 
-Open <http://127.0.0.1:8766/> for the landing page or <http://127.0.0.1:8766/docs/> for the technical write-up. The landing page assets are in `website/`. All 21 original documentation pages render from `docs/`. To preview only the documentation, use `python -m mkdocs serve`. For the independent synthetic workflow, see [Reproduce the synthetic demonstration](docs/reproduce.md).
+Open <http://127.0.0.1:8766/> for the landing page or <http://127.0.0.1:8766/docs/> for the technical write-up. The landing page assets are in `website/`. The technical pages render from `docs/`. To preview only the documentation, use `python -m mkdocs serve`. For the independent synthetic workflow, see [Reproduce the synthetic demonstration](docs/reproduce.md).
 
 ## Template and fonts
 
