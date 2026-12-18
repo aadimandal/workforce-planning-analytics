@@ -44,4 +44,10 @@ python -m mkdocs serve
 
 [Project website source](docs/index.md) · [Data preparation](docs/data_preparation.md) · [Shift optimization](docs/scheduling_methodology.md) · [Limitations](docs/limitations.md) · [References](docs/references.md)
 
-**Team** · Aaditya Mandal, Cole Richard Bailey, Omkar Kulkarni, Nivedita Sudhir Patil. **Faculty advisor** · Professor Prateek Jaiswal. [Contributions](docs/team.md)
+### Team
+
+Developed collaboratively by a four-member Purdue MSBAIM Industry Practicum team, integrating business analysis, data preparation, demand forecasting, workforce optimization, application development, validation, and client communication.
+
+Aaditya Mandal, Cole Richard Bailey, Omkar Kulkarni, Nivedita Sudhir Patil.
+
+**Faculty Advisor** Professor Prateek Jaiswal. [Project team](docs/team.md)

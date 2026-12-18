@@ -25,3 +25,11 @@ The completed project combined half-hour workload forecasts with constrained shi
 | Reproduction | [A local, synthetic seven-day demo](reproduce.md) that produces forecasts, staffing recommendations and an Excel schedule |
 
 The site describes the research and publishes the synthetic example. Historical outcome values and source records are reserved for authorized review.
+
+## About the project
+
+Developed collaboratively by a four-member Purdue MSBAIM Industry Practicum team, integrating business analysis, data preparation, demand forecasting, workforce optimization, application development, validation, and client communication.
+
+Aaditya Mandal, Cole Richard Bailey, Omkar Kulkarni, Nivedita Sudhir Patil.
+
+**Faculty Advisor** Professor Prateek Jaiswal. [Project team](team.md)
