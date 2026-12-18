@@ -2,6 +2,10 @@
 
 **Conversational demand forecasting and workforce planning.**
 
+**A collective project by Nivedita Patil, Cole Bailey, Omkar Kulkarni and Aaditya Mandal, Purdue University.** Project-level attribution recognizes the team's combined work; Git history retains individual contribution records.
+
+Workforce AI is a general-purpose platform developed separately from the original workforce planning application and the confidential client application. The original Streamlit workflow and research below remain available as reference; they do not replace the current Workforce AI release instructions or authorize client-data ingestion.
+
 The React application opens in the assistant. Use it to review business requirements, inspect a spreadsheet, or ask a planning question. Workspaces, chat history, and verified planning artifacts persist in a local SQLite database. See the [product handover](reports/workforce-ai-platform/README.md) for the manager walkthrough, architecture, validation, and supported operations.
 
 The intelligent planning sprint adds a readiness review that ties observed intervals, confirmed mappings and approved settings to the resulting plan. See the [sprint handover](reports/intelligent-planning-engine/README.md) for the published checkpoint, team setup, the approved-input workflow and benchmark results.
@@ -73,6 +77,8 @@ The synthetic Coffee Shop workbook ships in `data/sample/coffee_shop_sales.xlsx`
 See the [feature tracker](docs/refactor/FEATURE_PARITY_TRACKER.md) for evidence by feature and remaining differences from Streamlit.
 
 ## At a glance
+
+**Original application reference.** The sections from here through **Project Information** describe the earlier forecasting and workforce planning project. Current Workforce AI capabilities, validation and restrictions are documented in the handovers above.
 
 - **Problem.** A training facility has to schedule trainers days in advance, but bookings swing through the day and from week to week.
 - **Approach.** Turn booking history into half-hour demand, compare forecasting models on weeks they have not seen, convert the forecast into the staff each role needs, and let an optimizer choose the cheapest set of shifts that covers it.
@@ -160,17 +166,17 @@ Full details: [planning methodology](docs/methodology.md), [forecasting evaluati
 
 ## Results and Recommendations
 
-**Contributor: Aaditya Mandal | Purdue MS BAIM**
+**Collective team analysis | Purdue MS BAIM**
 
-My focus in this project has been on turning our forecasting and optimization results into staffing recommendations that managers can actually use. Predicting customer demand is valuable, but the bigger challenge is deciding how to translate those predictions into schedules that balance staffing costs, service coverage, and operational needs.
+Our focus in this project has been on turning forecasting and optimization results into staffing recommendations that managers can actually use. Predicting customer demand is valuable, but the bigger challenge is deciding how to translate those predictions into schedules that balance staffing costs, service coverage, and operational needs.
 
-I worked on evaluating different staffing scenarios, including changes in demand, trainer capacity, and scheduling policies. One comparison I found particularly useful was between cost-efficient scheduling and peak-ready scheduling. A cost-efficient approach adjusts staffing as demand increases, while a peak-ready approach brings employees in earlier so they are available before busy periods begin. Comparing these options helped us understand that the lowest-cost schedule is not necessarily the most practical choice for a business.
+The team evaluated different staffing scenarios, including changes in demand, trainer capacity, and scheduling policies. One comparison was between cost-efficient scheduling and peak-ready scheduling. A cost-efficient approach adjusts staffing as demand increases, while a peak-ready approach brings employees in earlier so they are available before busy periods begin. Comparing these options helped us understand that the lowest-cost schedule is not necessarily the most practical choice for a business.
 
 We also used historical demand to evaluate how different staffing recommendations would perform and where coverage could fall short. This reinforced the importance of testing a model beyond its initial optimization results.
 
-My recommendation is to give managers a simple way to compare these trade-offs themselves. Rather than presenting one supposedly optimal schedule, our final application should allow users to adjust assumptions, compare estimated costs and coverage, and generate schedules they can review and export.
+Our recommendation is to give managers a simple way to compare these trade-offs themselves. The application should allow users to adjust assumptions, compare estimated costs and coverage, and generate schedules they can review and export.
 
-For me, the most valuable part of this work has been connecting analytical results to real operational decisions, while recognizing the assumptions and limitations behind every recommendation.
+This work connects analytical results to real operational decisions, while recognizing the assumptions and limitations behind every recommendation.
 
 ![Synthetic example of staffing cost versus demand coverage](reports/figures/synthetic_cost_coverage.svg)
 
@@ -261,12 +267,9 @@ workforce-planning-analytics/
 
 Purdue University, MS Business Analytics and Information Management, Fall 2026 industry practicum.
 
-| Member | Focus |
-|---|---|
-| Nivedita Patil | Business problem, data overview, operational and financial baseline |
-| Cole Bailey | Forecasting methods and model evaluation |
-| Omkar Kulkarni | Code organization, setup and reproducibility |
-| Aaditya Mandal | Results, recommendations and business interpretation |
+Nivedita Patil, Cole Bailey, Omkar Kulkarni and Aaditya Mandal contribute collectively to the project, including business framing, data preparation, forecasting, optimization, application development, validation, documentation and interpretation.
+
+Faculty advisor: Professor Prateek Jaiswal.
 
 We thank our industry partner for data access and the operating knowledge that shaped this work.
 
